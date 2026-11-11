@@ -63,3 +63,11 @@ The relaxation is implemented with a compiled callback rather than a
 PowerShell scriptblock: the TLS handshake runs on a worker thread, and a
 scriptblock delegate fails there with "There is no Runspace available to run
 scripts in this thread".
+
+## Known drift
+
+Four queries no longer match what their providers return — a rejected Z.AI key
+renders as zero usage, Kimi's newer `usages` block is ignored, MiniMax's burn
+check is disabled when a row reports no countable total, and DeepSeek's pricing
+table has no staleness marker. Findings, fixes and the Windows test plan are in
+[`docs/usage-api-drift.md`](docs/usage-api-drift.md).
