@@ -297,4 +297,36 @@ Describe 'Install-Fonts archive handling and catalog' {
         'camelana-2.6/v1_verdanacamel/VerdanaCamel.ttf' -match $pack.Include | Should -BeFalse
         'camelana-2.6/v1_verdanacamel/Verdana Camel Bold.ttf' -match $pack.Include | Should -BeFalse
     }
+
+    It 'pins the Luciole Mono pack to the pinned commit archive' {
+        $packs = @($_FontInstallInternal.Packs | Where-Object Name -eq 'LucioleMono')
+
+        # Upstream publishes no release assets and no tags, so the pack is the
+        # GitHub source archive of a pinned commit; Bytes is the archive size
+        # measured at authoring time.
+        $packs.Count | Should -Be 1
+        $packs.Kind | Should -Be 'Zip'
+        @($packs | Where-Object { $_.Extended }).Count | Should -Be 0
+        $packs.Fonts | Should -Be 4
+        $packs.Bytes | Should -Be 525587
+        $packs.Probe | Should -Be 'LucioleMono-Regular.ttf'
+        $packs.Url | Should -Be 'https://github.com/scriptor-pro/luciole-mono/archive/512adfb2f48a622e1f4bc60232d93486e3c29ceb.zip'
+    }
+
+    It 'matches only the four Luciole Mono weights and not the proportional originals' {
+        $pack = $_FontInstallInternal.Packs | Where-Object Name -eq 'LucioleMono'
+        # Real archive members (verified against the pinned commit zip: the root
+        # is luciole-mono-<sha>/ and the fonts sit in dist/).
+        $root = 'luciole-mono-512adfb2f48a622e1f4bc60232d93486e3c29ceb'
+        $styles = @(
+            "$root/dist/LucioleMono-Regular.ttf"
+            "$root/dist/LucioleMono-Bold.ttf"
+            "$root/dist/LucioleMono-Italic.ttf"
+            "$root/dist/LucioleMono-BoldItalic.ttf"
+        )
+        @($styles | Where-Object { $_ -match $pack.Include }).Count | Should -Be 4
+        # The proportional Luciole originals ship in the same archive and must not install.
+        "$root/sources/luciole/Luciole_Regular.ttf" -match $pack.Include | Should -BeFalse
+        "$root/sources/luciole/Luciole_Bold.ttf" -match $pack.Include | Should -BeFalse
+    }
 }
