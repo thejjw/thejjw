@@ -3183,7 +3183,7 @@ function Read-LibarchiveBuildMarker([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     try {
         $marker = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8))
-        if (-not $marker.Files -or -not $marker.Commit) { return $null }
+        if (-not $marker.Files -or [string]$marker.Commit -notmatch '^[0-9a-f]{40}$') { return $null }
         return $marker
     } catch {
         return $null
@@ -3246,15 +3246,20 @@ function Get-LibarchiveRunArtifact([long]$RunId, [string]$Commit) {
 # while every Windows job passed, and an artifact only exists when its job
 # completed, so the artifact's presence is the test. The lowest run id wins
 # because a branch push and a tag push can both run CI for one commit.
-# Throws when GitHub cannot be read; the caller reports that as a lookup
-# failure instead of treating it as an expired artifact.
+# Returns Artifact, RunId and Run when one is live; otherwise Artifact is
+# $null and Reason says why: 'Expired' (it existed and is gone after 90
+# days) or 'Missing' (CI still running or the Windows job failed). Throws
+# when GitHub cannot be read; the caller reports that as a lookup failure.
 function Find-LibarchiveReleaseArtifact([string]$Commit) {
     $runs = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/runs?head_sha=$Commit&per_page=30"
+    $reason = 'Missing'
     foreach ($run in @($runs.workflow_runs | Where-Object { $_.name -eq 'CI' } | Sort-Object id)) {
         $artifact = Get-LibarchiveRunArtifact -RunId ([long]$run.id) -Commit $Commit
-        if ($artifact -and -not $artifact.expired) { return [pscustomobject]@{ RunId = [long]$run.id; Artifact = $artifact; Run = $run } }
+        if (-not $artifact) { continue }
+        if (-not $artifact.expired) { return [pscustomobject]@{ Artifact = $artifact; RunId = [long]$run.id; Run = $run; Reason = '' } }
+        $reason = 'Expired'
     }
-    return $null
+    return [pscustomobject]@{ Artifact = $null; RunId = 0; Run = $null; Reason = $reason }
 }
 
 # Finds the Windows (msvc) artifact of the newest fully green master CI run
@@ -3308,18 +3313,26 @@ function Install-LibarchiveTools {
         "Until then, Windows 10 1803+ ships bsdtar as $env:SystemRoot\System32\tar.exe."
     )
     Initialize-Directory -Path $topicDir
-    # Orphan recovery: a .prev without its target is an interrupted swap.
+    # Orphan recovery: a .prev left by an interrupted swap or a failed
+    # rollback. Without its target it goes back. Next to its target, the
+    # copy matching the .build marker wins: the swap writes .build last, so
+    # a .prev beside a target means the target was moved in but not recorded.
+    $marker = Read-LibarchiveBuildMarker -Path $markerPath
     foreach ($name in $script:LibarchiveTools) {
         $target = Join-Path $topicDir $name
         $previous = "$target.prev"
         if (-not (Test-Path -LiteralPath $previous)) { continue }
-        if (Test-Path -LiteralPath $target) {
-            Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
-        } else {
+        if (-not (Test-Path -LiteralPath $target)) {
             Move-Item -LiteralPath $previous -Destination $target -Force -ErrorAction SilentlyContinue
+            continue
+        }
+        $recorded = if ($marker -and $marker.Files) { [string]$marker.Files.PSObject.Properties[$name].Value } else { '' }
+        if ($recorded -and (Test-LocalFileHash -Path $previous -ExpectedHash $recorded) -and -not (Test-LocalFileHash -Path $target -ExpectedHash $recorded)) {
+            Move-Item -LiteralPath $previous -Destination $target -Force -ErrorAction SilentlyContinue
+        } else {
+            Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
         }
     }
-    $marker = Read-LibarchiveBuildMarker -Path $markerPath
     $installed = Test-LibarchiveInstall -Dir $topicDir -Marker $marker
     $release = Get-LibarchiveRelease
     if (-not $release) {
@@ -3335,13 +3348,26 @@ function Install-LibarchiveTools {
     # A newer release than the installed build, or nothing usable installed:
     # take the release commit's artifact while it lives.
     try {
-        $found = Find-LibarchiveReleaseArtifact -Commit $release.Commit
+        $lookup = Find-LibarchiveReleaseArtifact -Commit $release.Commit
     } catch {
         $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
         Write-Failure -Name 'libarchive' -Detail "GitHub CI lookup failed for libarchive $($release.Version): $detail" -Manual $manual
         return $false
     }
+    $found = if ($lookup.Artifact) { $lookup } else { $null }
     $source = 'release'
+    if (-not $found -and $lookup.Reason -eq 'Missing') {
+        # CI still running or the Windows job failed: not a fallback case.
+        $why = "the $($release.Version) release has no Windows (msvc) CI artifact (its CI is still running or the Windows job failed)"
+        if ($installed) {
+            Write-Ok "Kept (verified): libarchive $($marker.Version); $why"
+            $script:Results += [pscustomobject]@{ Name = 'libarchive'; Status = 'Skipped'; Detail = "kept $($marker.Version); release $($release.Version) artifact missing" }
+            Add-LibarchiveVerifiedBuild -Dir $topicDir -Marker $marker
+            return $true
+        }
+        Write-Failure -Name 'libarchive' -Detail "Nothing to install yet: $why. Re-run once the CI run has finished." -Manual $manual
+        return $false
+    }
     if (-not $found) {
         if ($installed) {
             Write-Ok "Kept (verified): libarchive $($marker.Version); the $($release.Version) CI artifact is gone"

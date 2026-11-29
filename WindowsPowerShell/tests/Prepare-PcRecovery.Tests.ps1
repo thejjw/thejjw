@@ -3026,6 +3026,29 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 1
         }
 
+        It 'waits for a release whose CI has no Windows artifact yet instead of falling back to master' {
+            $root = Join-Path $TestDrive 'missing'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            $s = $script:laScenario
+            $s.ReleaseRuns = @()
+            $s.MasterRuns = @((New-LaRun 500 '3333333333333333333333333333333333333333' 'success'))
+            $s.Artifacts['500'] = @(New-LaArtifact 900 '3333333333333333333333333333333333333333' $digest $false)
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Nothing to install yet: the 3\.8\.11 release has no Windows \(msvc\) CI artifact'
+            $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 0
+            Should -Invoke Invoke-FileDownload -Times 0 -Exactly
+            # With an older build installed the same lookup keeps it.
+            $s.ReleaseRuns = @(New-LaRun 41124244236 $s.Commit 'failure')
+            Install-LibarchiveTools -Root $root | Out-Null
+            Set-LaScenario $digest '3.8.12'
+            $script:laScenario.ReleaseRuns = @()
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            $script:Results[-1].Status | Should -Be 'Skipped'
+            $script:Results[-1].Detail | Should -Match 'kept 3\.8\.11; release 3\.8\.12 artifact missing'
+            $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 0
+        }
+
         It 'keeps a verified older build when the newer release artifact expired' {
             $root = Join-Path $TestDrive 'keep'
             $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
@@ -3096,6 +3119,35 @@ Describe 'Prepare-PcRecovery.ps1' {
             Should -Invoke Invoke-FileDownload -Times 1 -Exactly
         }
 
+        It 'keeps the copy that matches .build when a .prev sits next to its target' {
+            $root = Join-Path $TestDrive 'halfswap'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $marker = Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)
+            $target = Join-Path $dir $script:FileBsdtarExe
+            # A swap killed after the first move-in: new bytes in place, the
+            # verified old bytes still as .prev, .build still the old build.
+            Copy-Item -LiteralPath $target -Destination "$target.prev"
+            [IO.File]::WriteAllText($target, 'new unverified bytes')
+            $script:laCalls = @()
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            Test-LocalFileHash -Path $target -ExpectedHash ([string]$marker.Files.PSObject.Properties[$script:FileBsdtarExe].Value) | Should -BeTrue
+            Test-Path -LiteralPath "$target.prev" | Should -BeFalse
+            $script:Results[-1].Status | Should -Be 'Skipped'
+            Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+            $script:laCalls -match '/artifacts' | Should -HaveCount 0
+        }
+
+        It 'treats a marker with a malformed commit as not installed' {
+            $root = Join-Path $TestDrive 'badmarker'
+            $dir = Get-LaTopicDir $root
+            Initialize-Directory -Path $dir
+            [IO.File]::WriteAllText((Join-Path $dir $script:FileLibarchiveBuild), '{"Source":"release","Version":"3.8.11","Commit":"03036ff","Files":{"bsdtar.exe":"ab"}}')
+            Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild) | Should -BeNullOrEmpty
+        }
+
         It 'rolls back to the previous build when a swap step fails' {
             $root = Join-Path $TestDrive 'rollback'
             $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
@@ -3132,7 +3184,15 @@ Describe 'Prepare-PcRecovery.ps1' {
             $stale = Join-Path $stageRoot 'artifact.zip.partial'
             Initialize-Directory -Path $stageRoot
             [IO.File]::WriteAllText($stale, 'stale bytes from another artifact')
+            # The download itself must not see the stale partial to resume.
+            $script:laPartialSeenAtDownload = $null
+            Mock Invoke-FileDownload {
+                $script:laPartialSeenAtDownload = Test-Path -LiteralPath "$OutFile.partial"
+                Copy-Item -LiteralPath $script:laFakeZip -Destination $OutFile
+                return $true
+            }
             Install-LibarchiveTools -Root $root | Should -BeTrue
+            $script:laPartialSeenAtDownload | Should -BeFalse
             Test-Path -LiteralPath $stale | Should -BeFalse
         }
 
