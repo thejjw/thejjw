@@ -3039,16 +3039,19 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 0
             Should -Invoke Invoke-FileDownload -Times 0 -Exactly
             $script:Failures[-1].Detail | Should -Match 'lists no CI run for its commit yet; re-run later'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Wait for the release CI run to finish'
             # CI finished without a Windows artifact is the third case.
             $s.ReleaseRuns = @(New-LaRun 41124244236 $s.Commit 'failure')
             $s.Artifacts['41124244236'] = @()
             Install-LibarchiveTools -Root $root | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match 'its Windows CI job produced none'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Nothing can be installed until a newer release ships'
             # A run still in progress is the other case: say so.
             $s.ReleaseRuns = @((New-LaRun 41124244236 $s.Commit 'failure' 'in_progress'))
             $s.Artifacts['41124244236'] = @()
             Install-LibarchiveTools -Root $root | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match 'still running; re-run once the run has finished'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Wait for the release CI run to finish'
             # With an older build installed the same lookup keeps it.
             $s.ReleaseRuns = @(New-LaRun 41124244236 $s.Commit 'failure')
             $s.Artifacts['41124244236'] = @(New-LaArtifact 13010467600 $s.Commit $digest $false)
@@ -3103,6 +3106,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) | Should -BeFalse
             $script:Failures[-1].Name | Should -Be 'libarchive'
             $script:Failures[-1].Detail | Should -Match 'digest mismatch'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'digest still differs'
             Test-Path -LiteralPath (Join-Path (Join-Path (Join-Path $root 'tools') $script:DirLibarchive) 'artifact.zip') | Should -BeFalse
         }
 
@@ -3207,6 +3211,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Set-LaScenario $digest '3.8.11'
             Install-LibarchiveTools -Root $root | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match '\.build does not verify the installed files; the previous build was restored'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'changed after they were moved in'
             (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
             foreach ($name in $script:LibarchiveTools) {
                 (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
@@ -3445,6 +3450,62 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:laCalls -match '/artifacts' | Should -HaveCount 0
         }
 
+        It 'gives each failure its own manual steps, never the token hint' {
+            $root = Join-Path $TestDrive 'manuals'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            # No digest on the artifact.
+            Set-LaScenario $digest
+            $script:laScenario.Artifacts['41124244236'] = @(New-LaArtifact 13010467600 $script:laScenario.Commit '' $false)
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'carries no sha256 digest'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'no sha256 digest for this artifact'
+            $script:Failures[-1].Manual | Should -Not -Match 'GH_TOKEN'
+            # Expired release artifact and no green master run.
+            Set-LaScenario $digest
+            $s = $script:laScenario
+            $s.Artifacts['41124244236'] = @(New-LaArtifact 13010467600 $s.Commit $digest $true)
+            $s.MasterRuns = @()
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'No live Windows \(msvc\) CI artifact'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'newer release with a live artifact'
+            $script:Failures[-1].Manual | Should -Not -Match 'GH_TOKEN'
+            # Download failed.
+            Set-LaScenario $digest
+            Mock Invoke-FileDownload { return $false }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Artifact download failed'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'short-lived'
+            # An artifact that is not a zip (its digest matches, extraction fails).
+            $badZip = Join-Path $TestDrive 'notazip.bin'
+            [IO.File]::WriteAllText($badZip, 'not a zip')
+            $digest = (Get-FileHash -LiteralPath $badZip -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-LaScenario $digest
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $badZip -Destination $OutFile; return $true }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'could not be extracted'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'layout is unexpected; check the CI run page \(https://github\.com/libarchive/libarchive/actions/runs/41124244236\)'
+            # Artifact without bsdcat.exe.
+            $digest = New-LaFakeArtifact $script:laFakeZip @('bsdtar.exe', 'bsdcpio.exe', 'bsdunzip.exe')
+            Set-LaScenario $digest
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $script:laFakeZip -Destination $OutFile; return $true }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'The CI artifact has no bsdcat\.exe'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'layout is unexpected'
+        }
+
+        It 'installs from a relative root after a location change' {
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Push-Location $TestDrive
+            try {
+                Install-LibarchiveTools -Root '.\\relative' | Should -BeTrue
+                Test-Path -LiteralPath (Join-Path $TestDrive 'relative\isos\04-etc\libarchive\bsdtar.exe') | Should -BeTrue
+                (Read-LibarchiveBuildMarker -Path (Join-Path $TestDrive 'relative\isos\04-etc\libarchive\.build')).Version | Should -Be '3.8.11'
+            } finally {
+                Pop-Location
+            }
+        }
+
         It 'rolls back to the previous build when a swap step fails' {
             $root = Join-Path $TestDrive 'rollback'
             $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
@@ -3471,7 +3532,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
                 Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
             }
-            $script:Failures[-1].Detail | Should -Match 'Could not install the tools: locked by scanner'
+            $script:Failures[-1].Detail | Should -Match 'Could not install the tools: locked by scanner; the previous build was restored\.$'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Close programs that lock files'
             (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
             $script:LibarchiveBuild.Version | Should -Be '3.8.10'
         }

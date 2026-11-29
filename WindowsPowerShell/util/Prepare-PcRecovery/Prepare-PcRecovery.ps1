@@ -3317,6 +3317,9 @@ function Set-LibarchiveRecord([string]$Path) {
 function Install-LibarchiveTools {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root)
+    # .NET file calls resolve a relative path against the process working
+    # directory, not $PWD: make the root absolute before any path is built.
+    $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
     $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive
     $markerPath = Join-Path $topicDir $script:FileLibarchiveBuild
     if (-not $PSCmdlet.ShouldProcess($topicDir, 'Install libarchive tools (bsdtar) for Windows')) { return $true }
@@ -3467,7 +3470,7 @@ function Install-LibarchiveTools {
     }
     $digest = ([string]$artifact.digest -replace '^sha256:', '').ToLowerInvariant()
     if ($digest -notmatch '^[0-9a-f]{64}$') {
-        Write-LibarchiveFailure -Detail 'The CI artifact carries no sha256 digest, so the download could not be verified.' -Manual $manual
+        Write-LibarchiveFailure -Detail 'The CI artifact carries no sha256 digest, so the download could not be verified.' -Manual @("GitHub published no sha256 digest for this artifact, so it cannot be verified; wait for a newer CI run, or download it from the run page and check it yourself.", $runUrl, "Until then, Windows 10 1803+ ships bsdtar as $env:SystemRoot\System32\tar.exe.")
         return $false
     }
     $stageRoot = Join-Path (Join-Path $Root $script:DirTools) $script:DirLibarchive
@@ -3523,7 +3526,7 @@ function Install-LibarchiveTools {
         } catch {
             $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
             Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
-            Write-LibarchiveFailure -Detail "Could not hash ${name}: $detail" -Manual @("The artifact's layout is unexpected; check the CI run page ($runUrl) and re-run once the workflow is fixed.")
+            Write-LibarchiveFailure -Detail "Could not hash ${name}: $detail" -Manual @("Close programs that lock files in $stageRoot (antivirus scanning the extracted files), then re-run.")
             return $false
         }
     }
@@ -3619,7 +3622,8 @@ function Install-LibarchiveTools {
         if (-not $recordLost) { Remove-Item -LiteralPath "$markerPath.new" -Force -ErrorAction SilentlyContinue }
         $outcome = if ($recordLost) { "no .build is in place (the old record is .build.bak when present; the next run puts it back or installs again); $(& $undoOutcome)" } else { & $undoOutcome }
         Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
-        Write-LibarchiveFailure -Detail "Install not recorded: $markerProblem; $outcome." -Manual @("Check write access to $topicDir, then re-run; the next run installs again.")
+        $recordManual = if ($markerProblem -like '.build does not verify*') { @("The installed files changed after they were moved in (antivirus or another process); close programs that touch $topicDir, then re-run.") } else { @("Check write access to $topicDir, then re-run; the next run installs again.") }
+        Write-LibarchiveFailure -Detail "Install not recorded: $markerProblem; $outcome." -Manual $recordManual
         return $false
     }
     Remove-Item -LiteralPath "$markerPath.bak" -Force -ErrorAction SilentlyContinue
@@ -4129,6 +4133,7 @@ function Invoke-PreparePcRecovery {
             Write-PlanTable -NetbootArch $NetbootArch -MintHwe $MintHwe
             return 0
         }
+        $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
         Write-Section "Preparing recovery files in $Root"
         $runStartedUtc = Get-UtcStamp
         $writtenUtc = Get-UtcStamp
