@@ -3419,7 +3419,8 @@ function Install-LibarchiveTools {
         $why = "the $($release.Version) release has no Windows (msvc) CI artifact"
         $advice = if ($lookup.Runs -eq 0) { 'GitHub lists no CI run for its commit yet; re-run later.' } elseif ($lookup.Pending) { 'its CI is still running; re-run once the run has finished.' } else { 'its Windows CI job produced none; nothing can be installed until a newer release ships.' }
         if ($installed) {
-            Write-Ok "Kept (verified): libarchive $($marker.Version); $why ($advice)"
+            $keepAdvice = if ($lookup.Runs -eq 0 -or $lookup.Pending) { 'its CI has not produced one yet; the installed build stays' } else { 'the installed build stays until a newer release has a Windows artifact' }
+            Write-Ok "Kept (verified): libarchive $($marker.Version); $why ($keepAdvice)"
             $script:Results += [pscustomobject]@{ Name = 'libarchive'; Status = 'Skipped'; Detail = "kept $($marker.Version); release $($release.Version) artifact missing" }
             Add-LibarchiveVerifiedBuild -Dir $topicDir -Marker $marker
             return $true
@@ -3445,7 +3446,7 @@ function Install-LibarchiveTools {
             return $false
         }
         if (-not $found) {
-            Write-LibarchiveFailure -Detail "No live Windows (msvc) CI artifact: the $($release.Version) artifact expired and no green master run has one." -Manual $manual
+            Write-LibarchiveFailure -Detail "No live Windows (msvc) CI artifact: the $($release.Version) artifact expired and no green master run has one." -Manual @('Wait for a newer release with a live artifact, or for a green master run, then re-run.', "Until then, Windows 10 1803+ ships bsdtar as $env:SystemRoot\System32\tar.exe.")
             return $false
         }
     }
@@ -3484,7 +3485,7 @@ function Install-LibarchiveTools {
     }
     if (-not (Invoke-FileDownload -Url $signedUrl -OutFile $zipPath)) {
         Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
-        Write-LibarchiveFailure -Detail 'Artifact download failed.' -Manual $manual
+        Write-LibarchiveFailure -Detail 'Artifact download failed.' -Manual @('Re-run: the signed download URL is short-lived and is fetched fresh on every run.')
         return $false
     }
     try {
@@ -3505,7 +3506,7 @@ function Install-LibarchiveTools {
     } catch {
         $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
         Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
-        Write-LibarchiveFailure -Detail "The CI artifact could not be extracted: $detail" -Manual $manual
+        Write-LibarchiveFailure -Detail "The CI artifact could not be extracted: $detail" -Manual @("The artifact's layout is unexpected; check the CI run page ($runUrl) and re-run once the workflow is fixed.")
         return $false
     }
     $payloadDir = Join-Path (Join-Path $stageDir 'inner') 'libarchive\bin'
@@ -3514,7 +3515,7 @@ function Install-LibarchiveTools {
         $payload = Join-Path $payloadDir $name
         if (-not (Test-Path -LiteralPath $payload -PathType Leaf)) {
             Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
-            Write-LibarchiveFailure -Detail "The CI artifact has no $name." -Manual $manual
+            Write-LibarchiveFailure -Detail "The CI artifact has no $name." -Manual @("The artifact's layout is unexpected; check the CI run page ($runUrl) and re-run once the workflow is fixed.")
             return $false
         }
         try {
@@ -3522,7 +3523,7 @@ function Install-LibarchiveTools {
         } catch {
             $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
             Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
-            Write-LibarchiveFailure -Detail "Could not hash ${name}: $detail" -Manual $manual
+            Write-LibarchiveFailure -Detail "Could not hash ${name}: $detail" -Manual @("The artifact's layout is unexpected; check the CI run page ($runUrl) and re-run once the workflow is fixed.")
             return $false
         }
     }
@@ -3587,6 +3588,7 @@ function Install-LibarchiveTools {
     }
     # The marker is written beside the old one and verified from there, so a
     # failed write or check never destroys the previous build's record.
+    $hadRecord = Test-Path -LiteralPath $markerPath
     $installedMarker = $null
     $markerProblem = ''
     try {
@@ -3611,9 +3613,11 @@ function Install-LibarchiveTools {
         }
         & $undoSwap
         $recordOk = Test-Path -LiteralPath $markerPath
-        # The new record is dropped only while the old one is in place.
-        if ($recordOk) { Remove-Item -LiteralPath "$markerPath.new" -Force -ErrorAction SilentlyContinue }
-        $outcome = if ($recordOk) { & $undoOutcome } else { "no .build is in place (the old record is .build.bak when present; the next run puts it back or installs again); $(& $undoOutcome)" }
+        $recordLost = $hadRecord -and -not $recordOk
+        # The new record is kept only when the old one was lost, so the next
+        # run has something to look at.
+        if (-not $recordLost) { Remove-Item -LiteralPath "$markerPath.new" -Force -ErrorAction SilentlyContinue }
+        $outcome = if ($recordLost) { "no .build is in place (the old record is .build.bak when present; the next run puts it back or installs again); $(& $undoOutcome)" } else { & $undoOutcome }
         Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
         Write-LibarchiveFailure -Detail "Install not recorded: $markerProblem; $outcome." -Manual @("Check write access to $topicDir, then re-run; the next run installs again.")
         return $false

@@ -3228,7 +3228,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             } finally {
                 $lock.Dispose()
             }
-            $script:Failures[-1].Detail | Should -Match 'Install not recorded: \.build could not be written: .*; the new files were removed again \(nothing is installed\)'
+            $script:Failures[-1].Detail | Should -Match 'Install not recorded: \.build could not be written: [^;]*; the new files were removed again \(nothing is installed\)'
+            $script:Failures[-1].Detail | Should -Not -Match 'no \.build is in place'
             foreach ($name in $script:LibarchiveTools) { Test-Path -LiteralPath (Join-Path $dir $name) | Should -BeFalse }
             Test-Path -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) | Should -BeFalse
         }
