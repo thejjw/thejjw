@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -58,6 +58,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
                 DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.7.0esr'; FirefoxFallbackReleased = '2026-11-10'; ImgBurnReleased = '2013-06-16'
                 DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'; FontVersion = '2.004'; FontReleased = '2021-04-30'
+                DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.6'; LlamaFileReleased = '2026-09-15'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/8c9e234f2068fa6a6f3ed171926b367e65cef160/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.6'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'
             }
             foreach ($name in $expected.Keys) {
                 $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
@@ -126,6 +127,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\cyberduck'
             $names | Should -Contain '04-etc\tabby'
             $names | Should -Contain '04-etc\fonts'
+            $names | Should -Contain '04-etc\llamafile'
             foreach ($name in $names) { $name | Should -Match '^\d\d-[A-Za-z]+(\\[a-z0-9-]+)?$' }
         }
 
@@ -787,6 +789,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             $tigerLinux = [array]::IndexOf($script:order, $script:FileTigerVncLinux)
             $ultraZip = [array]::IndexOf($script:order, $script:FileUltraVncZip)
             $ultraInstaller = [array]::IndexOf($script:order, $script:FileUltraVncInstaller)
+            $lfEngine = [array]::IndexOf($script:order, $script:FileLlamaFileExe)
+            $lfCudaSo = [array]::IndexOf($script:order, 'ggml-cuda.so')
+            $lfCudaDll = [array]::IndexOf($script:order, 'ggml-cuda.dll')
+            $lfVulkanDll = [array]::IndexOf($script:order, 'ggml-vulkan.dll')
+            $lfBonsai = [array]::IndexOf($script:order, $script:FileLlamaFileBonsai)
+            $lfQwen = [array]::IndexOf($script:order, $script:FileLlamaFileQwen)
             $sevenZip | Should -BeGreaterThan $fedora
             $sevenZip | Should -BeLessThan $pythonEmbed
             $putty | Should -BeGreaterThan $fedora
@@ -814,6 +822,14 @@ Describe 'Prepare-PcRecovery.ps1' {
             $ultraInstaller | Should -BeGreaterThan $ultraZip
             $ultraInstaller | Should -BeLessThan $winScp
             $winScp | Should -BeGreaterThan $pythonInstaller
+            $lfEngine | Should -BeGreaterThan $goWin
+            $lfEngine | Should -BeLessThan $nodeWin
+            $lfCudaSo | Should -BeGreaterThan $lfEngine
+            $lfCudaDll | Should -BeGreaterThan $lfCudaSo
+            $lfVulkanDll | Should -BeGreaterThan $lfCudaDll
+            $lfBonsai | Should -BeGreaterThan $lfVulkanDll
+            $lfQwen | Should -BeGreaterThan $lfBonsai
+            $lfQwen | Should -BeLessThan $nodeWin
         }
     }
 
@@ -1802,6 +1818,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'tigervnc').Released | Should -Be '2026-03-26'
             (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be '2026-11-08'
             (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be '2013-06-16'
+            (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-09-15'
         }
 
         It 'parses published_at as string or datetime' {
@@ -1910,7 +1927,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-UltraVncReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-ImgBurnReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-FontsReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-FirefoxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-FirefoxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-LlamaFileReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2081,6 +2099,13 @@ Describe 'Prepare-PcRecovery.ps1' {
                         Set-Content -LiteralPath (Join-Path $artifactDir $artifact.Sidecar) -Value 'sums' -NoNewline
                         $script:Sidecars[$artifactFile] = $artifact.Sidecar
                     }
+                }
+                $lfDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLlamaFile
+                New-Item -ItemType Directory -Path $lfDir -Force | Out-Null
+                foreach ($row in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })) {
+                    $lfFile = Join-Path $lfDir $row.FileName
+                    Set-Content -LiteralPath $lfFile -Value $row.FileName -NoNewline
+                    $script:VerifiedHashes[$lfFile] = $row.Hash
                 }
             }
             Mock Install-ImgBurnPortable {
@@ -2260,6 +2285,22 @@ Describe 'Prepare-PcRecovery.ps1' {
             $isosText | Should -Match '04-etc\\7zip\\7zr-2606\.exe'
             $isosText | Should -Match '04-etc\\putty\\putty-0\.85\.zip'
             $isosText | Should -Match '04-etc\\winscp\\WinSCP-6\.7\.1-Portable\.zip'
+            $rootText | Should -Match 'llamafile'
+            $rootText | Should -Match 'LOCAL LLM'
+            $isosText | Should -Match 'llamafile'
+            $lfDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLlamaFile
+            $lfText = [IO.File]::ReadAllText((Join-Path $lfDir 'README.txt'))
+            $lfText.Contains($script:FileLlamaFileExe) | Should -BeTrue
+            $lfText.Contains($script:FileLlamaFileEngine) | Should -BeTrue
+            $lfText.Contains($script:FileLlamaFileBonsai) | Should -BeTrue
+            $lfText.Contains($script:FileLlamaFileQwen) | Should -BeTrue
+            $lfText | Should -Match 'Package:\s+llamafile'
+            $lfText | Should -Match ('Version:\s+' + [regex]::Escape($script:LlamaFileVersion))
+            $lfText | Should -Match ('Released:\s+' + $script:LlamaFileReleased)
+            foreach ($lfRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })) {
+                $isosText.Contains('04-etc\' + $script:DirLlamaFile + '\' + $lfRow.FileName) | Should -BeTrue
+                $isosText.Contains('SHA-256 (verified this run): ' + $lfRow.Hash) | Should -BeTrue
+            }
             $isosText | Should -Match '04-etc\\cyberduck\\Cyberduck-Installer-9\.6\.0\.46406\.exe'
             $isosText | Should -Match '04-etc\\cyberduck\\duck_9\.6\.0\.46406_amd64\.deb'
             $isosText | Should -Match '04-etc\\cyberduck\\duck-9\.6\.0\.46406-1\.x86_64\.rpm'
@@ -2616,6 +2657,69 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:Failures.Name | Should -Contain 'Tiny11 ISO'
             $script:Failures[-1].Manual | Should -Not -BeNullOrEmpty
             $script:UseSudo | Should -BeFalse
+        }
+    }
+
+    Context 'llamafile kit' {
+        It 'pins the engine, both model bundles, and six GPU backends to one commit' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })
+            $rows.Count | Should -Be 9
+            $base = [regex]::Escape($script:LlamaFileUrlBase)
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Url | Should -Match ('^' + $base)
+                $row.Url | Should -Not -Match '/main/'
+                $row.AlternateUrl | Should -BeNullOrEmpty
+                $row.SidecarUrl | Should -BeNullOrEmpty
+                $row.SidecarName | Should -BeNullOrEmpty
+                $row.Check | Should -Match 'lfs\.oid'
+                $row.Check | Should -Match 'never point a row at main'
+                $row.Check | Should -Match 'not a publisher-signed checksum'
+                $row.Check.Contains($row.Url) | Should -BeTrue
+                $row.Check.Contains($row.FileName) | Should -BeTrue
+                $row.Check.Contains('isos\04-etc\' + $script:DirLlamaFile + '\ by hand') | Should -BeTrue
+            }
+            $engine = @($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileExe })
+            $engine.Count | Should -Be 1
+            $engine[0].Url | Should -Be ($script:LlamaFileUrlBase + $script:FileLlamaFileEngine)
+            $engine[0].Check | Should -Match ('save it as ' + [regex]::Escape($script:FileLlamaFileExe))
+            $rows.FileName | Should -Contain $script:FileLlamaFileBonsai
+            $rows.FileName | Should -Contain $script:FileLlamaFileQwen
+            foreach ($backend in @('ggml-cuda.dll', 'ggml-cuda.so', 'ggml-vulkan.dll', 'ggml-vulkan.so', 'ggml-rocm.dll', 'ggml-rocm.so')) {
+                $rows.FileName | Should -Contain $backend
+            }
+            $rows.FileName | Should -Not -Contain 'llamafile-0.10.6-thin'
+            $rows.FileName | Should -Not -Contain 'ggml-cuda-cublas.dll'
+        }
+
+        It 'documents both models, the engine, GPU lookup order, and the trust boundary' {
+            $text = Get-LlamaFileReadmeText -RunStartedUtc '2026-11-29 00:00 UTC' -WrittenUtc '2026-11-29 00:00 UTC'
+            $text.Contains($script:FileLlamaFileExe) | Should -BeTrue
+            $text.Contains($script:FileLlamaFileEngine) | Should -BeTrue
+            $text.Contains($script:FileLlamaFileBonsai) | Should -BeTrue
+            $text.Contains($script:FileLlamaFileQwen) | Should -BeTrue
+            $text.Contains($script:LlamaFileRevision) | Should -BeTrue
+            $text.Contains($script:LlamaFileTreeUrl) | Should -BeTrue
+            $text.Contains($script:LlamaFileDocUrl) | Should -BeTrue
+            $text | Should -Match '--cli'
+            $text | Should -Match 'cannot execute a file over 4 GB'
+            $text | Should -Match 'next to the executable'
+            $text | Should -Match '-ngl 999'
+            $text | Should -Match 'lfs\.oid'
+            $text | Should -Match 'not\s+publisher-signed checksums'
+            $text | Should -Match 'producer of the UD-Q4_K_XL quant is unconfirmed'
+            $text | Should -Match 'Defender'
+            $text | Should -Not -CMatch 'LFEXE|LFENGINE|BONSAI|QWEN|LFREV|LFTREE|LFDOC'
+        }
+
+        It 'names the llamafile kit and its commit in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $lines = $script:planLines -join "`n"
+            $lines | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
+            $lines | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
         }
     }
 }

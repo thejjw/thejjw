@@ -12,6 +12,9 @@
     (en-US, x64) is resolved live for Tiny11/Windows 11 where Edge is removed;
     a pinned release is the fallback when the live lookup fails.
 
+    isos\04-etc\llamafile\ carries an offline local LLM: the standalone
+    llamafile engine, a small default model bundle (Bonsai-8B), a large one
+    (Qwen3.8-27B), and the standalone GPU backends.
     Every step is independent: a failed download or build records a failure
     with manual retry directions and the run continues with the next entry.
     The run ends with a summary table plus a consolidated manual-retry block.
@@ -45,7 +48,7 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File .\Prepare-PcRecovery.ps1 -Destination C:\Temp\pc-recovery-test -Elevate -WhatIf
 .NOTES
     Copyright (c) 2026 @thejjw. All rights reserved.
-    Last Updated: November 16, 2026
+    Last Updated: November 29, 2026
 
     Catalog: per-row About / Released / SizeNote / Hash / Check entries in
     Get-RecoveryCatalog. Re-pin Pinned rows only, using the checklist in the
@@ -78,6 +81,14 @@
     lookup fails; refresh that pin when ESR 153 leaves support. The EXE is
     about 86 MB; old installers stay in isos\04-etc\firefox\ and are deleted
     by hand after a newer one verifies.
+    llamafile rows: one Hugging Face repo (mozilla-ai/llamafile_0.10) pinned
+    to a commit. No publisher checksum file exists, so Hash is the platform
+    LFS digest (lfs.oid), not a publisher-signed checksum. The repo replaces
+    engine, bundles, and backends in place on every release and its README
+    table lags behind, so never point a row at main. Windows executes a
+    llamafile directly only under 4 GB: Bonsai-8B yes, Qwen3.8-27B needs
+    llamafile.exe -m. GPU libraries are found by exact name next to the
+    executable first, so their file names never change.
     Suite: Invoke-Pester .\tests\Prepare-PcRecovery.Tests.ps1 (offline).
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
@@ -229,6 +240,26 @@ $script:FirefoxFallbackVersion = '153.7.0esr'
 $script:FirefoxFallbackSha256 = '3d6fabd249aa1338c0667991fb73891fce941d7dc35ba278da24074874c67508'
 $script:FirefoxFallbackReleased = '2026-11-10'
 $script:FirefoxJsonUrl = 'https://product-details.mozilla.org/1.0/firefox.json'
+# llamafile: single-file local LLM runtime (llama.cpp + Cosmopolitan Libc,
+# Apache-2.0) for airgapped use. Everything comes from one Hugging Face repo
+# pinned to a commit: the repo replaces engine, bundles, and backends in
+# place on every release, so a moving main URL would change the bytes behind
+# a pinned hash. Windows executes a llamafile directly only under 4 GB, so
+# the large model always needs the standalone engine. The ggml-*.dll/.so
+# names are fixed: llamafile looks for ggml-(cuda|rocm|vulkan).(so|dll)
+# next to the executable first.
+$script:DirLlamaFile = 'llamafile'
+$script:LlamaFileVersion = '0.10.6'
+$script:LlamaFileReleased = '2026-09-15'
+$script:LlamaFileRepo = 'mozilla-ai/llamafile_0.10'
+$script:LlamaFileRevision = '8c9e234f2068fa6a6f3ed171926b367e65cef160'
+$script:LlamaFileUrlBase = 'https://huggingface.co/' + $script:LlamaFileRepo + '/resolve/' + $script:LlamaFileRevision + '/'
+$script:LlamaFileTreeUrl = 'https://huggingface.co/api/models/' + $script:LlamaFileRepo + '/tree/' + $script:LlamaFileRevision
+$script:LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'
+$script:FileLlamaFileExe = 'llamafile.exe'
+$script:FileLlamaFileEngine = 'llamafile-' + $script:LlamaFileVersion
+$script:FileLlamaFileBonsai = 'Bonsai-8B.llamafile'
+$script:FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'
 $script:FileVentoyExe = 'Ventoy2Disk.exe'
 $script:FileFido = 'Fido.ps1'
 $script:FileRufusPatternNote = 'rufus-.*p\.exe'
@@ -370,6 +401,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'imgburn' {
             [pscustomobject]@{ Package = 'ImgBurn'; Version = $script:ImgBurnVersion; Released = $script:ImgBurnReleased; Source = $script:ImgBurnUrl; Trust = 'payload SHA-256 pin; see INTEGRITY'; Note = '' }
         }
+        'llamafile' {
+            [pscustomobject]@{ Package = 'llamafile (offline local LLM)'; Version = $script:LlamaFileVersion; Released = $script:LlamaFileReleased; Source = ('https://huggingface.co/' + $script:LlamaFileRepo + '/tree/' + $script:LlamaFileRevision); Trust = ('Hugging Face LFS SHA-256 (lfs.oid) at commit ' + $script:LlamaFileRevision.Substring(0, 7) + ', a platform digest of the Mozilla upload, not a publisher-signed checksum; see INTEGRITY'); Note = 'Bonsai-8B is the default model; Qwen3.8-27B needs about 20 GB of RAM or VRAM.' }
+        }
         default { throw "Unknown readme topic: $Topic" }
     }
 }
@@ -495,7 +529,9 @@ STRUCTURE
                      python\ (Windows x64), golang\ (Go), nodejs\
                      (Node.js LTS), tigervnc\ (VNC), ultravnc\ (VNC),
                      7zip\ (extractor), putty\, tabby\,
-                     winscp\ (terminals and transfer clients).
+                     winscp\ (terminals and transfer clients),
+                     llamafile\ (offline local LLM: Bonsai-8B default,
+                     Qwen3.8-27B large, engine, GPU backends).
   isos\README.txt    Per-folder contents, sizes, and re-verify notes.
 
 WINDOWS 11 ISO
@@ -536,6 +572,13 @@ REMOTE DESKTOP (VNC)
   x64 installer. Use the UltraVNC viewer for UltraVNC/DSM/Repeater; use
   TigerVNC viewer for Linux/TLS. VNC is unencrypted unless TLS, DSM, or a
   tunnel is used. Prefer built-in RDP (mstsc) when the target edition supports it.
+
+LOCAL LLM (OFFLINE)
+  isos\04-etc\llamafile\ runs a language model on the PC with no install and
+  no network: llamafile.exe -m Bonsai-8B.llamafile is the default (about
+  1.2 GB, any AVX x86-64 PC with 4 GB of RAM); Qwen3.8-27B is the large
+  option (about 19.1 GB, about 20 GB of RAM or VRAM). The topic README has
+  the Windows and Linux commands, the GPU notes, and the antivirus caveat.
 "@
 }
 
@@ -567,8 +610,9 @@ FOLDERS
   02-Rescue\     Offline-capable rescue and imaging environments.
   03-Installers\ Installer ISOs, including Windows 11 and tiny11\.
   04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
-                 firefox\, fonts\, golang\, imgburn\, nodejs\, python\,
-                 tigervnc\, ultravnc\, 7zip\, putty\, tabby\, winscp\.
+                firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
+                python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
+                winscp\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1573,6 +1617,114 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('FBVER', $script:FirefoxFallbackVersion) -Meta (Get-FirefoxReadmeMeta) -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
+# Offline llamafile sheet for isos\04-etc\llamafile\. Tokens keep the engine
+# name, the model file names, and the pinned commit in one edit point.
+function Get-LlamaFileReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+LLAMAFILE - OFFLINE LOCAL LLM (WINDOWS AND LINUX)
+=================================================
+{HEADER}
+
+FILES
+  LFEXE
+              Standalone runtime, upstream name LFENGINE. Drives any model
+              bundle or GGUF, including files over 4 GB, and bundles the
+              CUDA and Vulkan backends for Windows and Linux x86-64.
+  BONSAI
+              Default model: Bonsai-8B, about 1.2 GB. Prism ML's
+              end-to-end 1-bit trained 8.19B-parameter model (Q1_0) bundled
+              with the thin engine. Fits almost any AVX x86-64 PC with
+              4 GB of RAM.
+  QWEN
+              Large model: Qwen3.8-27B UD-Q4_K_XL, about 19.1 GB, text and
+              image input. Needs about 20 GB of RAM or VRAM.
+  ggml-cuda.dll  ggml-vulkan.dll  ggml-cuda.so  ggml-vulkan.so
+              Standalone GPU backends: the same bytes LFEXE bundles. They
+              serve a model bundle that runs directly, because llamafile
+              looks for ggml-<backend>.dll or .so next to the executable
+              before anything else.
+  ggml-rocm.dll  ggml-rocm.so
+              AMD HIP backend, experimental. Not bundled in any engine; it
+              needs the ROCm runtime on the host (see GPU).
+
+REQUIREMENTS
+  Windows 10+ x64 or Linux x86-64, CPU with AVX. No install, no admin, no
+  network. The files are unsigned executables: Hugging Face's scanner labels
+  several of them Suspicious or Unsafe, and Microsoft Defender or
+  SmartScreen may block or quarantine them. Compare the SHA-256 with
+  ..\..\README.txt before allowing a file.
+
+WINDOWS (PowerShell, from this folder)
+    .\LFEXE -m .\BONSAI --cli -p "Your question"
+      One answer to the prompt, then exit.
+    .\LFEXE -m .\BONSAI
+      Terminal chat plus the web UI on localhost:8080.
+    .\LFEXE -m .\QWEN -c 16384 --cli -p "Your question"
+      The large model; keep -c explicit (see NOTES).
+  The small bundle also runs by itself: copy BONSAI to a writable folder,
+  rename the copy Bonsai-8B.exe, and double-click it. That path has no GPU
+  backend unless the ggml-*.dll files sit next to it. The large bundle
+  cannot run that way: Windows cannot execute a file over 4 GB, so it
+  always goes through LFEXE.
+
+LINUX
+    chmod +x LFEXE BONSAI QWEN
+    ./LFEXE -m ./BONSAI --cli -p "Your question"
+    ./BONSAI --cli -p "Your question"
+    ./QWEN -c 16384 --cli -p "Your question"
+  Any bundle can run directly here, whatever its size. On some distributions
+  an APE binary needs the ape loader registered in binfmt_misc; see
+  Troubleshooting in LFDOC.
+
+MODES AND FLAGS
+  --cli      answer -p once and exit        --chat   terminal chat only
+  --server   web UI and OpenAI-style API on localhost:8080 (no mode flag
+             starts chat and server together)
+  -n N       tokens to generate             --no-display-prompt
+  -c N       context size                   --temp 0  deterministic output
+  --nothink  CLI only: skip a reasoning model's thinking output
+
+GPU
+  llamafile loads ggml-(cuda|rocm|vulkan).(so|dll) from, in order: the
+  folder of the executable, the engine bundle, ~/.llamafile/v/<version>,
+  then the home folder. LFEXE already carries CUDA and Vulkan for Windows
+  and Linux. NVIDIA needs compute capability 7.5 or newer (RTX 20, GTX 16)
+  and only the driver. AMD without the HIP SDK: use Vulkan. Pass -ngl 999
+  to offload; --gpu nvidia, amd, or vulkan turns a silent CPU fallback into
+  an error; --gpu disable forces CPU. ROCm is never bundled: copy
+  ggml-rocm.dll or ggml-rocm.so next to the executable. It needs the ROCm
+  runtime on the host (Windows: amdhip64_7.dll and libhipblas.dll from the
+  AMD HIP SDK) and a gfx906, gfx942, gfx1030-1032, or gfx1100-1103 GPU.
+
+INTEGRITY
+  SHA-256 values are the Hugging Face LFS digests (lfs.oid) of the files in
+  mozilla-ai/llamafile_0.10 at commit
+    LFREV
+  and are recorded in ..\..\README.txt. They are platform-computed digests
+  of Mozilla's upload, not publisher-signed checksums. The GitHub release
+  asset digest of LFENGINE is the same hash. Check a file with:
+    Get-FileHash .\BONSAI -Algorithm SHA256
+  To read the current values or to re-pin, open
+    LFTREE
+  and update all nine files together. Never point the catalog at main: the
+  repo replaces its files in place on every release.
+
+LICENSE
+  llamafile: Apache-2.0. Bonsai-8B: Apache-2.0 (Prism ML). Qwen3.8-27B:
+  Apache-2.0 (Qwen); the producer of the UD-Q4_K_XL quant is unconfirmed.
+
+NOTES
+  - The large bundle embeds only the Linux ggml-cuda.so and ggml-vulkan.so;
+    on Windows its GPU path is LFEXE, which carries the .dll files.
+  - The large bundle ships a 16384-token context; pass -c explicitly when
+    it is loaded through LFEXE.
+  - Windows 11 ARM runs the x86-64 engine through emulation; WinPE is
+    untested. Documentation: LFDOC
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('LFTREE', $script:LlamaFileTreeUrl).Replace('LFDOC', $script:LlamaFileDocUrl).Replace('LFREV', $script:LlamaFileRevision).Replace('LFENGINE', $script:FileLlamaFileEngine).Replace('LFEXE', $script:FileLlamaFileExe).Replace('BONSAI', $script:FileLlamaFileBonsai).Replace('QWEN', $script:FileLlamaFileQwen) -Meta (Get-TopicReadmeMeta -Topic 'llamafile') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
 # -----------------------------------------------------------------------------
 # Messaging helpers. All routine output goes through these two cmdlets only.
 # -----------------------------------------------------------------------------
@@ -2007,6 +2159,14 @@ function Save-VerifiedFile {
 # -----------------------------------------------------------------------------
 
 function Get-RecoveryCatalog {
+    # Shared text for the llamafile rows: no publisher checksum file exists,
+    # so each hash is the Hugging Face LFS digest (lfs.oid) of the Mozilla
+    # upload at the pinned commit. The hand-download hint names the stored
+    # file, so the next run verifies it and skips it.
+    $lfTrust = 'No publisher checksum file exists: the pin is the Hugging Face LFS SHA-256 (lfs.oid) of the file at commit ' + $script:LlamaFileRevision + ', a platform-computed digest of the Mozilla upload (not a publisher-signed checksum). Read it from ' + $script:LlamaFileTreeUrl + ' (lfs.oid for the path) and re-pin all nine llamafile rows together; never point a row at main.'
+    $lfHand = ' Download ' + $script:LlamaFileUrlBase
+    $lfDir = ' into isos\04-etc\' + $script:DirLlamaFile + '\ by hand'
+    $lfKeep = ' under the same file name; the next run verifies it against the pinned hash and skips it.'
     @(
         [pscustomobject]@{ Name = 'netboot.xyz'; Category = '01-Network'; FileName = 'netboot.xyz.iso'; Url = 'https://boot.netboot.xyz/ipxe/netboot.xyz.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; NetbootVariant = 'x64'; SidecarUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; SidecarName = 'netboot.xyz-sha256-checksums.txt'; MintHwe = ''; About = 'Network-boot menu that loads installer and utility images over the internet (needs a working network connection).'; Released = 'Rolling release, re-resolved every run (checksum file dated 2026-11-13).'; SizeNote = 'About 3 MB.'; Check = 'Re-download netboot.xyz-sha256-checksums.txt and match the ISO filename.' },
         [pscustomobject]@{ Name = 'netboot.xyz multi-arch'; Category = '01-Network'; FileName = 'netboot.xyz-multiarch.iso'; Url = 'https://boot.netboot.xyz/ipxe/netboot.xyz-multiarch.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; NetbootVariant = 'multi'; SidecarUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; SidecarName = 'netboot.xyz-sha256-checksums.txt'; MintHwe = ''; About = 'netboot.xyz combined image for x86_64 and ARM64 machines.'; Released = 'Rolling release, re-resolved every run (checksum file dated 2026-11-13).'; SizeNote = 'Combined x86_64 + ARM64 network-boot ISO.'; Check = 'Re-download netboot.xyz-sha256-checksums.txt and match the ISO filename.' },
@@ -2046,6 +2206,18 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'UltraVNC 1.8.3.2 Windows x64 installer'; Category = '04-etc\ultravnc'; FileName = $script:FileUltraVncInstaller; Url = ($script:UltraVncUrlBase + $script:FileUltraVncInstaller); AlternateUrl = ''; Hash = $script:UltraVncInstallerSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'x64 UltraVNC installer for normal Windows service mode, logon-screen access, and unattended support; includes server and viewer.'; Released = ('Version ' + $script:UltraVncVersion + ', ' + $script:UltraVncReleased + ' (release announcement; 6,256,464 bytes; page size field is stale; hash matches).'); SizeNote = 'About 6 MB.'; Check = ('Official UltraVNC 1.8.3.2 SHA-256 matches the served bytes; the page size field is stale. Authenticode signer is Rudi De Vos. Download ' + $script:UltraVncUrlBase + $script:FileUltraVncInstaller + ' into isos\04-etc\ultravnc\ by hand; the next run verifies it and skips.') }
         [pscustomobject]@{ Name = 'Noto Sans Mono CJK KR'; Category = '04-etc\fonts'; FileName = $script:FileFont; Url = $script:FontRawUrl; AlternateUrl = ''; Hash = $script:FontSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Single Regular-weight OFL font for CJK display on Linux and Windows; covers Han, Kana, Hangul, and Bopomofo with KR-default glyph forms.'; Released = ('Version ' + $script:FontVersion + ', April 2021 (file date ' + $script:FontReleased + ' at commit ' + $script:FontCommit.Substring(0, 7) + '; 16,389,532 bytes).'); SizeNote = 'About 15.6 MB.'; Check = ('Download ' + $script:FontRawUrl + ' into isos\04-etc\fonts\ by hand (commit-pinned source; no upstream checksum); the next run verifies SHA-256 and skips it.') }
         [pscustomobject]@{ Name = 'Noto CJK OFL license'; Category = '04-etc\fonts'; FileName = $script:FileFontLicense; Url = $script:FontLicenseUrl; AlternateUrl = ''; Hash = $script:FontLicenseSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'OFL 1.1 text for the bundled Noto CJK font; upstream LICENSE renamed byte-for-byte.'; Released = ('OFL 1.1, file date ' + $script:FontReleased + ' at commit ' + $script:FontCommit.Substring(0, 7) + '.'); SizeNote = 'About 4 KB.'; Check = ('Download ' + $script:FontLicenseUrl + ' into isos\04-etc\fonts\ by hand and save it as ' + $script:FileFontLicense + '; the next run verifies it against the pinned hash and skips it (commit-pinned source; no upstream checksum).') }
+        # llamafile kit: one Hugging Face repo pinned to LlamaFileRevision.
+        # Names share the "llamafile " prefix so the rows sort together and
+        # the 19 GB bundle downloads after the small parts. Re-pin together.
+        [pscustomobject]@{ Name = ('llamafile ' + $script:LlamaFileVersion + ' engine (Windows and Linux)'); Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileExe; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileEngine); AlternateUrl = ''; Hash = 'd579f61dcd3a306f518e6d90e599d77793ed5f09543023d09c96ad35fcfa63f0'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone llamafile runtime for Windows 10+ and Linux x86-64 (AVX): drives any model bundle or GGUF, including files over 4 GB that Windows cannot execute directly, and bundles the CUDA and Vulkan backends for both systems (NVIDIA needs only the driver). Stored as llamafile.exe; the upstream name is llamafile-0.10.6. The GitHub release asset digest equals this hash.'; Released = ('Version ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + ' (GitHub release date).'); SizeNote = 'About 368 MB (368,094,430 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileEngine + $lfDir + ' and save it as ' + $script:FileLlamaFileExe + '; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = 'llamafile CUDA backend (Linux)'; Category = '04-etc\llamafile'; FileName = 'ggml-cuda.so'; Url = ($script:LlamaFileUrlBase + 'ggml-cuda.so'); AlternateUrl = ''; Hash = '852b2834525f002e6b7d5d10ee98e69dbd6c118ae1eca375e696daa5243d8913'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone CUDA backend for Linux x86-64: NVIDIA compute capability 7.5 or newer, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-cuda.so next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 110 MB (109,663,872 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-cuda.so' + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'llamafile CUDA backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-cuda.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-cuda.dll'); AlternateUrl = ''; Hash = '889875a2c5dd626feff7234f2ac3bec53b6008a017ab044fabd0b79e94cf8a57'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone CUDA backend for Windows x86-64: NVIDIA compute capability 7.5 or newer, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-cuda.dll next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 103 MB (103,255,552 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-cuda.dll' + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'llamafile ROCm backend (Linux)'; Category = '04-etc\llamafile'; FileName = 'ggml-rocm.so'; Url = ($script:LlamaFileUrlBase + 'ggml-rocm.so'); AlternateUrl = ''; Hash = 'df3baf56706b19ff73e253fd8c8ca77db47bc42e2b275d47be02895da5b3260d'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone AMD HIP backend for Linux x86-64, experimental. Never bundled: copy it next to the executable. It needs the ROCm runtime on the host and a gfx906, gfx942, gfx1030-1032, or gfx1100-1103 GPU; Vulkan is the AMD path that needs only the driver.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 48 MB (47,981,264 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-rocm.so' + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'llamafile ROCm backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-rocm.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-rocm.dll'); AlternateUrl = ''; Hash = 'ed73c586c38429280c7a155d01806b92502d416d1546d60b333dfb5705d025b9'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone AMD HIP backend for Windows x86-64, experimental. Never bundled: copy it next to the executable. It needs the ROCm runtime on the host (amdhip64_7.dll and libhipblas.dll from the AMD HIP SDK) and a gfx906, gfx942, gfx1030-1032, or gfx1100-1103 GPU; Vulkan is the AMD path that needs only the driver.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 45 MB (44,571,648 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-rocm.dll' + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'llamafile Vulkan backend (Linux)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.so'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.so'); AlternateUrl = ''; Hash = '2afa10468220f4f34b44f74c4e0d1598c48a51b512ce0412bade60ff27f19ea7'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Linux x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.so next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 57 MB (56,734,160 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.so' + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'llamafile Vulkan backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.dll'); AlternateUrl = ''; Hash = '19951044d3aa112ca5ef0121fdfed38a6fd867ee1bdeb9ca31f1c2f0c55f7b80'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Windows x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.dll next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 54 MB (54,422,016 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.dll' + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'llamafile weights: Bonsai-8B (default model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileBonsai; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileBonsai); AlternateUrl = ''; Hash = 'b5f07f0dfaf08391a6e905c022147ae8c2ed26d2a8a2263da4ceb1aab26b3628'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Default model: Prism ML Bonsai-8B, trained end-to-end at 1 bit (8.19B parameters, GGUF Q1_0, about 1.125 bits per weight), bundled with the thin llamafile engine. About 1.2 GB of weights, so it fits almost any AVX x86-64 PC with 4 GB of RAM; Prism ML reports a 70.5 average across six benchmarks. The bundle carries no GPU backend: run it directly for CPU, copy ggml-cuda or ggml-vulkan next to it for GPU, or drive it with llamafile.exe.'; Released = ('Bonsai-8B whitepaper March 2026 (Prism ML); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 1.2 GB (1,202,602,597 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileBonsai + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'llamafile weights: Qwen3.8-27B (large model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileQwen; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileQwen); AlternateUrl = ''; Hash = 'd5a367c996054bc360bfeebdc46a1a5f597b3de90adaad3eaa98519fdbdc5582'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Large model: Qwen3.8-27B (text and image input) as a UD-Q4_K_XL quant with an image projector, bundled with the thin engine plus the Linux CUDA and Vulkan backends. The embedded GGUF (17,923,394,624 bytes) is not the file of that name in unsloth/Qwen3.8-27B-GGUF (17,659,407,264 bytes), so the producer of the quant is unconfirmed. Needs about 20 GB of RAM or VRAM. Over 4 GB, so Windows runs it through llamafile.exe -m; Linux can run it directly.'; Released = ('Qwen3.8-27B on Hugging Face since August 2026 (Qwen); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 19.1 GB (19,065,029,719 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileQwen + $lfDir + $lfKeep) }
     )
 }
 
@@ -3170,6 +3342,7 @@ function Write-PlanTable {
     Write-Detail 'Go 1.27.4 and Node.js LTS 26.13.1: Windows ZIP plus Linux tar.gz under 04-etc.'
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
+    Write-Detail ("llamafile {0}: engine, Bonsai-8B (default) and Qwen3.8-27B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under isos\04-etc\{1}\ (Hugging Face commit {2})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7))
     Write-Detail 'Windows 11 ISO resolved live through Fido; Tiny11 built from it with -Elevate.'
     $rows = Get-RecoveryCatalog | Where-Object {
         (($_.NetbootVariant -eq '') -or ($_.NetbootVariant -eq $NetbootArch)) -and
@@ -3271,6 +3444,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn) 'bin')
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFirefox)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFonts)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLlamaFile)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -3284,6 +3458,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirUltraVnc) $script:FileReadme) -Text (Get-UltraVncReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn) $script:FileReadme) -Text (Get-ImgBurnReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFonts) $script:FileReadme) -Text (Get-FontsReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLlamaFile) $script:FileReadme) -Text (Get-LlamaFileReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.
