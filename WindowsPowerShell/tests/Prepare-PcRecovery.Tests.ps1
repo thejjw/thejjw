@@ -2926,8 +2926,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 if ($Uri -match '/actions/runs/(\d+)/artifacts') { return [pscustomobject]@{ artifacts = @($s.Artifacts[$Matches[1]]) } }
                 throw "unexpected URI: $Uri"
             }
-            function New-LaRun([long]$Id, [string]$Sha, [string]$Conclusion) {
-                [pscustomobject]@{ id = $Id; name = 'CI'; conclusion = $Conclusion; event = 'push'; head_sha = $Sha; created_at = '2026-10-30T20:34:01Z' }
+            function New-LaRun([long]$Id, [string]$Sha, [string]$Conclusion, [string]$Status = 'completed') {
+                [pscustomobject]@{ id = $Id; name = 'CI'; conclusion = $Conclusion; status = $Status; event = 'push'; head_sha = $Sha; created_at = '2026-10-30T20:34:01Z' }
             }
             function New-LaArtifact([long]$Id, [string]$Sha, [string]$Digest, [bool]$Expired) {
                 [pscustomobject]@{ id = $Id; name = ($script:LibarchiveArtifactFormat -f $Sha); digest = 'sha256:' + $Digest; expired = $Expired; expires_at = '2027-01-28T20:34:01Z'; size_in_bytes = 1000 }
@@ -3038,8 +3038,15 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:Failures[-1].Detail | Should -Match 'Nothing to install yet: the 3\.8\.11 release has no Windows \(msvc\) CI artifact'
             $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 0
             Should -Invoke Invoke-FileDownload -Times 0 -Exactly
+            $script:Failures[-1].Detail | Should -Match 'produced none'
+            # A run still in progress is the other case: say so.
+            $s.ReleaseRuns = @((New-LaRun 41124244236 $s.Commit 'failure' 'in_progress'))
+            $s.Artifacts['41124244236'] = @()
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'still running; re-run once the run has finished'
             # With an older build installed the same lookup keeps it.
             $s.ReleaseRuns = @(New-LaRun 41124244236 $s.Commit 'failure')
+            $s.Artifacts['41124244236'] = @(New-LaArtifact 13010467600 $s.Commit $digest $false)
             Install-LibarchiveTools -Root $root | Out-Null
             Set-LaScenario $digest '3.8.12'
             $script:laScenario.ReleaseRuns = @()
@@ -3146,6 +3153,45 @@ Describe 'Prepare-PcRecovery.ps1' {
             Initialize-Directory -Path $dir
             [IO.File]::WriteAllText((Join-Path $dir $script:FileLibarchiveBuild), '{"Source":"release","Version":"3.8.11","Commit":"03036ff","Files":{"bsdtar.exe":"ab"}}')
             Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild) | Should -BeNullOrEmpty
+        }
+
+        It 'restores the previous build when .build cannot be written' {
+            $root = Join-Path $TestDrive 'markerfail'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $before = @{}
+            foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
+            # A folder where .build belongs makes the marker write fail.
+            Remove-Item -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) -Force
+            New-Item -ItemType Directory -Path (Join-Path $dir $script:FileLibarchiveBuild) | Out-Null
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.11'
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match '\.build could not be written: .*; the previous build was restored'
+            foreach ($name in $script:LibarchiveTools) {
+                (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
+                Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
+            }
+        }
+
+        It 'fails without installing when a leftover .prev cannot be moved back' {
+            $root = Join-Path $TestDrive 'stuck'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $target = Join-Path $dir $script:FileBsdtarExe
+            Move-Item -LiteralPath $target -Destination "$target.prev"
+            # The move back fails (the file stays locked): the .prev must survive.
+            Mock Move-Item { }
+            $script:laCalls = @()
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Could not recover an interrupted install: bsdtar\.exe\.prev'
+            Test-Path -LiteralPath "$target.prev" | Should -BeTrue
+            Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+            $script:laCalls -match '/artifacts' | Should -HaveCount 0
         }
 
         It 'rolls back to the previous build when a swap step fails' {

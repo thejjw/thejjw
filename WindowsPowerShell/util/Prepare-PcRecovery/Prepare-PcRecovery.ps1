@@ -1869,7 +1869,8 @@ FILES
                  bzip2, lzip, xz, lzma, and compress streams
   bsdcpio.exe    cpio with the same format support
   bsdunzip.exe   unzip for zip archives
-  bsdcat.exe     prints archive members to stdout
+  bsdcat.exe     decompresses gzip, bzip2, xz, zstd, and similar streams to
+                 stdout (zcat style)
   .build         JSON marker: source, commit, CI run, and the SHA-256 of
                  each file above. Re-runs verify against it.
 
@@ -3253,13 +3254,15 @@ function Get-LibarchiveRunArtifact([long]$RunId, [string]$Commit) {
 function Find-LibarchiveReleaseArtifact([string]$Commit) {
     $runs = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/runs?head_sha=$Commit&per_page=30"
     $reason = 'Missing'
+    $pending = $false
     foreach ($run in @($runs.workflow_runs | Where-Object { $_.name -eq 'CI' } | Sort-Object id)) {
+        if ([string]$run.status -ne 'completed') { $pending = $true }
         $artifact = Get-LibarchiveRunArtifact -RunId ([long]$run.id) -Commit $Commit
         if (-not $artifact) { continue }
-        if (-not $artifact.expired) { return [pscustomobject]@{ Artifact = $artifact; RunId = [long]$run.id; Run = $run; Reason = '' } }
+        if (-not $artifact.expired) { return [pscustomobject]@{ Artifact = $artifact; RunId = [long]$run.id; Run = $run; Reason = ''; Pending = $false } }
         $reason = 'Expired'
     }
-    return [pscustomobject]@{ Artifact = $null; RunId = 0; Run = $null; Reason = $reason }
+    return [pscustomobject]@{ Artifact = $null; RunId = 0; Run = $null; Reason = $reason; Pending = $pending }
 }
 
 # Finds the Windows (msvc) artifact of the newest fully green master CI run
@@ -3318,20 +3321,34 @@ function Install-LibarchiveTools {
     # copy matching the .build marker wins: the swap writes .build last, so
     # a .prev beside a target means the target was moved in but not recorded.
     $marker = Read-LibarchiveBuildMarker -Path $markerPath
+    $stuck = @()
     foreach ($name in $script:LibarchiveTools) {
         $target = Join-Path $topicDir $name
         $previous = "$target.prev"
         if (-not (Test-Path -LiteralPath $previous)) { continue }
         if (-not (Test-Path -LiteralPath $target)) {
             Move-Item -LiteralPath $previous -Destination $target -Force -ErrorAction SilentlyContinue
-            continue
-        }
-        $recorded = if ($marker -and $marker.Files) { [string]$marker.Files.PSObject.Properties[$name].Value } else { '' }
-        if ($recorded -and (Test-LocalFileHash -Path $previous -ExpectedHash $recorded) -and -not (Test-LocalFileHash -Path $target -ExpectedHash $recorded)) {
-            Move-Item -LiteralPath $previous -Destination $target -Force -ErrorAction SilentlyContinue
         } else {
-            Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
+            # Keep the copy the marker vouches for; on a hash error keep both.
+            $recorded = if ($marker -and $marker.Files) { [string]$marker.Files.PSObject.Properties[$name].Value } else { '' }
+            $restore = $false
+            if ($recorded) {
+                try {
+                    $restore = (Test-LocalFileHash -Path $previous -ExpectedHash $recorded) -and -not (Test-LocalFileHash -Path $target -ExpectedHash $recorded)
+                } catch {
+                    $stuck += $name
+                    continue
+                }
+            }
+            if ($restore) { Move-Item -LiteralPath $previous -Destination $target -Force -ErrorAction SilentlyContinue }
+            else { Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue }
         }
+        # A .prev that is still there has no verified copy anywhere else.
+        if (Test-Path -LiteralPath $previous) { $stuck += $name }
+    }
+    if ($stuck.Count) {
+        Write-Failure -Name 'libarchive' -Detail "Could not recover an interrupted install: $((@($stuck | ForEach-Object { "$_.prev" })) -join ', ') could not be moved or read, so the folder was left as is." -Manual @("Close programs that lock files in $topicDir, then re-run.")
+        return $false
     }
     $installed = Test-LibarchiveInstall -Dir $topicDir -Marker $marker
     $release = Get-LibarchiveRelease
@@ -3358,14 +3375,15 @@ function Install-LibarchiveTools {
     $source = 'release'
     if (-not $found -and $lookup.Reason -eq 'Missing') {
         # CI still running or the Windows job failed: not a fallback case.
-        $why = "the $($release.Version) release has no Windows (msvc) CI artifact (its CI is still running or the Windows job failed)"
+        $why = "the $($release.Version) release has no Windows (msvc) CI artifact"
+        $advice = if ($lookup.Pending) { 'its CI is still running; re-run once the run has finished.' } else { 'its Windows CI job produced none; the step succeeds again with a newer release.' }
         if ($installed) {
-            Write-Ok "Kept (verified): libarchive $($marker.Version); $why"
+            Write-Ok "Kept (verified): libarchive $($marker.Version); $why ($advice)"
             $script:Results += [pscustomobject]@{ Name = 'libarchive'; Status = 'Skipped'; Detail = "kept $($marker.Version); release $($release.Version) artifact missing" }
             Add-LibarchiveVerifiedBuild -Dir $topicDir -Marker $marker
             return $true
         }
-        Write-Failure -Name 'libarchive' -Detail "Nothing to install yet: $why. Re-run once the CI run has finished." -Manual $manual
+        Write-Failure -Name 'libarchive' -Detail "Nothing to install yet: $why ($advice)" -Manual $manual
         return $false
     }
     if (-not $found) {
@@ -3465,10 +3483,21 @@ function Install-LibarchiveTools {
             return $false
         }
     }
-    # Swap the staged files in with .prev backups; any failure restores the
+    # Swap the staged files in with .prev backups. Any failure restores the
     # previous files (or removes a fresh one, so nothing half-installed stays).
+    # The backups stay until .build is written and verified, so an interrupted
+    # or failed install always leaves either the old build with its marker or
+    # the new build with its marker, never a mix.
     $backedUp = @()
     $movedIn = @()
+    $undoSwap = {
+        foreach ($name in $backedUp) {
+            Move-Item -LiteralPath (Join-Path $topicDir "$name.prev") -Destination (Join-Path $topicDir $name) -Force -ErrorAction SilentlyContinue
+        }
+        foreach ($name in @($movedIn | Where-Object { $backedUp -notcontains $_ })) {
+            Remove-Item -LiteralPath (Join-Path $topicDir $name) -Force -ErrorAction SilentlyContinue
+        }
+    }
     try {
         foreach ($name in $script:LibarchiveTools) {
             $target = Join-Path $topicDir $name
@@ -3484,19 +3513,11 @@ function Install-LibarchiveTools {
         }
     } catch {
         $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
-        # Every backed-up file goes back (also one whose move-in failed, which
-        # is not in $movedIn); a fresh file with no backup is removed instead.
-        foreach ($name in $backedUp) {
-            Move-Item -LiteralPath (Join-Path $topicDir "$name.prev") -Destination (Join-Path $topicDir $name) -Force -ErrorAction SilentlyContinue
-        }
-        foreach ($name in @($movedIn | Where-Object { $backedUp -notcontains $_ })) {
-            Remove-Item -LiteralPath (Join-Path $topicDir $name) -Force -ErrorAction SilentlyContinue
-        }
+        & $undoSwap
         Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
         Write-Failure -Name 'libarchive' -Detail "Could not install the tools: $detail" -Manual $manual
         return $false
     }
-    foreach ($name in $backedUp) { Remove-Item -LiteralPath (Join-Path $topicDir "$name.prev") -Force -ErrorAction SilentlyContinue }
     $buildMarker = [pscustomobject]@{
         Source = $source
         Version = $version
@@ -3509,22 +3530,26 @@ function Install-LibarchiveTools {
         InstalledUtc = Get-UtcStamp
         Files = $files
     }
-    try {
-        [IO.File]::WriteAllText($markerPath, (ConvertTo-Json -InputObject $buildMarker -Depth 4), [Text.UTF8Encoding]::new($false))
-    } catch {
-        $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
-        Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
-        Write-Failure -Name 'libarchive' -Detail "The tools are installed but .build could not be written: $detail" -Manual @("Check write access to $topicDir, then re-run; the next run installs again.")
-        return $false
-    }
     # The marker on disk is the source of truth: read it back so the run's
     # build state and verified hashes come from what a later run will see.
-    $installedMarker = Read-LibarchiveBuildMarker -Path $markerPath
-    if (-not (Test-LibarchiveInstall -Dir $topicDir -Marker $installedMarker)) {
+    $installedMarker = $null
+    $markerProblem = ''
+    try {
+        [IO.File]::WriteAllText($markerPath, (ConvertTo-Json -InputObject $buildMarker -Depth 4), [Text.UTF8Encoding]::new($false))
+        $installedMarker = Read-LibarchiveBuildMarker -Path $markerPath
+        if (-not (Test-LibarchiveInstall -Dir $topicDir -Marker $installedMarker)) { $markerProblem = '.build does not verify the installed files' }
+    } catch {
+        $markerProblem = '.build could not be written: ' + $(if ($_.Exception) { $_.Exception.Message } else { "$_" })
+    }
+    if ($markerProblem) {
+        # Without a verified marker the new files are not a usable build:
+        # put the previous build back.
+        & $undoSwap
         Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
-        Write-Failure -Name 'libarchive' -Detail 'The tools are installed but .build does not verify them.' -Manual @("Check write access to $topicDir, then re-run; the next run installs again.")
+        Write-Failure -Name 'libarchive' -Detail "The tools are installed but $markerProblem; the previous build was restored." -Manual @("Check write access to $topicDir, then re-run; the next run installs again.")
         return $false
     }
+    foreach ($name in $backedUp) { Remove-Item -LiteralPath (Join-Path $topicDir "$name.prev") -Force -ErrorAction SilentlyContinue }
     Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
     Write-Ok "Installed: libarchive $version ($source CI build)"
     $script:Results += [pscustomobject]@{ Name = 'libarchive'; Status = 'Downloaded'; Detail = "$source CI build, artifact digest verified" }
@@ -3959,7 +3984,7 @@ function Write-PlanTable {
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: engine, Bonsai-8B (default) and Qwen3.8-27B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under isos\04-etc\{1}\ (Hugging Face commit {2})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7))
-    Write-Detail "libarchive: bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows from the project's own CI (latest release commit, else latest green master run); needs GH_TOKEN."
+    Write-Detail "libarchive: bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows from the project's own CI (latest release commit; the latest green master run only when that artifact has expired and nothing is installed); needs GH_TOKEN."
     Write-Detail 'Windows 11 ISO resolved live through Fido; Tiny11 built from it with -Elevate.'
     $rows = Get-RecoveryCatalog | Where-Object {
         (($_.NetbootVariant -eq '') -or ($_.NetbootVariant -eq $NetbootArch)) -and
