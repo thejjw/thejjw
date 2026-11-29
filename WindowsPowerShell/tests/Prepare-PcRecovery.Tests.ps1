@@ -3573,6 +3573,25 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev \(could not be moved over its target\)'
             ($script:Failures[-1].Manual -join "`n") | Should -Match 'Close programs that lock files'
             Test-Path -LiteralPath "$target.prev" | Should -BeTrue
+            # A .prev beside the target the marker vouches for cannot be deleted.
+            $root = Join-Path $TestDrive 'undeletable'
+            Set-LaScenario $digest
+            Mock Move-Item {
+                if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
+                [IO.File]::Move([string]$LiteralPath, [string]$Destination)
+            }
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $target = Join-Path $dir $script:FileBsdtarExe
+            Copy-Item -LiteralPath $target -Destination "$target.prev"
+            Mock Remove-Item { foreach ($p in @($LiteralPath)) { if (Test-Path -LiteralPath $p -PathType Container) { [IO.Directory]::Delete($p, $true) } else { [IO.File]::Delete($p) } } }
+            Mock Remove-Item { } -ParameterFilter { $LiteralPath -like '*.prev' }
+            $script:laCalls = @()
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev \(could not be removed\)'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Close programs that lock files'
+            Test-Path -LiteralPath "$target.prev" | Should -BeTrue
+            $script:laCalls -match '/artifacts' | Should -HaveCount 0
             # A .prev that cannot be hashed: could not be read.
             $root = Join-Path $TestDrive 'unreadable'
             Set-LaScenario $digest
@@ -3589,6 +3608,17 @@ Describe 'Prepare-PcRecovery.ps1' {
             Install-LibarchiveTools -Root $root | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev \(could not be read\)'
             ($script:Failures[-1].Manual -join "`n") | Should -Match 'Close programs that lock files'
+        }
+
+        It 'says nothing was installed when a fresh install fails at its first move-in' {
+            $root = Join-Path $TestDrive 'firstmovein'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Mock Move-Item { throw 'locked by scanner' } -ParameterFilter { $LiteralPath -like '*_stage*' }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Could not install the tools: locked by scanner; nothing was installed\.$'
+            $script:Failures[-1].Detail | Should -Not -Match 'removed again'
+            foreach ($name in $script:LibarchiveTools) { Test-Path -LiteralPath (Join-Path (Get-LaTopicDir $root) $name) | Should -BeFalse }
         }
 
         It 'blames the read-back, not the files, when .build.new cannot be read back' {
@@ -3756,6 +3786,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text = Get-LibarchiveReadmeText -RunStartedUtc '2026-11-30 00:00 UTC' -WrittenUtc '2026-11-30 00:00 UTC'
             $text | Should -Match 'Package:\s+libarchive tools'
             $text | Should -Match '-xf image\.iso boot/grub/grub\.cfg'
+            $text | Should -Match 'opens gzip,\s+bzip2, xz, lzma, and zstd streams'
+            $text | Should -Match 'decompresses gzip, bzip2, xz, lzma, and zstd streams'
             $text | Should -Not -Match 'boot\\grub'
             $text | Should -Match 'Version:\s+3\.8\.11'
             $text | Should -Match 'release CI build, unsigned'

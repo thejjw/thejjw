@@ -1866,10 +1866,10 @@ FILES
   bsdtar.exe     tar with wide format support: reads tar, pax, cpio, zip,
                  xar, lha, ar, cab, mtree, rar, and iso; writes tar, pax,
                  cpio, zip, xar, ar, iso, mtree, and shar; opens gzip,
-                 bzip2, lzip, xz, lzma, and compress streams
+                 bzip2, xz, lzma, and zstd streams
   bsdcpio.exe    cpio with the same format support
   bsdunzip.exe   unzip for zip archives
-  bsdcat.exe     decompresses gzip, bzip2, xz, zstd, and similar streams to
+  bsdcat.exe     decompresses gzip, bzip2, xz, lzma, and zstd streams to
                  stdout (zcat style)
   .build         JSON marker: source, commit, CI run, and the SHA-256 of
                  each file above. Re-runs verify against it.
@@ -3555,6 +3555,7 @@ function Install-LibarchiveTools {
         if ($left.Count) { $notes += "the previous build could not be fully restored ($(@($left | ForEach-Object { "$_.prev" }) -join ', ') remain; the next run restores them)" }
         if ($undeleted.Count) { $notes += "the new files could not be removed ($($undeleted -join ', ') remain unverified)" }
         if ($notes.Count) { return ($notes -join '; ') }
+        if (-not $hadFiles -and $movedIn.Count -eq 0) { return 'nothing was installed' }
         if (-not $hadFiles) { return 'the new files were removed again (nothing is installed)' }
         if ($backedUp.Count -eq 0 -and $movedIn.Count -eq 0) { return 'the previous build was left in place' }
         return 'the previous build was restored'
