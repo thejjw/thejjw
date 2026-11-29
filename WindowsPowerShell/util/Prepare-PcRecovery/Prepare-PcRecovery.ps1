@@ -3554,9 +3554,12 @@ function Install-LibarchiveTools {
         if ($left.Count) { $notes += "the previous build could not be fully restored ($(@($left | ForEach-Object { "$_.prev" }) -join ', ') remain; the next run restores them)" }
         if ($undeleted.Count) { $notes += "the new files could not be removed ($($undeleted -join ', ') remain unverified)" }
         if ($notes.Count) { return ($notes -join '; ') }
-        if ($backedUp.Count -eq 0) { return 'the new files were removed again (nothing is installed)' }
+        if (-not $hadFiles) { return 'the new files were removed again (nothing is installed)' }
+        if ($backedUp.Count -eq 0 -and $movedIn.Count -eq 0) { return 'the previous build was left in place' }
         return 'the previous build was restored'
     }
+    # Whether a build was there before the swap: the undo's wording depends on it.
+    $hadFiles = @($script:LibarchiveTools | Where-Object { Test-Path -LiteralPath (Join-Path $topicDir $_) }).Count -gt 0
     try {
         foreach ($name in $script:LibarchiveTools) {
             $target = Join-Path $topicDir $name

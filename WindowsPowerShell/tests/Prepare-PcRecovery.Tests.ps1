@@ -3475,6 +3475,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Install-LibarchiveTools -Root $root | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match 'Artifact download failed'
             ($script:Failures[-1].Manual -join "`n") | Should -Match 'short-lived'
+            $script:Failures[-1].Manual | Should -Not -Match 'GH_TOKEN'
             # An artifact that is not a zip (its digest matches, extraction fails).
             $badZip = Join-Path $TestDrive 'notazip.bin'
             [IO.File]::WriteAllText($badZip, 'not a zip')
@@ -3484,6 +3485,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Install-LibarchiveTools -Root $root | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match 'could not be extracted'
             ($script:Failures[-1].Manual -join "`n") | Should -Match 'layout is unexpected; check the CI run page \(https://github\.com/libarchive/libarchive/actions/runs/41124244236\)'
+            $script:Failures[-1].Manual | Should -Not -Match 'GH_TOKEN'
             # Artifact without bsdcat.exe.
             $digest = New-LaFakeArtifact $script:laFakeZip @('bsdtar.exe', 'bsdcpio.exe', 'bsdunzip.exe')
             Set-LaScenario $digest
@@ -3491,6 +3493,52 @@ Describe 'Prepare-PcRecovery.ps1' {
             Install-LibarchiveTools -Root $root | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match 'The CI artifact has no bsdcat\.exe'
             ($script:Failures[-1].Manual -join "`n") | Should -Match 'layout is unexpected'
+            $script:Failures[-1].Manual | Should -Not -Match 'GH_TOKEN'
+            # Hashing a freshly extracted exe fails (a scanner holds it). Get-FileHash
+            # is a function in 5.1, so the default mock computes real hashes itself.
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Mock Get-FileHash {
+                $sha = [Security.Cryptography.SHA256]::Create()
+                try {
+                    $stream = [IO.File]::OpenRead($LiteralPath)
+                    try { [pscustomobject]@{ Hash = (($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('X2') }) -join '') } } finally { $stream.Dispose() }
+                } finally { $sha.Dispose() }
+            }
+            Mock Get-FileHash { throw 'locked by antivirus' } -ParameterFilter { $LiteralPath -like '*_stage*inner*bsdtar.exe' }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Could not hash bsdtar\.exe: locked by antivirus'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Close programs that lock files in .*antivirus scanning the extracted files'
+            $script:Failures[-1].Manual | Should -Not -Match 'GH_TOKEN'
+            foreach ($name in $script:LibarchiveTools) { Test-Path -LiteralPath (Join-Path (Get-LaTopicDir $root) $name) | Should -BeFalse }
+        }
+
+        It 'says the previous build was left in place when the first backup move fails' {
+            $root = Join-Path $TestDrive 'firstbackup'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $before = @{}
+            foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
+            # A scanner holds bsdtar.exe: its very backup move fails.
+            Mock Move-Item {
+                if ($Destination -like '*\bsdtar.exe.prev') { throw 'locked by scanner' }
+                if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
+                [IO.File]::Move([string]$LiteralPath, [string]$Destination)
+            }
+            $script:LibarchiveBuild = $null
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.11'
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Could not install the tools: locked by scanner; the previous build was left in place\.$'
+            $script:Failures[-1].Detail | Should -Not -Match 'nothing is installed'
+            foreach ($name in $script:LibarchiveTools) {
+                (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
+                Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
+            }
+            (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
+            $script:LibarchiveBuild.Version | Should -Be '3.8.10'
         }
 
         It 'installs from a relative root after a location change' {
