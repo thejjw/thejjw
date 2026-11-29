@@ -15,6 +15,8 @@
     isos\04-etc\llamafile\ carries an offline local LLM: the standalone
     llamafile engine, a small default model bundle (Bonsai-8B), a large one
     (Qwen3.8-27B), and the standalone GPU backends.
+    isos\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
+    Windows, built by the libarchive project's own CI.
     Every step is independent: a failed download or build records a failure
     with manual retry directions and the run continues with the next entry.
     The run ends with a summary table plus a consolidated manual-retry block.
@@ -48,7 +50,7 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File .\Prepare-PcRecovery.ps1 -Destination C:\Temp\pc-recovery-test -Elevate -WhatIf
 .NOTES
     Copyright (c) 2026 @thejjw. All rights reserved.
-    Last Updated: November 29, 2026
+    Last Updated: November 30, 2026
 
     Catalog: per-row About / Released / SizeNote / Hash / Check entries in
     Get-RecoveryCatalog. Re-pin Pinned rows only, using the checklist in the
@@ -63,6 +65,20 @@
     (403 without a token). Set GH_TOKEN or GITHUB_TOKEN first (in PowerShell:
     $env:GH_TOKEN = gh auth token) to raise the limit; a token GitHub rejects
     is dropped and the call is retried anonymously.
+    libarchive: upstream ships no binaries, so the Windows (msvc) artifact
+    of the project's own CI is used. Resolution: latest release tag ->
+    commit (annotated tags are dereferenced; releases are cut on patch/*
+    branches, not master) -> that commit's CI run -> artifact. When the
+    release artifact has expired (artifacts live 90 days) and nothing usable
+    is installed, the latest fully green master CI run is used instead; an
+    installed build is never replaced by a newer master snapshot. Artifacts
+    need GH_TOKEN (an anonymous download answers 403) and are unsigned; the
+    integrity check is the artifact digest GitHub publishes (a platform
+    digest, not a publisher checksum). The .build marker records the commit
+    and per-file hashes so re-runs skip without the artifact. The msvc build
+    links libarchive statically but needs vcruntime140.dll (Visual C++
+    2015-2022 x64 runtime); the mingw builds need MSYS2 DLLs the artifact
+    does not carry, so they are not used.
     Elevation: sudo.exe inline mode raises a UAC consent dialog and waits;
     unattended -Elevate runs need elevate-without-prompting
     (ConsentPromptBehaviorAdmin 0) or they hang there with no output.
@@ -270,6 +286,17 @@ $script:FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'
 # named by its SHA-256 and must be a plain file for --mmproj (see the sheet).
 $script:FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'
 $script:FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
+# libarchive: bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows. Upstream
+# publishes source only, so the Windows (msvc) artifact of the project's own
+# CI is used: the release commit's while its 90-day artifact is alive, else
+# the latest green master run. Artifacts need a GitHub token (GH_TOKEN) and
+# expire, so later runs verify the installed files against the .build marker.
+$script:DirLibarchive = 'libarchive'
+$script:LibarchiveRepo = 'libarchive/libarchive'
+$script:LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'
+$script:FileLibarchiveBuild = '.build'
+$script:LibarchiveTools = @('bsdtar.exe', 'bsdcpio.exe', 'bsdunzip.exe', 'bsdcat.exe')
+$script:FileBsdtarExe = 'bsdtar.exe'
 $script:FileVentoyExe = 'Ventoy2Disk.exe'
 $script:FileFido = 'Fido.ps1'
 $script:FileRufusPatternNote = 'rufus-.*p\.exe'
@@ -304,6 +331,7 @@ $script:Results = @()
 $script:UseSudo = $false
 $script:FirefoxRelease = $null
 $script:FirefoxResolved = $null
+$script:LibarchiveBuild = $null
 
 # -----------------------------------------------------------------------------
 # Maintained text blocks. These readmes are written into the download tree
@@ -414,6 +442,7 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'llamafile' {
             [pscustomobject]@{ Package = 'llamafile (offline local LLM)'; Version = $script:LlamaFileVersion; Released = $script:LlamaFileReleased; Source = ('https://huggingface.co/' + $script:LlamaFileRepo + '/tree/' + $script:LlamaFileRevision); Trust = ('Hugging Face LFS SHA-256 (lfs.oid) at commit ' + $script:LlamaFileRevision.Substring(0, 7) + ', a platform digest of the Mozilla upload, not a publisher-signed checksum; see INTEGRITY'); Note = 'Bonsai-8B is the default model; Qwen3.8-27B needs about 20 GB of RAM or VRAM.' }
         }
+        'libarchive' { Get-LibarchiveReadmeMeta }
         default { throw "Unknown readme topic: $Topic" }
     }
 }
@@ -541,7 +570,9 @@ STRUCTURE
                      7zip\ (extractor), putty\, tabby\,
                      winscp\ (terminals and transfer clients),
                      llamafile\ (offline local LLM: Bonsai-8B default,
-                     Qwen3.8-27B large, engine, GPU backends).
+                     Qwen3.8-27B large, engine, GPU backends),
+                     libarchive\ (bsdtar, bsdcpio, bsdunzip, bsdcat for
+                     Windows).
   isos\README.txt    Per-folder contents, sizes, and re-verify notes.
 
 WINDOWS 11 ISO
@@ -589,6 +620,13 @@ LOCAL LLM (OFFLINE)
   1.2 GB, any AVX x86-64 PC with 4 GB of RAM); Qwen3.8-27B is the large
   option (about 19.1 GB, about 20 GB of RAM or VRAM). The topic README has
   the Windows and Linux commands, the GPU notes, and the antivirus caveat.
+
+ARCHIVE TOOL (BSDTAR)
+  isos\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
+  Windows, built by the libarchive project's own CI. bsdtar reads tar, zip,
+  cpio, rar, iso, cab, lha, and more, and writes tar, zip, cpio, and plain
+  iso. Windows 10 1803+ also ships bsdtar as C:\Windows\System32\tar.exe.
+  The topic README has the commands and the Visual C++ runtime caveat.
 "@
 }
 
@@ -622,7 +660,7 @@ FOLDERS
   04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
-                 winscp\.
+                 winscp\, libarchive\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1753,6 +1791,142 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('LFTREE', $script:LlamaFileTreeUrl).Replace('LFDOC', $script:LlamaFileDocUrl).Replace('LFREV', $script:LlamaFileRevision).Replace('LFENGINE', $script:FileLlamaFileEngine).Replace('LFEXE', $script:FileLlamaFileExe).Replace('BONSAI', $script:FileLlamaFileBonsai).Replace('QWENGGUF', $script:FileLlamaFileQwenGguf).Replace('QWENMM', $script:FileLlamaFileQwenMmproj).Replace('QWEN', $script:FileLlamaFileQwen) -Meta (Get-TopicReadmeMeta -Topic 'llamafile') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
+# Builds the libarchive sheet header data: the build verified this run, or
+# the not-verified state when the step failed or has not run yet.
+function Get-LibarchiveReadmeMeta {
+    $build = $script:LibarchiveBuild
+    if ($build) {
+        return [pscustomobject]@{
+            Package = 'libarchive tools (bsdtar for Windows)'
+            Version = [string]$build.Version
+            Released = [string]$build.Released
+            Source = [string]$build.RunUrl
+            Trust = ('GitHub Actions artifact digest (' + $build.Source + ' CI build, unsigned); see INTEGRITY')
+            Note = ('Commit ' + ([string]$build.Commit).Substring(0, 7) + '; needs the Visual C++ 2015-2022 x64 runtime (vcruntime140.dll).')
+        }
+    }
+    return [pscustomobject]@{
+        Package = 'libarchive tools (bsdtar for Windows)'
+        Version = 'not verified this run'
+        Released = 'unknown (not verified this run)'
+        Source = "https://github.com/$($script:LibarchiveRepo)"
+        Trust = 'GitHub Actions artifact digest (unsigned CI build); see INTEGRITY'
+        Note = 'Files from an earlier run may remain in this folder; see ..\..\README.txt. Windows 10 1803+ ships bsdtar as tar.exe.'
+    }
+}
+
+# Builds the isos readme blocks for the libarchive tools: a verified entry
+# per file verified this run, an on-disk-only entry for a file left by
+# another run, and a not-present line when nothing is there. Never throws.
+function Get-LibarchiveIsosBlocks([string]$Root) {
+    $blocks = @()
+    $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive
+    $folder = Join-Path '04-etc' $script:DirLibarchive
+    $build = $script:LibarchiveBuild
+    $present = $false
+    foreach ($name in $script:LibarchiveTools) {
+        $path = Join-Path $topicDir $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $present = $true
+        if ($build -and $script:VerifiedHashes.ContainsKey($path)) {
+            $sizeMb = [math]::Round((Get-Item -LiteralPath $path).Length / 1MB, 1).ToString([Globalization.CultureInfo]::InvariantCulture)
+            $row = [pscustomobject]@{
+                Name = "libarchive $name"
+                Category = $folder
+                FileName = $name
+                Url = [string]$build.RunUrl
+                Hash = [string]$script:VerifiedHashes[$path]
+                HashKind = 'GitHub Actions artifact digest'
+                Released = ('libarchive ' + $build.Version + ', ' + $build.Source + ' CI build (' + $build.Released + ').')
+                SizeNote = "About $sizeMb MB."
+                About = 'Windows x64 build of a libarchive command-line tool (static libarchive; needs the Visual C++ 2015-2022 x64 runtime).'
+                Check = 'GitHub publishes the CI artifact digest; the .build marker beside the file records the commit and per-file SHA-256. Re-verify with Get-FileHash against .build.'
+            }
+            $blocks += (Format-IsoReadmeEntry -Row $row -Root $Root)
+        } else {
+            $blocks += (Format-ManualIsoReadmeEntry -Title "libarchive $name (present, not verified this run)" -Path $path -Folder $folder -Note 'Left in this folder by another run; not verified this run. See the .build marker.' -Root $Root)
+        }
+    }
+    if (-not $present) {
+        $blocks += '== libarchive tools (not present) ==' + "`r`n" + 'Run the prep script with GH_TOKEN set; it installs the Windows (msvc) CI artifact of the latest libarchive release. Windows 10 1803+ ships bsdtar as tar.exe.'
+    }
+    return ($blocks -join "`r`n`r`n")
+}
+
+# Offline sheet for isos\04-etc\libarchive\. {HEADER} carries the verified
+# build (or the not-verified state); the commands are plain bsdtar usage.
+function Get-LibarchiveReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+LIBARCHIVE TOOLS - BSDTAR FOR WINDOWS (OFFLINE)
+================================================
+{HEADER}
+
+FILES
+  bsdtar.exe     tar with wide format support: reads tar, pax, cpio, zip,
+                 xar, lha, ar, cab, mtree, rar, and iso; writes tar, pax,
+                 cpio, zip, xar, ar, iso, mtree, and shar; opens gzip,
+                 bzip2, lzip, xz, lzma, and compress streams
+  bsdcpio.exe    cpio with the same format support
+  bsdunzip.exe   unzip for zip archives
+  bsdcat.exe     prints archive members to stdout
+  .build         JSON marker: source, commit, CI run, and the SHA-256 of
+                 each file above. Re-runs verify against it.
+
+USE (no install, no admin; PowerShell, from this folder)
+    .\bsdtar.exe --version
+    .\bsdtar.exe -tf archive.zip                  list any archive
+    .\bsdtar.exe -xf archive.tar.gz -C out         extract
+    .\bsdtar.exe -xf image.iso boot\grub\grub.cfg  one member of an ISO
+    .\bsdtar.exe -xf bundle.llamafile member.gguf  one member of a zip64
+    .\bsdtar.exe -czf backup.tar.gz folder         create tar.gz
+    .\bsdtar.exe -a -cf backup.zip folder          create zip (suffix picks)
+    .\bsdtar.exe --format iso -cf data.iso -C folder .
+                                                  plain ISO image, not
+                                                  bootable
+  bsdtar -h lists the options; the bsdtar manual at libarchive.org is the
+  full reference.
+
+REQUIREMENTS
+  Windows 10 or newer, x64. The build is static except for the Visual C++
+  2015-2022 x64 runtime (vcruntime140.dll): present on most Windows
+  installs, not in a base WinPE. The runtime is redistributable; copy
+  vcruntime140.dll next to the exe when a target lacks it. Windows 10
+  1803+ already ships bsdtar as C:\Windows\System32\tar.exe (without the
+  other three tools). Linux live images ship bsdtar or GNU tar; nothing
+  here is needed there.
+
+SOURCE AND UPDATES
+  libarchive publishes source only. These files come from the project's
+  own GitHub Actions CI, Windows (msvc) job:
+    1. The latest release tag, dereferenced to its commit (releases are
+       cut on patch/* branches, not master).
+    2. That commit's CI run and its libarchive-windows-msvc-<commit>
+       artifact.
+    3. Only when that artifact has expired and nothing usable is installed:
+       the latest fully green master run.
+  CI artifacts live 90 days, need a GitHub token to download (GH_TOKEN),
+  and are unsigned. Once installed, a build stays until a newer release
+  can be installed; a master snapshot is never refreshed just because
+  master moved.
+
+INTEGRITY
+  The downloaded artifact is checked against the digest GitHub publishes
+  for it: a platform digest of the uploaded artifact, not a
+  publisher-signed checksum. The executables are unsigned (Authenticode
+  NotSigned). Each file's SHA-256 is recorded in .build at install time:
+    Get-FileHash .\bsdtar.exe -Algorithm SHA256
+  and compare with .build. The matching source release is PGP-signed and
+  listed at https://www.libarchive.org/downloads/ for auditing; these
+  binaries were built by the project's CI, not from a local copy of it.
+
+LICENSE
+  New BSD license (libarchive). Source and CI:
+  https://github.com/libarchive/libarchive
+'@
+    return Add-TopicReadmeHeader -Text $text -Meta (Get-LibarchiveReadmeMeta) -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
 # -----------------------------------------------------------------------------
 # Messaging helpers. All routine output goes through these two cmdlets only.
 # -----------------------------------------------------------------------------
@@ -1940,6 +2114,13 @@ function Get-WebExceptionStatusCode($ErrorRecord) {
     }
 }
 
+# Returns the GitHub token from GH_TOKEN or GITHUB_TOKEN (first non-blank
+# value, trimmed), or '' when neither is set. Never throws.
+function Get-GitHubToken {
+    $token = @($env:GH_TOKEN, $env:GITHUB_TOKEN) | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -First 1
+    return [string]$token
+}
+
 # Fetches a GitHub REST endpoint and returns the parsed response. Sends a
 # bearer token from GH_TOKEN or GITHUB_TOKEN when one is set: anonymous calls
 # are limited to 60 per hour per IP (403 without a token), which the
@@ -1949,7 +2130,7 @@ function Get-WebExceptionStatusCode($ErrorRecord) {
 # stale token never breaks a lookup that works without one.
 function Invoke-GitHubApiJson([string]$Uri) {
     $headers = @{ 'User-Agent' = 'pc-recovery' }
-    $token = @($env:GH_TOKEN, $env:GITHUB_TOKEN) | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -First 1
+    $token = Get-GitHubToken
     if ($token -and $Uri -like 'https://api.github.com/*') { $headers['Authorization'] = 'Bearer ' + $token }
     try {
         Invoke-RestMethod -Uri $Uri -Headers $headers -UseBasicParsing
@@ -1960,6 +2141,22 @@ function Invoke-GitHubApiJson([string]$Uri) {
         $headers.Remove('Authorization')
         Invoke-RestMethod -Uri $Uri -Headers $headers -UseBasicParsing
     }
+}
+
+# Returns the short-lived signed URL that serves one GitHub Actions artifact
+# (a zip of the files the workflow uploaded). The endpoint answers an
+# authenticated HEAD with 303 and the signed Location; the token must not
+# follow that redirect, so the caller hands the URL to the plain download
+# engine. Throws when no token is set or GitHub did not redirect. CI
+# artifacts cannot be fetched anonymously (403).
+function Get-GitHubArtifactUrl([string]$Repository, [long]$ArtifactId) {
+    $token = Get-GitHubToken
+    if (-not $token) { throw 'No GitHub token is set; CI artifacts need one (GH_TOKEN).' }
+    $uri = "https://api.github.com/repos/$Repository/actions/artifacts/$ArtifactId/zip"
+    $response = Invoke-WebRequest -Uri $uri -Method Head -Headers @{ 'User-Agent' = 'pc-recovery'; 'Authorization' = 'Bearer ' + $token } -UseBasicParsing -MaximumRedirection 0
+    $location = [string]$response.Headers['Location']
+    if (-not $location) { throw "GitHub gave no download location for artifact $ArtifactId (HTTP $($response.StatusCode))." }
+    return $location
 }
 
 # Fetches a small text file (checksum lists) fresh on every call. GitHub
@@ -2973,6 +3170,332 @@ function Install-ImgBurnPortable {
     return $true
 }
 
+# Returns the libarchive .build marker (Source, Version, Released, Commit,
+# RunId, RunUrl, ArtifactId, Files, ...) or $null when it is absent or
+# unreadable. Never throws.
+function Read-LibarchiveBuildMarker([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    try {
+        $marker = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8))
+        if (-not $marker.Files -or -not $marker.Commit) { return $null }
+        return $marker
+    } catch {
+        return $null
+    }
+}
+
+# Returns true when every libarchive tool exists in the folder and matches
+# the SHA-256 the marker recorded for it. Never throws.
+function Test-LibarchiveInstall([string]$Dir, $Marker) {
+    if (-not $Marker -or -not $Marker.Files) { return $false }
+    foreach ($name in $script:LibarchiveTools) {
+        $entry = $Marker.Files.PSObject.Properties[$name]
+        $path = Join-Path $Dir $name
+        if (-not $entry -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+        try {
+            if (-not (Test-LocalFileHash -Path $path -ExpectedHash ([string]$entry.Value))) { return $false }
+        } catch {
+            return $false
+        }
+    }
+    return $true
+}
+
+# Returns the latest libarchive release (Tag, Version, Commit, Published).
+# Annotated tags are dereferenced to their commit. Never throws; returns
+# $null when GitHub cannot answer.
+function Get-LibarchiveRelease {
+    $api = "https://api.github.com/repos/$($script:LibarchiveRepo)"
+    try {
+        $release = Invoke-GitHubApiJson -Uri "$api/releases/latest"
+        $ref = Invoke-GitHubApiJson -Uri "$api/git/ref/tags/$($release.tag_name)"
+        $commit = [string]$ref.object.sha
+        if ($ref.object.type -eq 'tag') {
+            $commit = [string](Invoke-GitHubApiJson -Uri "$api/git/tags/$commit").object.sha
+        }
+        if (-not $commit) { return $null }
+        [pscustomobject]@{
+            Tag = [string]$release.tag_name
+            Version = ([string]$release.tag_name).TrimStart('v')
+            Commit = $commit
+            Published = Format-ReleaseDate $release.published_at
+        }
+    } catch {
+        return $null
+    }
+}
+
+# Returns the Windows (msvc) artifact of one CI run for a commit, or $null
+# when the run has none. The caller decides what an expired artifact means.
+# Never throws.
+function Get-LibarchiveRunArtifact([long]$RunId, [string]$Commit) {
+    try {
+        $list = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/runs/$RunId/artifacts?per_page=100"
+    } catch {
+        return $null
+    }
+    $wanted = $script:LibarchiveArtifactFormat -f $Commit
+    return (@($list.artifacts | Where-Object { $_.name -eq $wanted }) | Select-Object -First 1)
+}
+
+# Finds a live (not expired) Windows (msvc) artifact for the release commit.
+# The release commit's CI run is often red overall (a flaky FreeBSD job)
+# while every Windows job passed, and an artifact only exists when its job
+# completed, so the artifact's presence is the test. The lowest run id wins
+# because a branch push and a tag push can both run CI for one commit.
+# Never throws.
+function Find-LibarchiveReleaseArtifact([string]$Commit) {
+    try {
+        $runs = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/runs?head_sha=$Commit&per_page=30"
+    } catch {
+        return $null
+    }
+    foreach ($run in @($runs.workflow_runs | Where-Object { $_.name -eq 'CI' } | Sort-Object id)) {
+        $artifact = Get-LibarchiveRunArtifact -RunId ([long]$run.id) -Commit $Commit
+        if ($artifact -and -not $artifact.expired) { return [pscustomobject]@{ RunId = [long]$run.id; Artifact = $artifact; Run = $run } }
+    }
+    return $null
+}
+
+# Finds the Windows (msvc) artifact of the newest fully green master CI run
+# (push events only). Whole-run success is required on purpose: the Windows
+# job alone also passes on commits that break Linux. Never throws.
+function Find-LibarchiveMasterArtifact {
+    try {
+        $runs = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/workflows/ci.yml/runs?branch=master&event=push&per_page=30"
+    } catch {
+        return $null
+    }
+    foreach ($run in @($runs.workflow_runs | Where-Object { $_.event -eq 'push' -and $_.conclusion -eq 'success' -and $_.head_sha } | Sort-Object id -Descending)) {
+        $commit = [string]$run.head_sha
+        $artifact = Get-LibarchiveRunArtifact -RunId ([long]$run.id) -Commit $commit
+        if ($artifact -and -not $artifact.expired) { return [pscustomobject]@{ RunId = [long]$run.id; Artifact = $artifact; Run = $run } }
+    }
+    return $null
+}
+
+# Removes the libarchive staging folder and the downloaded artifact zip from
+# tools\. An interrupted install leaves them behind; the next one starts
+# clean either way. Never throws.
+function Remove-LibarchiveStage([string]$StageDir, [string]$ZipPath) {
+    Remove-Item -LiteralPath $StageDir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+}
+
+# Records a verified libarchive build for the readmes: the marker becomes
+# the run's build state and each file's marker hash is a verified hash.
+function Add-LibarchiveVerifiedBuild([string]$Dir, $Marker) {
+    $script:LibarchiveBuild = $Marker
+    foreach ($name in $script:LibarchiveTools) {
+        $script:VerifiedHashes[(Join-Path $Dir $name)] = [string]$Marker.Files.PSObject.Properties[$name].Value
+    }
+}
+
+# Installs bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows into
+# isos\04-etc\libarchive from the libarchive project's own CI. Policy: the
+# installed build stays while it is the latest release; a newer release's
+# live artifact replaces it; the latest green master run is used only when
+# nothing usable is installed and the release artifact is gone. The
+# versionless names get .prev backups with rollback, and the .build marker
+# lets later runs verify without the artifact. Never throws.
+function Install-LibarchiveTools {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Root)
+    $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive
+    $markerPath = Join-Path $topicDir $script:FileLibarchiveBuild
+    if (-not $PSCmdlet.ShouldProcess($topicDir, 'Install libarchive tools (bsdtar) for Windows')) { return $true }
+    $manual = @(
+        'In PowerShell run $env:GH_TOKEN = gh auth token, then re-run: CI artifacts need a GitHub token.',
+        "Or sign in to GitHub, open https://github.com/$($script:LibarchiveRepo)/actions, and download libarchive-windows-msvc-<commit> from a green run; the next run with a token installs verified files over it.",
+        "Until then, Windows 10 1803+ ships bsdtar as $env:SystemRoot\System32\tar.exe."
+    )
+    Initialize-Directory -Path $topicDir
+    # Orphan recovery: a .prev without its target is an interrupted swap.
+    foreach ($name in $script:LibarchiveTools) {
+        $target = Join-Path $topicDir $name
+        $previous = "$target.prev"
+        if (-not (Test-Path -LiteralPath $previous)) { continue }
+        if (Test-Path -LiteralPath $target) {
+            Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
+        } else {
+            Move-Item -LiteralPath $previous -Destination $target -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $marker = Read-LibarchiveBuildMarker -Path $markerPath
+    $installed = Test-LibarchiveInstall -Dir $topicDir -Marker $marker
+    $release = Get-LibarchiveRelease
+    if (-not $release) {
+        Write-Failure -Name 'libarchive' -Detail 'GitHub release lookup failed for libarchive.' -Manual $manual
+        return $false
+    }
+    if ($installed -and $marker.Source -eq 'release' -and $marker.Commit -eq $release.Commit) {
+        Write-Ok "Skipped (verified): libarchive $($release.Version) ($($script:FileBsdtarExe) and tools)"
+        $script:Results += [pscustomobject]@{ Name = 'libarchive'; Status = 'Skipped'; Detail = "release $($release.Version); .build matches" }
+        Add-LibarchiveVerifiedBuild -Dir $topicDir -Marker $marker
+        return $true
+    }
+    # A newer release than the installed build, or nothing usable installed:
+    # take the release commit's artifact while it lives.
+    $found = Find-LibarchiveReleaseArtifact -Commit $release.Commit
+    $source = 'release'
+    if (-not $found) {
+        if ($installed) {
+            Write-Ok "Kept (verified): libarchive $($marker.Version); the $($release.Version) CI artifact is gone"
+            Write-Detail "CI artifacts live 90 days; the installed build stays until a newer release has a live artifact."
+            $script:Results += [pscustomobject]@{ Name = 'libarchive'; Status = 'Skipped'; Detail = "kept $($marker.Version); release $($release.Version) artifact expired" }
+            Add-LibarchiveVerifiedBuild -Dir $topicDir -Marker $marker
+            return $true
+        }
+        $source = 'master'
+        $found = Find-LibarchiveMasterArtifact
+        if (-not $found) {
+            Write-Failure -Name 'libarchive' -Detail "No live Windows (msvc) CI artifact: the $($release.Version) artifact expired and no green master run has one." -Manual $manual
+            return $false
+        }
+    }
+    $artifact = $found.Artifact
+    $commit = [string]$found.Run.head_sha
+    if ($source -eq 'release') {
+        $version = $release.Version
+        $released = $release.Published
+    } else {
+        $version = 'master build ' + $commit.Substring(0, 7)
+        $released = Format-ReleaseDate $found.Run.created_at
+    }
+    $runUrl = "https://github.com/$($script:LibarchiveRepo)/actions/runs/$($found.RunId)"
+    Write-Detail "Resolved libarchive $version from a $source CI run; artifact expires $($artifact.expires_at)."
+    if (-not (Get-GitHubToken)) {
+        Write-Failure -Name 'libarchive' -Detail 'No GitHub token: CI artifacts cannot be downloaded anonymously (HTTP 403).' -Manual $manual
+        return $false
+    }
+    $digest = ([string]$artifact.digest -replace '^sha256:', '').ToLowerInvariant()
+    if ($digest -notmatch '^[0-9a-f]{64}$') {
+        Write-Failure -Name 'libarchive' -Detail 'The CI artifact carries no sha256 digest, so the download could not be verified.' -Manual $manual
+        return $false
+    }
+    $stageRoot = Join-Path (Join-Path $Root $script:DirTools) $script:DirLibarchive
+    Initialize-Directory -Path $stageRoot
+    $stageDir = Join-Path $stageRoot '_stage'
+    $zipPath = Join-Path $stageRoot 'artifact.zip'
+    Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+    try {
+        $signedUrl = Get-GitHubArtifactUrl -Repository $script:LibarchiveRepo -ArtifactId ([long]$artifact.id)
+    } catch {
+        $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+        Write-Failure -Name 'libarchive' -Detail "Could not get the artifact download URL: $detail" -Manual $manual
+        return $false
+    }
+    if (-not (Invoke-FileDownload -Url $signedUrl -OutFile $zipPath)) {
+        Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+        Write-Failure -Name 'libarchive' -Detail 'Artifact download failed.' -Manual $manual
+        return $false
+    }
+    try {
+        $hashOk = Test-LocalFileHash -Path $zipPath -ExpectedHash $digest
+    } catch {
+        $hashOk = $false
+    }
+    if (-not $hashOk) {
+        Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+        Write-Failure -Name 'libarchive' -Detail "Artifact digest mismatch: expected $digest" -Manual $manual
+        return $false
+    }
+    try {
+        # The artifact wraps the workflow's own zip: outer -> libarchive.zip
+        # -> libarchive\bin\*.exe.
+        Expand-Archive -LiteralPath $zipPath -DestinationPath (Join-Path $stageDir 'outer') -Force
+        Expand-Archive -LiteralPath (Join-Path (Join-Path $stageDir 'outer') 'libarchive.zip') -DestinationPath (Join-Path $stageDir 'inner') -Force
+    } catch {
+        $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+        Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+        Write-Failure -Name 'libarchive' -Detail "The CI artifact could not be extracted: $detail" -Manual $manual
+        return $false
+    }
+    $payloadDir = Join-Path (Join-Path $stageDir 'inner') 'libarchive\bin'
+    $files = [ordered]@{}
+    foreach ($name in $script:LibarchiveTools) {
+        $payload = Join-Path $payloadDir $name
+        if (-not (Test-Path -LiteralPath $payload -PathType Leaf)) {
+            Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+            Write-Failure -Name 'libarchive' -Detail "The CI artifact has no $name." -Manual $manual
+            return $false
+        }
+        try {
+            $files[$name] = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
+        } catch {
+            $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+            Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+            Write-Failure -Name 'libarchive' -Detail "Could not hash ${name}: $detail" -Manual $manual
+            return $false
+        }
+    }
+    # Swap the staged files in with .prev backups; any failure restores the
+    # previous files (or removes a fresh one, so nothing half-installed stays).
+    $backedUp = @()
+    $movedIn = @()
+    try {
+        foreach ($name in $script:LibarchiveTools) {
+            $target = Join-Path $topicDir $name
+            $previous = "$target.prev"
+            if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Force -ErrorAction Stop }
+            if (Test-Path -LiteralPath $target) {
+                Move-Item -LiteralPath $target -Destination $previous -ErrorAction Stop
+                $backedUp += $name
+            }
+            Move-Item -LiteralPath (Join-Path $payloadDir $name) -Destination $target -ErrorAction Stop
+            $movedIn += $name
+            if (-not (Test-LocalFileHash -Path $target -ExpectedHash $files[$name])) { throw "verification failed after moving $name" }
+        }
+    } catch {
+        $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+        foreach ($name in $movedIn) {
+            $target = Join-Path $topicDir $name
+            if ($backedUp -contains $name) {
+                Move-Item -LiteralPath "$target.prev" -Destination $target -Force -ErrorAction SilentlyContinue
+            } else {
+                Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+            }
+        }
+        Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+        Write-Failure -Name 'libarchive' -Detail "Could not install the tools: $detail" -Manual $manual
+        return $false
+    }
+    foreach ($name in $backedUp) { Remove-Item -LiteralPath (Join-Path $topicDir "$name.prev") -Force -ErrorAction SilentlyContinue }
+    $buildMarker = [pscustomobject]@{
+        Source = $source
+        Version = $version
+        Released = $released
+        Commit = $commit
+        RunId = $found.RunId
+        RunUrl = $runUrl
+        ArtifactId = [long]$artifact.id
+        ArtifactDigest = 'sha256:' + $digest
+        InstalledUtc = Get-UtcStamp
+        Files = $files
+    }
+    try {
+        [IO.File]::WriteAllText($markerPath, (ConvertTo-Json -InputObject $buildMarker -Depth 4), [Text.UTF8Encoding]::new($false))
+    } catch {
+        $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+        Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+        Write-Failure -Name 'libarchive' -Detail "The tools are installed but .build could not be written: $detail" -Manual @("Check write access to $topicDir, then re-run; the next run installs again.")
+        return $false
+    }
+    # The marker on disk is the source of truth: read it back so the run's
+    # build state and verified hashes come from what a later run will see.
+    $installedMarker = Read-LibarchiveBuildMarker -Path $markerPath
+    if (-not (Test-LibarchiveInstall -Dir $topicDir -Marker $installedMarker)) {
+        Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+        Write-Failure -Name 'libarchive' -Detail 'The tools are installed but .build does not verify them.' -Manual @("Check write access to $topicDir, then re-run; the next run installs again.")
+        return $false
+    }
+    Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
+    Write-Ok "Installed: libarchive $version ($source CI build)"
+    $script:Results += [pscustomobject]@{ Name = 'libarchive'; Status = 'Downloaded'; Detail = "$source CI build, artifact digest verified" }
+    Add-LibarchiveVerifiedBuild -Dir $topicDir -Marker $installedMarker
+    return $true
+}
+
 # Builds the pinned fallback release object. The SHA-256 is the one Mozilla
 # published for that release; it is used only when the live lookup fails.
 function New-FirefoxFallbackRelease {
@@ -3400,6 +3923,7 @@ function Write-PlanTable {
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: engine, Bonsai-8B (default) and Qwen3.8-27B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under isos\04-etc\{1}\ (Hugging Face commit {2})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7))
+    Write-Detail "libarchive: bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows from the project's own CI (latest release commit, else latest green master run); needs GH_TOKEN."
     Write-Detail 'Windows 11 ISO resolved live through Fido; Tiny11 built from it with -Elevate.'
     $rows = Get-RecoveryCatalog | Where-Object {
         (($_.NetbootVariant -eq '') -or ($_.NetbootVariant -eq $NetbootArch)) -and
@@ -3478,6 +4002,7 @@ function Invoke-PreparePcRecovery {
         $script:CopypartyRows = @()
         $script:FirefoxRelease = $null
         $script:FirefoxResolved = $null
+        $script:LibarchiveBuild = $null
         Initialize-ElevationState -Elevate:$Elevate
         Initialize-Directory -Path $Root
         Initialize-Directory -Path (Join-Path $Root $script:DirTools)
@@ -3502,6 +4027,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFirefox)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFonts)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLlamaFile)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -3527,6 +4053,10 @@ function Invoke-PreparePcRecovery {
         if (-not (Test-Path -LiteralPath $ffReadmePath)) {
             Write-ReadmeFile -Path $ffReadmePath -Text (Get-FirefoxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         }
+        $laReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive) $script:FileReadme
+        if (-not (Test-Path -LiteralPath $laReadmePath)) {
+            Write-ReadmeFile -Path $laReadmePath -Text (Get-LibarchiveReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        }
         Write-Step 'Ventoy media tool'
         Invoke-SafeStep -Name 'Ventoy' -Manual @('See the failure message above for the manual Ventoy steps.') -Body {
             Install-Ventoy -Root $Root -CleanDownloads:$CleanDownloads | Out-Null
@@ -3546,6 +4076,11 @@ function Invoke-PreparePcRecovery {
         Invoke-SafeStep -Name 'ImgBurn' -Manual @('Place the ImgBurn payload files in isos\04-etc\imgburn\bin\ by hand; the next run verifies them.') -Body {
             Install-ImgBurnPortable -Root $Root | Out-Null
         }
+        Write-Step 'libarchive tools (04-etc)'
+        Invoke-SafeStep -Name 'libarchive' -Manual @('Set GH_TOKEN (in PowerShell: $env:GH_TOKEN = gh auth token) and re-run; CI artifacts need a GitHub token. Windows 10 1803+ ships bsdtar as tar.exe meanwhile.') -Body {
+            Install-LibarchiveTools -Root $Root | Out-Null
+        }
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive) $script:FileReadme) -Text (Get-LibarchiveReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
         Write-Step 'Firefox ESR (04-etc)'
         $firefoxFallback = New-FirefoxFallbackRelease
         $firefoxHint = 'Download the Firefox ESR en-US win64 installer from ' + $script:FirefoxReleasesUrl + '<version>/win64/en-US/ into isos\04-etc\firefox\ and compare it with that release SHA256SUMS. Pinned fallback: ' + $firefoxFallback.Url + ' (SHA-256 ' + $script:FirefoxFallbackSha256 + ').'
@@ -3584,6 +4119,7 @@ function Invoke-PreparePcRecovery {
                 $isoBlocks += (Format-ManualIsoReadmeEntry -Title "copyparty ($cpName, not verified this run)" -Path $cpPath -Folder (Join-Path '04-etc' $script:DirCopyparty) -Note 'Not verified against a GitHub asset digest this run; on-disk hash only.' -Root $Root)
             }
         }
+        $isoBlocks += (Get-LibarchiveIsosBlocks -Root $Root)
         $imgBurnBin = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn) 'bin'
         $imgBurnExe = Join-Path $imgBurnBin $script:FileImgBurnExe
         if ($script:VerifiedHashes.ContainsKey($imgBurnExe)) {

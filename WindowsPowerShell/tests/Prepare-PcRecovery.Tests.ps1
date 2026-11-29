@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -33,7 +33,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         # Resets recorded failures/results between tests.
-        function Reset-State { $script:Failures = @(); $script:Results = @(); $script:UseSudo = $false; $script:VerifiedHashes = @{}; $script:Sidecars = @{}; $script:CopypartyRows = @(); $script:FirefoxRelease = $null; $script:FirefoxResolved = $null }
+        function Reset-State { $script:Failures = @(); $script:Results = @(); $script:UseSudo = $false; $script:VerifiedHashes = @{}; $script:Sidecars = @{}; $script:CopypartyRows = @(); $script:FirefoxRelease = $null; $script:FirefoxResolved = $null; $script:LibarchiveBuild = $null }
     }
 
     Context 'shared constants' {
@@ -59,11 +59,13 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.7.0esr'; FirefoxFallbackReleased = '2026-11-10'; ImgBurnReleased = '2013-06-16'
                 DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'; FontVersion = '2.004'; FontReleased = '2021-04-30'
                 DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.6'; LlamaFileReleased = '2026-09-15'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/8c9e234f2068fa6a6f3ed171926b367e65cef160/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.6'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
+                DirLibarchive = 'libarchive'; LibarchiveRepo = 'libarchive/libarchive'; LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'; FileLibarchiveBuild = '.build'; FileBsdtarExe = 'bsdtar.exe'
             }
             foreach ($name in $expected.Keys) {
                 $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
                 $actual | Should -Be $expected[$name]
             }
+            ($script:LibarchiveTools -join ',') | Should -Be 'bsdtar.exe,bsdcpio.exe,bsdunzip.exe,bsdcat.exe'
             $script:MsDownloadPage | Should -Match '^https://'
             $script:CopypartyApiUrl | Should -Match '^https://api\.github\.com/'
             $script:CopypartyReleasesUrl | Should -Match '^https://github\.com/'
@@ -1819,6 +1821,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be '2026-11-08'
             (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be '2013-06-16'
             (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-09-15'
+            (Get-TopicReadmeMeta -Topic 'libarchive').Version | Should -Be 'not verified this run'
         }
 
         It 'parses published_at as string or datetime' {
@@ -1928,7 +1931,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-ImgBurnReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-FontsReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-FirefoxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-LlamaFileReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-LlamaFileReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-LibarchiveReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2263,6 +2267,17 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
             Mock Get-WindowsIsoViaFido { return $true }
             Mock Invoke-Tiny11Build { return $true }
+            Mock Install-LibarchiveTools {
+                $laDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLibarchive
+                New-Item -ItemType Directory -Path $laDir -Force | Out-Null
+                foreach ($laName in $script:LibarchiveTools) {
+                    $laFile = Join-Path $laDir $laName
+                    Set-Content -LiteralPath $laFile -Value $laName -NoNewline
+                    $script:VerifiedHashes[$laFile] = ('cd' * 32)
+                }
+                $script:LibarchiveBuild = [pscustomobject]@{ Source = 'release'; Version = '3.8.11'; Released = '2026-10-30'; Commit = '03036ffa409a2aa1c5bbad35be2202641a040fda'; RunId = 41124244236; RunUrl = 'https://example.invalid/runs/41124244236' }
+                return $true
+            }
             Invoke-PreparePcRecovery -Root $root | Should -Be 0
             $script:Failures.Count | Should -Be 0
             $rootText = [IO.File]::ReadAllText((Join-Path $root 'README.txt'))
@@ -2428,6 +2443,18 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $isosText.Contains('04-etc\' + $script:DirLlamaFile + '\' + $lfRow.FileName) | Should -BeTrue
                 $isosText.Contains('SHA-256 (verified this run): ' + $lfRow.Hash) | Should -BeTrue
             }
+            $rootText | Should -Match 'ARCHIVE TOOL \(BSDTAR\)'
+            $laDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLibarchive
+            $laText = [IO.File]::ReadAllText((Join-Path $laDir 'README.txt'))
+            $laText | Should -Match 'Package:\s+libarchive tools'
+            $laText | Should -Match 'Version:\s+3\.8\.11'
+            $laText | Should -Match 'release CI build, unsigned'
+            $laText.Contains($script:FileBsdtarExe) | Should -BeTrue
+            foreach ($laName in $script:LibarchiveTools) {
+                $isosText.Contains('04-etc\libarchive\' + $laName) | Should -BeTrue
+                $isosText.Contains('SHA-256 (verified this run): ' + ('cd' * 32)) | Should -BeTrue
+            }
+            $isosText | Should -Match 'Re-verify: GitHub publishes the CI artifact digest'
             $isosText | Should -Match '04-etc\\cyberduck\\Cyberduck-Installer-9\.6\.0\.46406\.exe'
             $isosText | Should -Match '04-etc\\cyberduck\\duck_9\.6\.0\.46406_amd64\.deb'
             $isosText | Should -Match '04-etc\\cyberduck\\duck-9\.6\.0\.46406-1\.x86_64\.rpm'
@@ -2858,6 +2885,324 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lines = $script:planLines -join "`n"
             $lines | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
             $lines | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
+        }
+    }
+
+    Context 'libarchive tools' {
+        BeforeAll {
+            $script:laSavedGh = $env:GH_TOKEN
+            $script:laSavedGit = $env:GITHUB_TOKEN
+            $script:laFakeZip = Join-Path $TestDrive 'fake-artifact.zip'
+            # Builds the two-level zip the libarchive CI workflow uploads:
+            # the artifact holds libarchive.zip, which holds libarchive\bin.
+            # Returns the artifact's real SHA-256 so the API "digest" matches.
+            function New-LaFakeArtifact([string]$Path, [string[]]$Names) {
+                $work = Join-Path (Split-Path -Parent $Path) 'fake-src'
+                if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+                $bin = Join-Path (Join-Path $work 'libarchive') 'bin'
+                New-Item -ItemType Directory -Path $bin -Force | Out-Null
+                foreach ($name in $Names) { Set-Content -LiteralPath (Join-Path $bin $name) -Value ('payload ' + $name + ' ' + [guid]::NewGuid().ToString('N')) -NoNewline }
+                $inner = Join-Path $work 'libarchive.zip'
+                Compress-Archive -Path (Join-Path $work 'libarchive') -DestinationPath $inner
+                $wrap = Join-Path $work 'wrap'
+                New-Item -ItemType Directory -Path $wrap -Force | Out-Null
+                Copy-Item -LiteralPath $inner -Destination (Join-Path $wrap 'libarchive.zip')
+                if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+                Compress-Archive -Path (Join-Path $wrap 'libarchive.zip') -DestinationPath $Path
+                Remove-Item -LiteralPath $work -Recurse -Force
+                return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+            # Answers the GitHub endpoints the install flow queries from the
+            # scenario table; every call is recorded.
+            function Invoke-LaApi([string]$Uri) {
+                $script:laCalls += $Uri
+                $s = $script:laScenario
+                if ($Uri -like '*/releases/latest') { return [pscustomobject]@{ tag_name = $s.Tag; published_at = $s.Published } }
+                if ($Uri -like '*/git/ref/tags/*') { return [pscustomobject]@{ object = [pscustomobject]@{ type = $s.RefType; sha = $s.Commit } } }
+                if ($Uri -like '*/git/tags/*') { return [pscustomobject]@{ object = [pscustomobject]@{ sha = $s.Commit } } }
+                if ($Uri -like '*/actions/runs?head_sha=*') { return [pscustomobject]@{ workflow_runs = @($s.ReleaseRuns) } }
+                if ($Uri -like '*/actions/workflows/ci.yml/runs?*') { return [pscustomobject]@{ workflow_runs = @($s.MasterRuns) } }
+                if ($Uri -match '/actions/runs/(\d+)/artifacts') { return [pscustomobject]@{ artifacts = @($s.Artifacts[$Matches[1]]) } }
+                throw "unexpected URI: $Uri"
+            }
+            function New-LaRun([long]$Id, [string]$Sha, [string]$Conclusion) {
+                [pscustomobject]@{ id = $Id; name = 'CI'; conclusion = $Conclusion; event = 'push'; head_sha = $Sha; created_at = '2026-10-30T20:34:01Z' }
+            }
+            function New-LaArtifact([long]$Id, [string]$Sha, [string]$Digest, [bool]$Expired) {
+                [pscustomobject]@{ id = $Id; name = ($script:LibarchiveArtifactFormat -f $Sha); digest = 'sha256:' + $Digest; expired = $Expired; expires_at = '2027-01-28T20:34:01Z'; size_in_bytes = 1000 }
+            }
+            # A fresh scenario: one release as an annotated tag, one CI run
+            # for its commit (red overall, like upstream) with a live msvc
+            # artifact, and no master runs.
+            function Set-LaScenario([string]$Digest, [string]$Version = '3.8.11') {
+                $commit = if ($Version -eq '3.8.11') { '03036ffa409a2aa1c5bbad35be2202641a040fda' } else { '1111111111111111111111111111111111111111' }
+                $script:laScenario = @{
+                    Tag = "v$Version"; Published = '2026-10-30T21:38:55Z'; RefType = 'tag'; Commit = $commit
+                    ReleaseRuns = @(New-LaRun 41124244236 $commit 'failure')
+                    MasterRuns = @()
+                    Artifacts = @{ '41124244236' = @(New-LaArtifact 13010467600 $commit $Digest $false) }
+                }
+                $script:laCalls = @()
+            }
+            function Get-LaTopicDir([string]$Root) { Join-Path (Join-Path (Join-Path $Root 'isos') '04-etc') $script:DirLibarchive }
+            Mock Invoke-GitHubApiJson { Invoke-LaApi $Uri }
+            Mock Get-GitHubArtifactUrl { 'https://signed.example/artifacts/' + $ArtifactId + '.zip' }
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $script:laFakeZip -Destination $OutFile; return $true }
+        }
+        AfterAll {
+            $env:GH_TOKEN = $script:laSavedGh
+            $env:GITHUB_TOKEN = $script:laSavedGit
+        }
+        BeforeEach {
+            Reset-State
+            $env:GH_TOKEN = 'test-token'
+            $env:GITHUB_TOKEN = $null
+        }
+
+        It 'installs the release commit artifact and records .build' {
+            $root = Join-Path $TestDrive 'fresh'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            $dir = Get-LaTopicDir $root
+            foreach ($name in $script:LibarchiveTools) {
+                (Get-Content -LiteralPath (Join-Path $dir $name) -Raw).StartsWith("payload $name") | Should -BeTrue
+                Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
+            }
+            $marker = Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)
+            $marker.Source | Should -Be 'release'
+            $marker.Version | Should -Be '3.8.11'
+            $marker.Commit | Should -Be $script:laScenario.Commit
+            $marker.RunId | Should -Be 41124244236
+            $marker.ArtifactDigest | Should -Be ('sha256:' + $digest)
+            (($marker.Files.PSObject.Properties.Name | Sort-Object) -join ',') | Should -Be (($script:LibarchiveTools | Sort-Object) -join ',')
+            foreach ($name in $script:LibarchiveTools) {
+                $recorded = [string]$marker.Files.PSObject.Properties[$name].Value
+                Test-LocalFileHash -Path (Join-Path $dir $name) -ExpectedHash $recorded | Should -BeTrue
+                $script:VerifiedHashes[(Join-Path $dir $name)] | Should -Be $recorded
+            }
+            $script:LibarchiveBuild.Version | Should -Be '3.8.11'
+            @($script:Results | Where-Object { $_.Name -eq 'libarchive' -and $_.Status -eq 'Downloaded' }).Count | Should -Be 1
+            $script:Failures.Count | Should -Be 0
+            $script:laCalls -match '/git/tags/' | Should -HaveCount 1
+            $stageRoot = Join-Path (Join-Path $root 'tools') $script:DirLibarchive
+            Test-Path -LiteralPath (Join-Path $stageRoot '_stage') | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $stageRoot 'artifact.zip') | Should -BeFalse
+        }
+
+        It 'skips a verified install of the latest release without touching the artifact' {
+            $root = Join-Path $TestDrive 'skip'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $script:laCalls = @()
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            $script:Results[-1].Status | Should -Be 'Skipped'
+            Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+            Should -Invoke Get-GitHubArtifactUrl -Times 1 -Exactly
+            $script:laCalls -match '/artifacts' | Should -HaveCount 0
+            $script:laCalls -match 'releases/latest' | Should -HaveCount 1
+        }
+
+        It 'falls back to the newest green master run when the release artifact expired and nothing is installed' {
+            $root = Join-Path $TestDrive 'master'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            $red = '2222222222222222222222222222222222222222'
+            $green = '3333333333333333333333333333333333333333'
+            $older = '4444444444444444444444444444444444444444'
+            $s = $script:laScenario
+            $s.Artifacts['41124244236'] = @(New-LaArtifact 13010467600 $s.Commit $digest $true)
+            $s.MasterRuns = @((New-LaRun 500 $red 'failure'), (New-LaRun 490 $green 'success'), (New-LaRun 480 $older 'success'))
+            $s.Artifacts['500'] = @(New-LaArtifact 900 $red $digest $false)
+            $s.Artifacts['490'] = @(New-LaArtifact 901 $green $digest $false)
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            $marker = Read-LibarchiveBuildMarker -Path (Join-Path (Get-LaTopicDir $root) $script:FileLibarchiveBuild)
+            $marker.Source | Should -Be 'master'
+            $marker.Commit | Should -Be $green
+            $marker.RunId | Should -Be 490
+            $marker.Version | Should -Be ('master build ' + $green.Substring(0, 7))
+            $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 1
+        }
+
+        It 'keeps a verified older build when the newer release artifact expired' {
+            $root = Join-Path $TestDrive 'keep'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            Set-LaScenario $digest '3.8.11'
+            $s = $script:laScenario
+            $s.Artifacts['41124244236'] = @(New-LaArtifact 13010467600 $s.Commit $digest $true)
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            $marker = Read-LibarchiveBuildMarker -Path (Join-Path (Get-LaTopicDir $root) $script:FileLibarchiveBuild)
+            $marker.Version | Should -Be '3.8.10'
+            $script:Results[-1].Status | Should -Be 'Skipped'
+            $script:Results[-1].Detail | Should -Match 'kept'
+            Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+            $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 0
+        }
+
+        It 'replaces an older release build with the newer release build' {
+            $root = Join-Path $TestDrive 'update'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.11'
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            $marker = Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)
+            $marker.Version | Should -Be '3.8.11'
+            foreach ($name in $script:LibarchiveTools) { Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse }
+            $script:Results[-1].Status | Should -Be 'Downloaded'
+        }
+
+        It 'refuses an artifact whose digest does not match and installs nothing' {
+            $root = Join-Path $TestDrive 'digest'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario ('00' * 32)
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $dir = Get-LaTopicDir $root
+            foreach ($name in $script:LibarchiveTools) { Test-Path -LiteralPath (Join-Path $dir $name) | Should -BeFalse }
+            Test-Path -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) | Should -BeFalse
+            $script:Failures[-1].Name | Should -Be 'libarchive'
+            $script:Failures[-1].Detail | Should -Match 'digest mismatch'
+            Test-Path -LiteralPath (Join-Path (Join-Path (Join-Path $root 'tools') $script:DirLibarchive) 'artifact.zip') | Should -BeFalse
+        }
+
+        It 'fails with the token hint and no download when no GitHub token is set' {
+            $root = Join-Path $TestDrive 'notoken'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            $env:GH_TOKEN = $null
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            Should -Invoke Invoke-FileDownload -Times 0 -Exactly
+            $script:Failures[-1].Detail | Should -Match '403'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'GH_TOKEN'
+        }
+
+        It 'restores an interrupted swap from .prev before deciding' {
+            $root = Join-Path $TestDrive 'orphan'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $target = Join-Path (Get-LaTopicDir $root) $script:FileBsdtarExe
+            Move-Item -LiteralPath $target -Destination "$target.prev"
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            Test-Path -LiteralPath $target | Should -BeTrue
+            Test-Path -LiteralPath "$target.prev" | Should -BeFalse
+            $script:Results[-1].Status | Should -Be 'Skipped'
+            Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+        }
+
+        It 'rolls back to the previous build when a swap step fails' {
+            $root = Join-Path $TestDrive 'rollback'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $before = @{}
+            foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.11'
+            Mock Move-Item { throw 'locked by scanner' } -ParameterFilter { $Destination -eq (Join-Path $dir 'bsdcpio.exe') -and $LiteralPath -like '*_stage*' }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            foreach ($name in $script:LibarchiveTools) {
+                (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
+                Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
+            }
+            $script:Failures[-1].Detail | Should -Match 'Could not install'
+            (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
+        }
+
+        It 'installs nothing under -WhatIf and makes no lookups' {
+            $root = Join-Path $TestDrive 'whatif'
+            Install-LibarchiveTools -Root $root -WhatIf | Should -BeTrue
+            Test-Path -LiteralPath $root | Should -BeFalse
+            Should -Invoke Invoke-GitHubApiJson -Times 0 -Exactly
+            $script:Results.Count | Should -Be 0
+        }
+
+        It 'resolves a lightweight tag without the dereference call' {
+            $root = Join-Path $TestDrive 'lightweight'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            $script:laScenario.RefType = 'commit'
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            $script:laCalls -match '/git/tags/' | Should -HaveCount 0
+        }
+
+        It 'fails with manual steps when the release lookup cannot answer' {
+            Mock Invoke-GitHubApiJson { throw 'offline' }
+            Install-LibarchiveTools -Root (Join-Path $TestDrive 'offline') | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'release lookup failed'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'tar\.exe'
+        }
+
+        It 'documents the verified build and the source line in the sheet and the isos blocks' {
+            $root = Join-Path $TestDrive 'readme'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $text = Get-LibarchiveReadmeText -RunStartedUtc '2026-11-30 00:00 UTC' -WrittenUtc '2026-11-30 00:00 UTC'
+            $text | Should -Match 'Package:\s+libarchive tools'
+            $text | Should -Match 'Version:\s+3\.8\.11'
+            $text | Should -Match 'release CI build, unsigned'
+            $text.Contains('https://github.com/libarchive/libarchive/actions/runs/41124244236') | Should -BeTrue
+            $text.Contains($script:FileBsdtarExe) | Should -BeTrue
+            $text | Should -Match 'vcruntime140\.dll'
+            $text | Should -Match 'bsdtar\.exe -xf image\.iso'
+            $text | Should -Not -Match '\{HEADER\}'
+            $blocks = Get-LibarchiveIsosBlocks -Root $root
+            foreach ($name in $script:LibarchiveTools) { $blocks.Contains('04-etc\libarchive\' + $name) | Should -BeTrue }
+            ([regex]::Matches($blocks, 'SHA-256 \(verified this run\)')).Count | Should -Be 4
+            $blocks | Should -Match 'Re-verify: GitHub publishes the CI artifact digest'
+        }
+
+        It 'labels leftover files as not verified and an empty folder as not present' {
+            $root = Join-Path $TestDrive 'unverified'
+            $dir = Get-LaTopicDir $root
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $dir $script:FileBsdtarExe) -Value 'leftover' -NoNewline
+            $text = Get-LibarchiveReadmeText -RunStartedUtc 'x' -WrittenUtc 'y'
+            $text | Should -Match 'Version:\s+not verified this run'
+            $blocks = Get-LibarchiveIsosBlocks -Root $root
+            $blocks | Should -Match 'libarchive bsdtar\.exe \(present, not verified this run\)'
+            $blocks | Should -Not -Match 'not present'
+            (Get-LibarchiveIsosBlocks -Root (Join-Path $TestDrive 'empty')) | Should -Match 'libarchive tools \(not present\)'
+        }
+    }
+
+    Context 'github artifact url' {
+        BeforeEach {
+            $script:gauSavedGh = $env:GH_TOKEN
+            $script:gauSavedGit = $env:GITHUB_TOKEN
+            $env:GH_TOKEN = ' test-token '
+            $env:GITHUB_TOKEN = $null
+        }
+        AfterEach {
+            $env:GH_TOKEN = $script:gauSavedGh
+            $env:GITHUB_TOKEN = $script:gauSavedGit
+        }
+
+        It 'gets the signed URL with an authenticated HEAD that does not follow the redirect' {
+            $script:gauSeen = @()
+            Mock Invoke-WebRequest {
+                $script:gauSeen += ,@{ Method = [string]$Method; Max = $MaximumRedirection; Auth = $Headers['Authorization']; Uri = $Uri }
+                [pscustomobject]@{ StatusCode = 303; Headers = @{ Location = 'https://signed.example/a.zip?sig=1' } }
+            }
+            Get-GitHubArtifactUrl -Repository 'libarchive/libarchive' -ArtifactId 13010467600 | Should -Be 'https://signed.example/a.zip?sig=1'
+            $script:gauSeen[0].Method | Should -Be 'Head'
+            $script:gauSeen[0].Max | Should -Be 0
+            $script:gauSeen[0].Auth | Should -Be 'Bearer test-token'
+            $script:gauSeen[0].Uri | Should -Be 'https://api.github.com/repos/libarchive/libarchive/actions/artifacts/13010467600/zip'
+        }
+
+        It 'throws without a token or when GitHub does not redirect' {
+            Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200; Headers = @{} } }
+            { Get-GitHubArtifactUrl -Repository 'libarchive/libarchive' -ArtifactId 7 } | Should -Throw -ExpectedMessage '*no download location*'
+            $env:GH_TOKEN = $null
+            { Get-GitHubArtifactUrl -Repository 'libarchive/libarchive' -ArtifactId 7 } | Should -Throw -ExpectedMessage '*No GitHub token*'
         }
     }
 }
