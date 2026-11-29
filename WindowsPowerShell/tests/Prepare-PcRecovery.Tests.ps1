@@ -2921,6 +2921,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 if ($Uri -like '*/git/ref/tags/*') { return [pscustomobject]@{ object = [pscustomobject]@{ type = $s.RefType; sha = $s.Commit } } }
                 if ($Uri -like '*/git/tags/*') { return [pscustomobject]@{ object = [pscustomobject]@{ sha = $s.Commit } } }
                 if ($s.FailLookups -and $Uri -like '*/actions/runs?head_sha=*') { throw 'GitHub API rate limit exceeded' }
+                if ($s.FailMaster -and $Uri -like '*/actions/workflows/ci.yml/runs?*') { throw 'GitHub API rate limit exceeded' }
                 if ($Uri -like '*/actions/runs?head_sha=*') { return [pscustomobject]@{ workflow_runs = @($s.ReleaseRuns) } }
                 if ($Uri -like '*/actions/workflows/ci.yml/runs?*') { return [pscustomobject]@{ workflow_runs = @($s.MasterRuns) } }
                 if ($Uri -match '/actions/runs/(\d+)/artifacts') { return [pscustomobject]@{ artifacts = @($s.Artifacts[$Matches[1]]) } }
@@ -3539,6 +3540,100 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
             (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
             $script:LibarchiveBuild.Version | Should -Be '3.8.10'
+        }
+
+        It 'names the reason per file when recovery cannot decide or act, with matching manual steps' {
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            # A marker that does not record bsdtar.exe: not recorded in .build.
+            $root = Join-Path $TestDrive 'unrecorded'
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $target = Join-Path $dir $script:FileBsdtarExe
+            Copy-Item -LiteralPath $target -Destination "$target.prev"
+            $record = Join-Path $dir $script:FileLibarchiveBuild
+            $m = Get-Content -Raw -LiteralPath $record | ConvertFrom-Json
+            $m.Files.PSObject.Properties.Remove($script:FileBsdtarExe)
+            [IO.File]::WriteAllText($record, ($m | ConvertTo-Json -Depth 4))
+            $script:laCalls = @()
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev \(not recorded in \.build\)'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'otherwise move the \.prev files out of the folder'
+            $script:laCalls -match '/artifacts' | Should -HaveCount 0
+            # The marker-matching .prev cannot be moved over its (newer) target.
+            $root = Join-Path $TestDrive 'unmovable'
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $target = Join-Path $dir $script:FileBsdtarExe
+            Copy-Item -LiteralPath $target -Destination "$target.prev"
+            [IO.File]::WriteAllText($target, 'new unverified bytes')
+            Mock Move-Item { } -ParameterFilter { $LiteralPath -like '*.prev' }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev \(could not be moved over its target\)'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Close programs that lock files'
+            Test-Path -LiteralPath "$target.prev" | Should -BeTrue
+            # A .prev that cannot be hashed: could not be read.
+            $root = Join-Path $TestDrive 'unreadable'
+            Set-LaScenario $digest
+            Mock Move-Item {
+                if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
+                [IO.File]::Move([string]$LiteralPath, [string]$Destination)
+            }
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $target = Join-Path $dir $script:FileBsdtarExe
+            Copy-Item -LiteralPath $target -Destination "$target.prev"
+            Mock Test-LocalFileHash { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $ExpectedHash }
+            Mock Test-LocalFileHash { throw 'sharing violation' } -ParameterFilter { $Path -like '*.prev' }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev \(could not be read\)'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Close programs that lock files'
+        }
+
+        It 'blames the read-back, not the files, when .build.new cannot be read back' {
+            $root = Join-Path $TestDrive 'readback'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            # The real reader, except that the fresh record never reads back.
+            Mock Read-LibarchiveBuildMarker {
+                if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+                try {
+                    $m = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8))
+                    if (-not $m.Files -or [string]$m.Commit -notmatch '^[0-9a-f]{40}$') { return $null }
+                    return $m
+                } catch { return $null }
+            }
+            Mock Read-LibarchiveBuildMarker { $null } -ParameterFilter { $Path -like '*.build.new' }
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.11'
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Install not recorded: \.build could not be read back after writing; the previous build was restored'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'Check write access'
+            $script:Failures[-1].Manual | Should -Not -Match 'changed after they were moved in'
+            (Read-LibarchiveBuildMarker -Path (Join-Path (Get-LaTopicDir $root) $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
+        }
+
+        It 'records a failed artifact URL or master lookup with the lookup steps' {
+            $root = Join-Path $TestDrive 'lookupfails'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Mock Get-GitHubArtifactUrl { throw 'boom' }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Could not get the artifact download URL: boom'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'GH_TOKEN'
+            Should -Invoke Invoke-FileDownload -Times 0 -Exactly
+            # Expired release artifact, nothing installed, and the master lookup fails.
+            $root = Join-Path $TestDrive 'masterfail'
+            Set-LaScenario $digest
+            $s = $script:laScenario
+            $s.Artifacts['41124244236'] = @(New-LaArtifact 13010467600 $s.Commit $digest $true)
+            $s.FailMaster = $true
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'GitHub CI lookup failed for libarchive master runs: .*rate limit'
+            ($script:Failures[-1].Manual -join "`n") | Should -Match 'GH_TOKEN'
+            Should -Invoke Invoke-FileDownload -Times 0 -Exactly
         }
 
         It 'installs from a relative root after a location change' {

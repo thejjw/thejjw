@@ -3384,6 +3384,7 @@ function Install-LibarchiveTools {
             if (Test-Path -LiteralPath $previous) { $stuck[$name] = 'could not be moved over its target' }
         } else {
             Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $previous) { $stuck[$name] = 'could not be removed' }
         }
     }
     if ($stuck.Count) {
@@ -3548,7 +3549,7 @@ function Install-LibarchiveTools {
 
     # What the undo left behind, for the failure message.
     $undoOutcome = {
-        $left = @($script:LibarchiveTools | Where-Object { Test-Path -LiteralPath (Join-Path $topicDir "$_.prev") })
+        $left = @($backedUp | Where-Object { Test-Path -LiteralPath (Join-Path $topicDir "$_.prev") })
         $undeleted = @($movedIn | Where-Object { $backedUp -notcontains $_ -and (Test-Path -LiteralPath (Join-Path $topicDir $_)) })
         $notes = @()
         if ($left.Count) { $notes += "the previous build could not be fully restored ($(@($left | ForEach-Object { "$_.prev" }) -join ', ') remain; the next run restores them)" }
@@ -3600,7 +3601,8 @@ function Install-LibarchiveTools {
     try {
         [IO.File]::WriteAllText("$markerPath.new", (ConvertTo-Json -InputObject $buildMarker -Depth 4), [Text.UTF8Encoding]::new($false))
         $installedMarker = Read-LibarchiveBuildMarker -Path "$markerPath.new"
-        if (-not (Test-LibarchiveInstall -Dir $topicDir -Marker $installedMarker)) { $markerProblem = '.build does not verify the installed files' }
+        if (-not $installedMarker) { $markerProblem = '.build could not be read back after writing' }
+        elseif (-not (Test-LibarchiveInstall -Dir $topicDir -Marker $installedMarker)) { $markerProblem = '.build does not verify the installed files' }
     } catch {
         $markerProblem = '.build could not be written: ' + $(if ($_.Exception) { $_.Exception.Message } else { "$_" })
     }
