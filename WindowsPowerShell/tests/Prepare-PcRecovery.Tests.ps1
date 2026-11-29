@@ -2920,6 +2920,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 if ($Uri -like '*/releases/latest') { return [pscustomobject]@{ tag_name = $s.Tag; published_at = $s.Published } }
                 if ($Uri -like '*/git/ref/tags/*') { return [pscustomobject]@{ object = [pscustomobject]@{ type = $s.RefType; sha = $s.Commit } } }
                 if ($Uri -like '*/git/tags/*') { return [pscustomobject]@{ object = [pscustomobject]@{ sha = $s.Commit } } }
+                if ($s.FailLookups -and $Uri -like '*/actions/runs?head_sha=*') { throw 'GitHub API rate limit exceeded' }
                 if ($Uri -like '*/actions/runs?head_sha=*') { return [pscustomobject]@{ workflow_runs = @($s.ReleaseRuns) } }
                 if ($Uri -like '*/actions/workflows/ci.yml/runs?*') { return [pscustomobject]@{ workflow_runs = @($s.MasterRuns) } }
                 if ($Uri -match '/actions/runs/(\d+)/artifacts') { return [pscustomobject]@{ artifacts = @($s.Artifacts[$Matches[1]]) } }
@@ -3105,14 +3106,57 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
             $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
             Set-LaScenario $digest '3.8.11'
-            Mock Move-Item { throw 'locked by scanner' } -ParameterFilter { $Destination -eq (Join-Path $dir 'bsdcpio.exe') -and $LiteralPath -like '*_stage*' }
+            # The mock fails only bsdcpio's move-in; every other move is a
+            # real file move (a mock body cannot call the mocked cmdlet, so
+            # it moves with .NET).
+            $script:laFailMoveIn = Join-Path $dir 'bsdcpio.exe'
+            Mock Move-Item {
+                if ($Destination -eq $script:laFailMoveIn -and $LiteralPath -like '*_stage*') { throw 'locked by scanner' }
+                if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
+                [IO.File]::Move([string]$LiteralPath, [string]$Destination)
+            }
             Install-LibarchiveTools -Root $root | Should -BeFalse
             foreach ($name in $script:LibarchiveTools) {
                 (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
                 Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
             }
-            $script:Failures[-1].Detail | Should -Match 'Could not install'
+            $script:Failures[-1].Detail | Should -Match 'Could not install the tools: locked by scanner'
             (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
+        }
+
+        It 'drops a partial download left by another artifact before installing' {
+            $root = Join-Path $TestDrive 'partial'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            $stageRoot = Join-Path (Join-Path $root $script:DirTools) $script:DirLibarchive
+            $stale = Join-Path $stageRoot 'artifact.zip.partial'
+            Initialize-Directory -Path $stageRoot
+            [IO.File]::WriteAllText($stale, 'stale bytes from another artifact')
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            Test-Path -LiteralPath $stale | Should -BeFalse
+        }
+
+        It 'fails the lookup instead of falling back to master or keeping the build when GitHub errors' {
+            $root = Join-Path $TestDrive 'lookup'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            $s = $script:laScenario
+            $s.FailLookups = $true
+            $s.MasterRuns = @((New-LaRun 500 '4444444444444444444444444444444444444444' 'success'))
+            $s.Artifacts['500'] = @(New-LaArtifact 900 '4444444444444444444444444444444444444444' $digest $false)
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'GitHub CI lookup failed for libarchive 3\.8\.11: .*rate limit'
+            $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 0
+            Should -Invoke Invoke-FileDownload -Times 0 -Exactly
+            # The same error with an older build installed is still a failure, not "kept".
+            $s.FailLookups = $false
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            Set-LaScenario $digest '3.8.12'
+            $script:laScenario.FailLookups = $true
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'GitHub CI lookup failed for libarchive 3\.8\.12'
+            $script:Results[-1].Detail | Should -Not -Match 'kept'
+            (Read-LibarchiveBuildMarker -Path (Join-Path (Get-LaTopicDir $root) $script:FileLibarchiveBuild)).Version | Should -Be '3.8.11'
         }
 
         It 'installs nothing under -WhatIf and makes no lookups' {
@@ -3146,6 +3190,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             Install-LibarchiveTools -Root $root | Out-Null
             $text = Get-LibarchiveReadmeText -RunStartedUtc '2026-11-30 00:00 UTC' -WrittenUtc '2026-11-30 00:00 UTC'
             $text | Should -Match 'Package:\s+libarchive tools'
+            $text | Should -Match '-xf image\.iso boot/grub/grub\.cfg'
+            $text | Should -Not -Match 'boot\\grub'
             $text | Should -Match 'Version:\s+3\.8\.11'
             $text | Should -Match 'release CI build, unsigned'
             $text.Contains('https://github.com/libarchive/libarchive/actions/runs/41124244236') | Should -BeTrue
@@ -3196,6 +3242,15 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:gauSeen[0].Max | Should -Be 0
             $script:gauSeen[0].Auth | Should -Be 'Bearer test-token'
             $script:gauSeen[0].Uri | Should -Be 'https://api.github.com/repos/libarchive/libarchive/actions/artifacts/13010467600/zip'
+        }
+
+        It 'returns the redirect location even when 5.1 reports a 302 as an error under Stop' {
+            $ErrorActionPreference = 'Stop'
+            Mock Invoke-WebRequest {
+                Write-Error 'The maximum redirection count has been exceeded.'
+                [pscustomobject]@{ StatusCode = 302; Headers = @{ Location = 'https://signed.example/b.zip' } }
+            }
+            Get-GitHubArtifactUrl -Repository 'libarchive/libarchive' -ArtifactId 8 | Should -Be 'https://signed.example/b.zip'
         }
 
         It 'throws without a token or when GitHub does not redirect' {

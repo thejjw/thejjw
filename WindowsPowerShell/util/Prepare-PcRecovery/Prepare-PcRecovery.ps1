@@ -1877,13 +1877,15 @@ USE (no install, no admin; PowerShell, from this folder)
     .\bsdtar.exe --version
     .\bsdtar.exe -tf archive.zip                  list any archive
     .\bsdtar.exe -xf archive.tar.gz -C out         extract
-    .\bsdtar.exe -xf image.iso boot\grub\grub.cfg  one member of an ISO
+    .\bsdtar.exe -xf image.iso boot/grub/grub.cfg  one member of an ISO
     .\bsdtar.exe -xf bundle.llamafile member.gguf  one member of a zip64
     .\bsdtar.exe -czf backup.tar.gz folder         create tar.gz
     .\bsdtar.exe -a -cf backup.zip folder          create zip (suffix picks)
     .\bsdtar.exe --format iso -cf data.iso -C folder .
                                                   plain ISO image, not
                                                   bootable
+  Member names inside an archive always use forward slashes
+  (boot/grub/grub.cfg), also on Windows.
   bsdtar -h lists the options; the bsdtar manual at libarchive.org is the
   full reference.
 
@@ -2148,12 +2150,16 @@ function Invoke-GitHubApiJson([string]$Uri) {
 # authenticated HEAD with 303 and the signed Location; the token must not
 # follow that redirect, so the caller hands the URL to the plain download
 # engine. Throws when no token is set or GitHub did not redirect. CI
-# artifacts cannot be fetched anonymously (403).
+# artifacts cannot be fetched anonymously (403). -ErrorAction
+# SilentlyContinue: Windows PowerShell 5.1 reports a 301/302 past
+# -MaximumRedirection 0 as a non-terminating error while still returning the
+# response; under the script's Stop preference that would abort a valid
+# lookup. HTTP errors (401/403/404) are terminating and still throw.
 function Get-GitHubArtifactUrl([string]$Repository, [long]$ArtifactId) {
     $token = Get-GitHubToken
     if (-not $token) { throw 'No GitHub token is set; CI artifacts need one (GH_TOKEN).' }
     $uri = "https://api.github.com/repos/$Repository/actions/artifacts/$ArtifactId/zip"
-    $response = Invoke-WebRequest -Uri $uri -Method Head -Headers @{ 'User-Agent' = 'pc-recovery'; 'Authorization' = 'Bearer ' + $token } -UseBasicParsing -MaximumRedirection 0
+    $response = Invoke-WebRequest -Uri $uri -Method Head -Headers @{ 'User-Agent' = 'pc-recovery'; 'Authorization' = 'Bearer ' + $token } -UseBasicParsing -MaximumRedirection 0 -ErrorAction SilentlyContinue
     $location = [string]$response.Headers['Location']
     if (-not $location) { throw "GitHub gave no download location for artifact $ArtifactId (HTTP $($response.StatusCode))." }
     return $location
@@ -3227,13 +3233,10 @@ function Get-LibarchiveRelease {
 
 # Returns the Windows (msvc) artifact of one CI run for a commit, or $null
 # when the run has none. The caller decides what an expired artifact means.
-# Never throws.
+# Throws when GitHub cannot be read, so a lookup failure is never taken for
+# "no artifact".
 function Get-LibarchiveRunArtifact([long]$RunId, [string]$Commit) {
-    try {
-        $list = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/runs/$RunId/artifacts?per_page=100"
-    } catch {
-        return $null
-    }
+    $list = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/runs/$RunId/artifacts?per_page=100"
     $wanted = $script:LibarchiveArtifactFormat -f $Commit
     return (@($list.artifacts | Where-Object { $_.name -eq $wanted }) | Select-Object -First 1)
 }
@@ -3243,13 +3246,10 @@ function Get-LibarchiveRunArtifact([long]$RunId, [string]$Commit) {
 # while every Windows job passed, and an artifact only exists when its job
 # completed, so the artifact's presence is the test. The lowest run id wins
 # because a branch push and a tag push can both run CI for one commit.
-# Never throws.
+# Throws when GitHub cannot be read; the caller reports that as a lookup
+# failure instead of treating it as an expired artifact.
 function Find-LibarchiveReleaseArtifact([string]$Commit) {
-    try {
-        $runs = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/runs?head_sha=$Commit&per_page=30"
-    } catch {
-        return $null
-    }
+    $runs = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/runs?head_sha=$Commit&per_page=30"
     foreach ($run in @($runs.workflow_runs | Where-Object { $_.name -eq 'CI' } | Sort-Object id)) {
         $artifact = Get-LibarchiveRunArtifact -RunId ([long]$run.id) -Commit $Commit
         if ($artifact -and -not $artifact.expired) { return [pscustomobject]@{ RunId = [long]$run.id; Artifact = $artifact; Run = $run } }
@@ -3259,13 +3259,10 @@ function Find-LibarchiveReleaseArtifact([string]$Commit) {
 
 # Finds the Windows (msvc) artifact of the newest fully green master CI run
 # (push events only). Whole-run success is required on purpose: the Windows
-# job alone also passes on commits that break Linux. Never throws.
+# job alone also passes on commits that break Linux. Throws when GitHub
+# cannot be read.
 function Find-LibarchiveMasterArtifact {
-    try {
-        $runs = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/workflows/ci.yml/runs?branch=master&event=push&per_page=30"
-    } catch {
-        return $null
-    }
+    $runs = Invoke-GitHubApiJson -Uri "https://api.github.com/repos/$($script:LibarchiveRepo)/actions/workflows/ci.yml/runs?branch=master&event=push&per_page=30"
     foreach ($run in @($runs.workflow_runs | Where-Object { $_.event -eq 'push' -and $_.conclusion -eq 'success' -and $_.head_sha } | Sort-Object id -Descending)) {
         $commit = [string]$run.head_sha
         $artifact = Get-LibarchiveRunArtifact -RunId ([long]$run.id) -Commit $commit
@@ -3274,12 +3271,13 @@ function Find-LibarchiveMasterArtifact {
     return $null
 }
 
-# Removes the libarchive staging folder and the downloaded artifact zip from
-# tools\. An interrupted install leaves them behind; the next one starts
-# clean either way. Never throws.
+# Removes the libarchive staging folder, the downloaded artifact zip, and a
+# partial download from tools\. An interrupted install leaves them behind,
+# and a .partial from another artifact must not be resumed against this one.
+# Never throws.
 function Remove-LibarchiveStage([string]$StageDir, [string]$ZipPath) {
     Remove-Item -LiteralPath $StageDir -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $ZipPath, "$ZipPath.partial" -Force -ErrorAction SilentlyContinue
 }
 
 # Records a verified libarchive build for the readmes: the marker becomes
@@ -3336,7 +3334,13 @@ function Install-LibarchiveTools {
     }
     # A newer release than the installed build, or nothing usable installed:
     # take the release commit's artifact while it lives.
-    $found = Find-LibarchiveReleaseArtifact -Commit $release.Commit
+    try {
+        $found = Find-LibarchiveReleaseArtifact -Commit $release.Commit
+    } catch {
+        $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+        Write-Failure -Name 'libarchive' -Detail "GitHub CI lookup failed for libarchive $($release.Version): $detail" -Manual $manual
+        return $false
+    }
     $source = 'release'
     if (-not $found) {
         if ($installed) {
@@ -3347,7 +3351,13 @@ function Install-LibarchiveTools {
             return $true
         }
         $source = 'master'
-        $found = Find-LibarchiveMasterArtifact
+        try {
+            $found = Find-LibarchiveMasterArtifact
+        } catch {
+            $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+            Write-Failure -Name 'libarchive' -Detail "GitHub CI lookup failed for libarchive master runs: $detail" -Manual $manual
+            return $false
+        }
         if (-not $found) {
             Write-Failure -Name 'libarchive' -Detail "No live Windows (msvc) CI artifact: the $($release.Version) artifact expired and no green master run has one." -Manual $manual
             return $false
@@ -3448,13 +3458,13 @@ function Install-LibarchiveTools {
         }
     } catch {
         $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
-        foreach ($name in $movedIn) {
-            $target = Join-Path $topicDir $name
-            if ($backedUp -contains $name) {
-                Move-Item -LiteralPath "$target.prev" -Destination $target -Force -ErrorAction SilentlyContinue
-            } else {
-                Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
-            }
+        # Every backed-up file goes back (also one whose move-in failed, which
+        # is not in $movedIn); a fresh file with no backup is removed instead.
+        foreach ($name in $backedUp) {
+            Move-Item -LiteralPath (Join-Path $topicDir "$name.prev") -Destination (Join-Path $topicDir $name) -Force -ErrorAction SilentlyContinue
+        }
+        foreach ($name in @($movedIn | Where-Object { $backedUp -notcontains $_ })) {
+            Remove-Item -LiteralPath (Join-Path $topicDir $name) -Force -ErrorAction SilentlyContinue
         }
         Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
         Write-Failure -Name 'libarchive' -Detail "Could not install the tools: $detail" -Manual $manual
