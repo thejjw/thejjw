@@ -2019,11 +2019,74 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:seenHeaders[3]['Authorization'] | Should -Be 'Bearer token-xyz'
         }
 
+        It 'ignores a whitespace-only GH_TOKEN and uses GITHUB_TOKEN instead' {
+            $script:seenHeaders = @()
+            Mock Invoke-RestMethod { $script:seenHeaders += ,$Headers; return [pscustomobject]@{ ok = $true } }
+            $oldGh = $env:GH_TOKEN
+            $oldGit = $env:GITHUB_TOKEN
+            try {
+                $env:GH_TOKEN = '   '
+                $env:GITHUB_TOKEN = ' token-xyz '
+                Invoke-GitHubApiJson 'https://api.github.com/repos/x/y/releases/latest' | Out-Null
+                $env:GITHUB_TOKEN = $null
+                Invoke-GitHubApiJson 'https://api.github.com/repos/x/y/releases/latest' | Out-Null
+            } finally {
+                $env:GH_TOKEN = $oldGh
+                $env:GITHUB_TOKEN = $oldGit
+            }
+            $script:seenHeaders.Count | Should -Be 2
+            $script:seenHeaders[0]['Authorization'] | Should -Be 'Bearer token-xyz'
+            $script:seenHeaders[1].ContainsKey('Authorization') | Should -BeFalse
+        }
+
+        It 'retries anonymously when GitHub rejects the token' {
+            $script:seenHeaders = @()
+            Mock Get-WebExceptionStatusCode { 401 }
+            Mock Invoke-RestMethod {
+                # The function strips Authorization from the same table before
+                # the retry, so each call is captured as a snapshot.
+                $script:seenHeaders += ,($Headers.Clone())
+                if ($Headers.ContainsKey('Authorization')) { throw 'The remote server returned an error: (401) Unauthorized.' }
+                return [pscustomobject]@{ ok = $true }
+            }
+            $oldGh = $env:GH_TOKEN
+            try {
+                $env:GH_TOKEN = 'stale'
+                (Invoke-GitHubApiJson 'https://api.github.com/repos/x/y/releases/latest').ok | Should -BeTrue
+            } finally {
+                $env:GH_TOKEN = $oldGh
+            }
+            $script:seenHeaders.Count | Should -Be 2
+            $script:seenHeaders[0]['Authorization'] | Should -Be 'Bearer stale'
+            $script:seenHeaders[1].ContainsKey('Authorization') | Should -BeFalse
+        }
+
+        It 'does not retry anonymously on other failures' {
+            $script:seenHeaders = @()
+            Mock Get-WebExceptionStatusCode { 404 }
+            Mock Invoke-RestMethod { $script:seenHeaders += ,$Headers; throw 'The remote server returned an error: (404) Not Found.' }
+            $oldGh = $env:GH_TOKEN
+            try {
+                $env:GH_TOKEN = 'stale'
+                { Invoke-GitHubApiJson 'https://api.github.com/repos/x/y/releases/latest' } | Should -Throw
+            } finally {
+                $env:GH_TOKEN = $oldGh
+            }
+            $script:seenHeaders.Count | Should -Be 1
+        }
+
+        It 'reports 0 for an error without an HTTP response' {
+            $record = [System.Management.Automation.ErrorRecord]::new([Exception]::new('offline'), 'id', 'NotSpecified', $null)
+            Get-WebExceptionStatusCode $record | Should -Be 0
+        }
+
         It 'tells the user how to pass a token when the lookup is rate-limited' {
             Reset-State
             Mock Invoke-GitHubApiJson { throw 'rate limited' }
             Get-GitHubLatestAsset -Repo 'x/y' -AssetPattern '^a' | Should -BeNullOrEmpty
             $script:Failures[-1].Manual | Should -Match 'GH_TOKEN'
+            $script:Failures[-1].Manual | Should -Match 'gh auth token\n'
+            $script:Failures[-1].Manual | Should -Not -Match 'gh auth token\.'
         }
     }
 

@@ -60,8 +60,9 @@
     Sentinel may refuse Fido per IP: "Sentinel marked this request as
     rejected" is transient (retried 3x), then place the ISO by hand.
     GitHub lookups: anonymous API calls are limited to 60 per hour per IP
-    (403 without a token). Set GH_TOKEN or GITHUB_TOKEN first, for example
-    $env:GH_TOKEN = gh auth token, to raise the limit; nothing is stored.
+    (403 without a token). Set GH_TOKEN or GITHUB_TOKEN first (in PowerShell:
+    $env:GH_TOKEN = gh auth token) to raise the limit; a token GitHub rejects
+    is dropped and the call is retried anonymously.
     Elevation: sudo.exe inline mode raises a UAC consent dialog and waits;
     unattended -Elevate runs need elevate-without-prompting
     (ConsentPromptBehaviorAdmin 0) or they hang there with no output.
@@ -612,7 +613,7 @@ FOLDERS
   01-Network\    Small network-boot images and bootloaders.
   02-Rescue\     Offline-capable rescue and imaging environments.
   03-Installers\ Installer ISOs, including Windows 11 and tiny11\.
-  04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
+  04-etc\       Post-boot utilities by topic: copyparty\, cyberduck\,
                 firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                 python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                 winscp\.
@@ -1903,16 +1904,38 @@ function Invoke-Cli([string]$Command, [string[]]$Arguments) {
     [pscustomobject]@{ ExitCode = $code; StdOut = ($stdout -join "`n"); StdErr = ($stderr -join "`n") }
 }
 
+# Returns the HTTP status code carried by a failed web request, or 0 when
+# the error has no response (offline, DNS, TLS). Never throws.
+function Get-WebExceptionStatusCode($ErrorRecord) {
+    try {
+        $response = $ErrorRecord.Exception.Response
+        if (-not $response) { return 0 }
+        return [int]$response.StatusCode
+    } catch {
+        return 0
+    }
+}
+
 # Fetches a GitHub REST endpoint and returns the parsed response. Sends a
 # bearer token from GH_TOKEN or GITHUB_TOKEN when one is set: anonymous calls
 # are limited to 60 per hour per IP (403 without a token), which the
 # latest-release lookups can hit on a shared address. The token goes to
-# api.github.com only and is never written anywhere.
+# api.github.com only and is never written anywhere. A token GitHub rejects
+# (401 or 403) is dropped and the call is retried once anonymously, so a
+# stale token never breaks a lookup that works without one.
 function Invoke-GitHubApiJson([string]$Uri) {
     $headers = @{ 'User-Agent' = 'pc-recovery' }
-    $token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN }
-    if ($token -and $Uri -like 'https://api.github.com/*') { $headers['Authorization'] = 'Bearer ' + $token.Trim() }
-    Invoke-RestMethod -Uri $Uri -Headers $headers -UseBasicParsing
+    $token = @($env:GH_TOKEN, $env:GITHUB_TOKEN) | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -First 1
+    if ($token -and $Uri -like 'https://api.github.com/*') { $headers['Authorization'] = 'Bearer ' + $token }
+    try {
+        Invoke-RestMethod -Uri $Uri -Headers $headers -UseBasicParsing
+    } catch {
+        $status = Get-WebExceptionStatusCode $_
+        if (-not $headers.ContainsKey('Authorization') -or $status -notin @(401, 403)) { throw }
+        Write-Detail "GitHub rejected the token (HTTP $status); retrying without it."
+        $headers.Remove('Authorization')
+        Invoke-RestMethod -Uri $Uri -Headers $headers -UseBasicParsing
+    }
 }
 
 # Fetches a small text file (checksum lists) fresh on every call. GitHub
@@ -1933,7 +1956,7 @@ function Get-GitHubLatestAsset([string]$Repo, [string]$AssetPattern, [string]$Ha
     } catch {
         $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
         Write-Failure -Name "$Repo release lookup" -Detail $detail -Manual @(
-            'GitHub API may be rate-limited (403: 60 anonymous requests per hour per IP); re-run later or set GH_TOKEN first, for example $env:GH_TOKEN = gh auth token.',
+            'GitHub API may be rate-limited (403: 60 anonymous requests per hour per IP). Re-run later, or set a token first: $env:GH_TOKEN = gh auth token',
             "Or download the asset by hand from https://github.com/$Repo/releases/latest."
         )
         return $null
@@ -2568,7 +2591,7 @@ function Save-CopypartyTools {
         $release = Invoke-GitHubApiJson -Uri $script:CopypartyApiUrl
     } catch {
         $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
-        $lookupManual = @('GitHub API may be rate-limited (403: 60 anonymous requests per hour per IP); re-run later or set GH_TOKEN first, for example $env:GH_TOKEN = gh auth token.') + $manual
+        $lookupManual = @('GitHub API may be rate-limited (403: 60 anonymous requests per hour per IP). Re-run later, or set a token first: $env:GH_TOKEN = gh auth token') + $manual
         Write-Failure -Name 'copyparty release lookup' -Detail $detail -Manual $lookupManual
         return $false
     }
