@@ -1992,6 +1992,41 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'github lookups' {
+        It 'sends the token from GH_TOKEN or GITHUB_TOKEN to api.github.com only' {
+            $script:seenHeaders = @()
+            Mock Invoke-RestMethod { $script:seenHeaders += ,$Headers; return [pscustomobject]@{ ok = $true } }
+            $oldGh = $env:GH_TOKEN
+            $oldGit = $env:GITHUB_TOKEN
+            try {
+                $env:GH_TOKEN = ' token-abc '
+                $env:GITHUB_TOKEN = $null
+                Invoke-GitHubApiJson 'https://api.github.com/repos/x/y/releases/latest' | Out-Null
+                Invoke-GitHubApiJson 'https://example.invalid/api' | Out-Null
+                $env:GH_TOKEN = $null
+                Invoke-GitHubApiJson 'https://api.github.com/repos/x/y/releases/latest' | Out-Null
+                $env:GITHUB_TOKEN = 'token-xyz'
+                Invoke-GitHubApiJson 'https://api.github.com/repos/x/y/releases/latest' | Out-Null
+            } finally {
+                $env:GH_TOKEN = $oldGh
+                $env:GITHUB_TOKEN = $oldGit
+            }
+            $script:seenHeaders.Count | Should -Be 4
+            $script:seenHeaders[0]['Authorization'] | Should -Be 'Bearer token-abc'
+            $script:seenHeaders[0]['User-Agent'] | Should -Be 'pc-recovery'
+            $script:seenHeaders[1].ContainsKey('Authorization') | Should -BeFalse
+            $script:seenHeaders[2].ContainsKey('Authorization') | Should -BeFalse
+            $script:seenHeaders[3]['Authorization'] | Should -Be 'Bearer token-xyz'
+        }
+
+        It 'tells the user how to pass a token when the lookup is rate-limited' {
+            Reset-State
+            Mock Invoke-GitHubApiJson { throw 'rate limited' }
+            Get-GitHubLatestAsset -Repo 'x/y' -AssetPattern '^a' | Should -BeNullOrEmpty
+            $script:Failures[-1].Manual | Should -Match 'GH_TOKEN'
+        }
+    }
+
     Context 'manual-entry failures' {
         It 'routes a missing Fido.ps1 to Write-Failure instead of throwing' {
             Reset-State
