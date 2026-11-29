@@ -613,10 +613,10 @@ FOLDERS
   01-Network\    Small network-boot images and bootloaders.
   02-Rescue\     Offline-capable rescue and imaging environments.
   03-Installers\ Installer ISOs, including Windows 11 and tiny11\.
-  04-etc\       Post-boot utilities by topic: copyparty\, cyberduck\,
-                firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
-                python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
-                winscp\.
+  04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
+                 firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
+                 python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
+                 winscp\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.

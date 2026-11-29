@@ -2039,14 +2039,14 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:seenHeaders[1].ContainsKey('Authorization') | Should -BeFalse
         }
 
-        It 'retries anonymously when GitHub rejects the token' {
+        It 'retries anonymously when GitHub rejects the token (<status>)' -ForEach @(@{ Status = 401 }, @{ Status = 403 }) {
             $script:seenHeaders = @()
-            Mock Get-WebExceptionStatusCode { 401 }
+            Mock Get-WebExceptionStatusCode { $Status }
             Mock Invoke-RestMethod {
                 # The function strips Authorization from the same table before
                 # the retry, so each call is captured as a snapshot.
                 $script:seenHeaders += ,($Headers.Clone())
-                if ($Headers.ContainsKey('Authorization')) { throw 'The remote server returned an error: (401) Unauthorized.' }
+                if ($Headers.ContainsKey('Authorization')) { throw "The remote server returned an error: ($Status)." }
                 return [pscustomobject]@{ ok = $true }
             }
             $oldGh = $env:GH_TOKEN
@@ -2078,6 +2078,13 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'reports 0 for an error without an HTTP response' {
             $record = [System.Management.Automation.ErrorRecord]::new([Exception]::new('offline'), 'id', 'NotSpecified', $null)
             Get-WebExceptionStatusCode $record | Should -Be 0
+        }
+
+        It 'reads 401 and 403 from an error that carries an HTTP response' {
+            foreach ($case in @(@{ Code = [Net.HttpStatusCode]::Unauthorized; Expected = 401 }, @{ Code = [Net.HttpStatusCode]::Forbidden; Expected = 403 })) {
+                $record = [pscustomobject]@{ Exception = [pscustomobject]@{ Response = [pscustomobject]@{ StatusCode = $case.Code } } }
+                Get-WebExceptionStatusCode $record | Should -Be $case.Expected
+            }
         }
 
         It 'tells the user how to pass a token when the lookup is rate-limited' {
@@ -2386,6 +2393,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'llamafile'
             $rootText | Should -Match 'LOCAL LLM'
             $isosText | Should -Match 'llamafile'
+            $isosText | Should -Match '(?m)^  04-etc\\ {8}Post-boot'
+            $isosText | Should -Match '(?m)^ {17}firefox\\'
             $lfDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLlamaFile
             $lfText = [IO.File]::ReadAllText((Join-Path $lfDir 'README.txt'))
             $lfText.Contains($script:FileLlamaFileExe) | Should -BeTrue
