@@ -2080,6 +2080,26 @@ Describe 'Prepare-PcRecovery.ps1' {
             Get-WebExceptionStatusCode $record | Should -Be 0
         }
 
+        It 'does not retry or blame a token when none is set (403)' {
+            $script:seenHeaders = @()
+            Mock Get-WebExceptionStatusCode { 403 }
+            Mock Write-Detail { }
+            Mock Invoke-RestMethod { $script:seenHeaders += ,$Headers; throw 'The remote server returned an error: (403) Forbidden.' }
+            $oldGh = $env:GH_TOKEN
+            $oldGit = $env:GITHUB_TOKEN
+            try {
+                $env:GH_TOKEN = $null
+                $env:GITHUB_TOKEN = $null
+                { Invoke-GitHubApiJson 'https://api.github.com/repos/x/y/releases/latest' } | Should -Throw
+            } finally {
+                $env:GH_TOKEN = $oldGh
+                $env:GITHUB_TOKEN = $oldGit
+            }
+            $script:seenHeaders.Count | Should -Be 1
+            $script:seenHeaders[0].ContainsKey('Authorization') | Should -BeFalse
+            Should -Invoke Write-Detail -Times 0 -Exactly
+        }
+
         It 'reads 401 and 403 from an error that carries an HTTP response' {
             foreach ($case in @(@{ Code = [Net.HttpStatusCode]::Unauthorized; Expected = 401 }, @{ Code = [Net.HttpStatusCode]::Forbidden; Expected = 403 })) {
                 $record = [pscustomobject]@{ Exception = [pscustomobject]@{ Response = [pscustomobject]@{ StatusCode = $case.Code } } }
