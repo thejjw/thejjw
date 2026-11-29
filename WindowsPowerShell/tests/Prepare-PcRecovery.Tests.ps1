@@ -3317,9 +3317,66 @@ Describe 'Prepare-PcRecovery.ps1' {
             Remove-Item -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) -Force
             $script:laCalls = @()
             Install-LibarchiveTools -Root $root | Should -BeFalse
-            $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev sit beside their target with no readable \.build'
+            $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev \(no readable \.build to tell old from new\)'
             Test-Path -LiteralPath "$target.prev" | Should -BeTrue
             Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+        }
+
+        It 'puts the old record back from .build.bak when a replace takes .build away' {
+            $root = Join-Path $TestDrive 'replace1177'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $before = @{}
+            foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
+            # The replace fails the way Win32 1177 does: the old record ends up as .bak.
+            Mock Set-LibarchiveRecord {
+                Move-Item -LiteralPath $Path -Destination "$Path.bak" -Force
+                throw 'ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 (simulated)'
+            }
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.11'
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Install not recorded: \.build could not be replaced: .*; the previous build was restored'
+            (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
+            Test-Path -LiteralPath (Join-Path $dir "$($script:FileLibarchiveBuild).bak") | Should -BeFalse
+            foreach ($name in $script:LibarchiveTools) {
+                (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
+                Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
+            }
+        }
+
+        It 'restores a leftover .build.bak when .build is missing and drops it otherwise' {
+            $root = Join-Path $TestDrive 'bakleft'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $record = Join-Path $dir $script:FileLibarchiveBuild
+            # Killed after the old record became .bak but before .build existed.
+            Copy-Item -LiteralPath $record -Destination "$record.bak"
+            Remove-Item -LiteralPath $record -Force
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            $script:Results[-1].Status | Should -Be 'Skipped'
+            (Read-LibarchiveBuildMarker -Path $record).Version | Should -Be '3.8.11'
+            Test-Path -LiteralPath "$record.bak" | Should -BeFalse
+            # Killed after the replace, before the .bak cleanup: the stale .bak goes.
+            Copy-Item -LiteralPath $record -Destination "$record.bak"
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            Test-Path -LiteralPath "$record.bak" | Should -BeFalse
+        }
+
+        It 'still documents an installed build as verified when the step fails around it' {
+            $root = Join-Path $TestDrive 'verifiedfail'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            Mock Get-LibarchiveRelease { $null }
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'GitHub release lookup failed'
+            $script:LibarchiveBuild.Version | Should -Be '3.8.11'
+            (Get-LibarchiveReadmeText -RunStartedUtc 'x' -WrittenUtc 'y') | Should -Match 'Version:\s+3\.8\.11'
         }
 
         It 'fails without installing when a leftover .prev cannot be moved back' {
@@ -3334,7 +3391,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Move-Item { }
             $script:laCalls = @()
             Install-LibarchiveTools -Root $root | Should -BeFalse
-            $script:Failures[-1].Detail | Should -Match 'Could not recover an interrupted install: bsdtar\.exe\.prev'
+            $script:Failures[-1].Detail | Should -Match 'Could not recover an interrupted install: bsdtar\.exe\.prev \(could not be moved back\)'
             Test-Path -LiteralPath "$target.prev" | Should -BeTrue
             Should -Invoke Invoke-FileDownload -Times 1 -Exactly
             $script:laCalls -match '/artifacts' | Should -HaveCount 0
@@ -3366,6 +3423,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
             $script:Failures[-1].Detail | Should -Match 'Could not install the tools: locked by scanner'
             (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
+            $script:LibarchiveBuild.Version | Should -Be '3.8.10'
         }
 
         It 'drops a partial download left by another artifact before installing' {
