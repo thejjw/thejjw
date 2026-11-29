@@ -3038,7 +3038,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:Failures[-1].Detail | Should -Match 'Nothing to install yet: the 3\.8\.11 release has no Windows \(msvc\) CI artifact'
             $script:laCalls -match 'ci\.yml/runs' | Should -HaveCount 0
             Should -Invoke Invoke-FileDownload -Times 0 -Exactly
-            $script:Failures[-1].Detail | Should -Match 'produced none'
+            $script:Failures[-1].Detail | Should -Match 'lists no CI run for its commit yet; re-run later'
+            # CI finished without a Windows artifact is the third case.
+            $s.ReleaseRuns = @(New-LaRun 41124244236 $s.Commit 'failure')
+            $s.Artifacts['41124244236'] = @()
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'its Windows CI job produced none'
             # A run still in progress is the other case: say so.
             $s.ReleaseRuns = @((New-LaRun 41124244236 $s.Commit 'failure' 'in_progress'))
             $s.Artifacts['41124244236'] = @()
@@ -3163,13 +3168,46 @@ Describe 'Prepare-PcRecovery.ps1' {
             $dir = Get-LaTopicDir $root
             $before = @{}
             foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
-            # A folder where .build belongs makes the marker write fail.
-            Remove-Item -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) -Force
-            New-Item -ItemType Directory -Path (Join-Path $dir $script:FileLibarchiveBuild) | Out-Null
+            # A .build.new held open by this test makes the marker write fail.
+            $newMarker = Join-Path $dir "$($script:FileLibarchiveBuild).new"
+            $lock = [IO.File]::Open($newMarker, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            try {
+                $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+                Set-LaScenario $digest '3.8.11'
+                Install-LibarchiveTools -Root $root | Should -BeFalse
+            } finally {
+                $lock.Dispose()
+            }
+            $script:Failures[-1].Detail | Should -Match '\.build could not be written: .*; the previous build was restored'
+            (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
+            foreach ($name in $script:LibarchiveTools) {
+                (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
+                Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
+            }
+        }
+
+        It 'keeps the old .build when the new files do not verify against the new record' {
+            $root = Join-Path $TestDrive 'verifyfail'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $before = @{}
+            foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
+            # The real check, except that the new record (3.8.11) never verifies.
+            Mock Test-LibarchiveInstall {
+                if (-not $Marker) { return $false }
+                foreach ($n in $script:LibarchiveTools) {
+                    if (-not (Test-LocalFileHash -Path (Join-Path $Dir $n) -ExpectedHash ([string]$Marker.Files.PSObject.Properties[$n].Value))) { return $false }
+                }
+                return $true
+            }
+            Mock Test-LibarchiveInstall { $false } -ParameterFilter { $Marker -and $Marker.Version -eq '3.8.11' }
             $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
             Set-LaScenario $digest '3.8.11'
             Install-LibarchiveTools -Root $root | Should -BeFalse
-            $script:Failures[-1].Detail | Should -Match '\.build could not be written: .*; the previous build was restored'
+            $script:Failures[-1].Detail | Should -Match '\.build does not verify the installed files; the previous build was restored'
+            (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
             foreach ($name in $script:LibarchiveTools) {
                 (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
                 Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
