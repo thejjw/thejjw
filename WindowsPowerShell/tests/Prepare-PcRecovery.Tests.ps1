@@ -3373,10 +3373,57 @@ Describe 'Prepare-PcRecovery.ps1' {
             Set-LaScenario $digest
             Install-LibarchiveTools -Root $root | Out-Null
             Mock Get-LibarchiveRelease { $null }
+            $script:LibarchiveBuild = $null
+            $script:VerifiedHashes = @{}
             Install-LibarchiveTools -Root $root | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match 'GitHub release lookup failed'
             $script:LibarchiveBuild.Version | Should -Be '3.8.11'
             (Get-LibarchiveReadmeText -RunStartedUtc 'x' -WrittenUtc 'y') | Should -Match 'Version:\s+3\.8\.11'
+            $script:VerifiedHashes.Count | Should -Be 4
+        }
+
+        It 'keeps a leftover .build.bak when it cannot be moved back' {
+            $root = Join-Path $TestDrive 'bakstuck'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $record = Join-Path $dir $script:FileLibarchiveBuild
+            Move-Item -LiteralPath $record -Destination "$record.bak"
+            # The move back fails (the file stays locked): the .bak must survive.
+            Mock Move-Item { }
+            $script:laCalls = @()
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Could not put the previous \.build back'
+            Test-Path -LiteralPath "$record.bak" | Should -BeTrue
+            Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+            $script:laCalls -match '/artifacts' | Should -HaveCount 0
+        }
+
+        It 'says so and documents nothing when a failed replace leaves no record at all' {
+            $root = Join-Path $TestDrive 'norecord'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $before = @{}
+            foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
+            # The replace fails the worst way: the old record is gone and nothing replaced it.
+            Mock Set-LibarchiveRecord {
+                Remove-Item -LiteralPath $Path -Force
+                throw 'ERROR_UNABLE_TO_MOVE_REPLACEMENT (simulated)'
+            }
+            $script:LibarchiveBuild = $null
+            $script:VerifiedHashes = @{}
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.11'
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Install not recorded: \.build could not be replaced: .*; no \.build is in place .*; the previous build was restored'
+            Test-Path -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $dir "$($script:FileLibarchiveBuild).new") | Should -BeTrue
+            foreach ($name in $script:LibarchiveTools) { (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name] }
+            $script:LibarchiveBuild | Should -BeNullOrEmpty
+            $script:VerifiedHashes.Count | Should -Be 0
         }
 
         It 'fails without installing when a leftover .prev cannot be moved back' {
@@ -3416,6 +3463,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
                 [IO.File]::Move([string]$LiteralPath, [string]$Destination)
             }
+            $script:LibarchiveBuild = $null
+            $script:VerifiedHashes = @{}
             Install-LibarchiveTools -Root $root | Should -BeFalse
             foreach ($name in $script:LibarchiveTools) {
                 (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
