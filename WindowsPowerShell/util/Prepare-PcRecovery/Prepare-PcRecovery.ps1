@@ -3329,16 +3329,20 @@ function Install-LibarchiveTools {
         if (-not (Test-Path -LiteralPath $target)) {
             Move-Item -LiteralPath $previous -Destination $target -Force -ErrorAction SilentlyContinue
         } else {
-            # Keep the copy the marker vouches for; on a hash error keep both.
+            # Keep the copy the marker vouches for. Without a readable marker
+            # old and new cannot be told apart, and on a hash error neither:
+            # keep both and report it.
             $recorded = if ($marker -and $marker.Files) { [string]$marker.Files.PSObject.Properties[$name].Value } else { '' }
+            if (-not $recorded) {
+                $stuck += $name
+                continue
+            }
             $restore = $false
-            if ($recorded) {
-                try {
-                    $restore = (Test-LocalFileHash -Path $previous -ExpectedHash $recorded) -and -not (Test-LocalFileHash -Path $target -ExpectedHash $recorded)
-                } catch {
-                    $stuck += $name
-                    continue
-                }
+            try {
+                $restore = (Test-LocalFileHash -Path $previous -ExpectedHash $recorded) -and -not (Test-LocalFileHash -Path $target -ExpectedHash $recorded)
+            } catch {
+                $stuck += $name
+                continue
             }
             if ($restore) { Move-Item -LiteralPath $previous -Destination $target -Force -ErrorAction SilentlyContinue }
             else { Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue }
@@ -3347,7 +3351,9 @@ function Install-LibarchiveTools {
         if (Test-Path -LiteralPath $previous) { $stuck += $name }
     }
     if ($stuck.Count) {
-        Write-Failure -Name 'libarchive' -Detail "Could not recover an interrupted install: $((@($stuck | ForEach-Object { "$_.prev" })) -join ', ') could not be moved or read, so the folder was left as is." -Manual @("Close programs that lock files in $topicDir, then re-run.")
+        $why = if ($marker) { 'could not be moved or read' } else { 'sit beside their target with no readable .build to tell old from new' }
+        $manualRecover = if ($marker) { @("Close programs that lock files in $topicDir, then re-run.") } else { @('Restore .build from a copy if you have one; otherwise move the .prev files out of the folder and re-run to install fresh.') }
+        Write-Failure -Name 'libarchive' -Detail "Could not recover an interrupted install: $((@($stuck | ForEach-Object { "$_.prev" })) -join ', ') $why, so the folder was left as is." -Manual $manualRecover
         return $false
     }
     $installed = Test-LibarchiveInstall -Dir $topicDir -Marker $marker
@@ -3544,7 +3550,11 @@ function Install-LibarchiveTools {
     }
     if (-not $markerProblem) {
         try {
-            Move-Item -LiteralPath "$markerPath.new" -Destination $markerPath -Force -ErrorAction Stop
+            # Replace is atomic on NTFS and keeps both files when it fails;
+            # Move-Item -Force would delete the old record first.
+            # ([NullString]::Value: PowerShell would otherwise pass an empty path for $null.)
+            if (Test-Path -LiteralPath $markerPath) { [IO.File]::Replace("$markerPath.new", $markerPath, [NullString]::Value) }
+            else { [IO.File]::Move("$markerPath.new", $markerPath) }
         } catch {
             $markerProblem = '.build could not be replaced: ' + $(if ($_.Exception) { $_.Exception.Message } else { "$_" })
         }
@@ -3555,7 +3565,8 @@ function Install-LibarchiveTools {
         & $undoSwap
         Remove-Item -LiteralPath "$markerPath.new" -Force -ErrorAction SilentlyContinue
         $left = @($script:LibarchiveTools | Where-Object { Test-Path -LiteralPath (Join-Path $topicDir "$_.prev") })
-        $outcome = if ($backedUp.Count -eq 0) { 'the new files were removed again (nothing is installed)' } elseif ($left.Count) { "the previous build could not be fully restored ($(@($left | ForEach-Object { "$_.prev" }) -join ', ') remain; the next run restores them)" } else { 'the previous build was restored' }
+        $undeleted = @($movedIn | Where-Object { $backedUp -notcontains $_ -and (Test-Path -LiteralPath (Join-Path $topicDir $_)) })
+        $outcome = if ($undeleted.Count) { "the new files could not be removed ($($undeleted -join ', ') remain unverified)" } elseif ($backedUp.Count -eq 0) { 'the new files were removed again (nothing is installed)' } elseif ($left.Count) { "the previous build could not be fully restored ($(@($left | ForEach-Object { "$_.prev" }) -join ', ') remain; the next run restores them)" } else { 'the previous build was restored' }
         Remove-LibarchiveStage -StageDir $stageDir -ZipPath $zipPath
         Write-Failure -Name 'libarchive' -Detail "Install not recorded: $markerProblem; $outcome." -Manual @("Check write access to $topicDir, then re-run; the next run installs again.")
         return $false

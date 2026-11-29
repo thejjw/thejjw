@@ -3214,6 +3214,114 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
         }
 
+        It 'removes a fresh install again when its record cannot be written' {
+            $root = Join-Path $TestDrive 'freshfail'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            $dir = Get-LaTopicDir $root
+            # A .build.new held open by this test makes the record write fail.
+            Initialize-Directory -Path $dir
+            $newMarker = Join-Path $dir "$($script:FileLibarchiveBuild).new"
+            $lock = [IO.File]::Open($newMarker, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            try {
+                Install-LibarchiveTools -Root $root | Should -BeFalse
+            } finally {
+                $lock.Dispose()
+            }
+            $script:Failures[-1].Detail | Should -Match 'Install not recorded: \.build could not be written: .*; the new files were removed again \(nothing is installed\)'
+            foreach ($name in $script:LibarchiveTools) { Test-Path -LiteralPath (Join-Path $dir $name) | Should -BeFalse }
+            Test-Path -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) | Should -BeFalse
+        }
+
+        It 'keeps the old record and files when .build cannot be replaced' {
+            $root = Join-Path $TestDrive 'replacefail'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $before = @{}
+            foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
+            # The old record held open without sharing: it can be neither read nor replaced.
+            $lock = [IO.File]::Open((Join-Path $dir $script:FileLibarchiveBuild), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            try {
+                $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+                Set-LaScenario $digest '3.8.11'
+                Install-LibarchiveTools -Root $root | Should -BeFalse
+            } finally {
+                $lock.Dispose()
+            }
+            $script:Failures[-1].Detail | Should -Match 'Install not recorded: \.build could not be replaced: .*; the previous build was restored'
+            (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.10'
+            foreach ($name in $script:LibarchiveTools) {
+                (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name]
+                Test-Path -LiteralPath (Join-Path $dir "$name.prev") | Should -BeFalse
+            }
+        }
+
+        It 'reports a partial restore and completes it on the next run' {
+            $root = Join-Path $TestDrive 'partialrestore'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $before = @{}
+            foreach ($name in $script:LibarchiveTools) { $before[$name] = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash }
+            # The record write fails and, during the undo, bsdtar's .prev stays put.
+            $script:laRestoreTarget = Join-Path $dir 'bsdtar.exe'
+            $script:laBlockRestore = $true
+            Mock Move-Item {
+                if ($script:laBlockRestore -and $Destination -eq $script:laRestoreTarget -and $LiteralPath -like '*.prev') { return }
+                if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
+                [IO.File]::Move([string]$LiteralPath, [string]$Destination)
+            }
+            $newMarker = Join-Path $dir "$($script:FileLibarchiveBuild).new"
+            $lock = [IO.File]::Open($newMarker, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            try {
+                $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+                Set-LaScenario $digest '3.8.11'
+                Install-LibarchiveTools -Root $root | Should -BeFalse
+            } finally {
+                $lock.Dispose()
+            }
+            $script:Failures[-1].Detail | Should -Match 'Install not recorded: \.build could not be written: .*; the previous build could not be fully restored \(bsdtar\.exe\.prev remain; the next run restores them\)'
+            Test-Path -LiteralPath (Join-Path $dir 'bsdtar.exe.prev') | Should -BeTrue
+            # The next run restores the remaining .prev and skips on the old build.
+            $script:laBlockRestore = $false
+            Set-LaScenario $digest '3.8.10'
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $dir 'bsdtar.exe.prev') | Should -BeFalse
+            foreach ($name in $script:LibarchiveTools) { (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash | Should -Be $before[$name] }
+            $script:Results[-1].Status | Should -Be 'Skipped'
+        }
+
+        It 'discards a stale .build.new before installing' {
+            $root = Join-Path $TestDrive 'stalenew'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            $dir = Get-LaTopicDir $root
+            Initialize-Directory -Path $dir
+            [IO.File]::WriteAllText((Join-Path $dir "$($script:FileLibarchiveBuild).new"), 'stale')
+            Install-LibarchiveTools -Root $root | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $dir "$($script:FileLibarchiveBuild).new") | Should -BeFalse
+            (Read-LibarchiveBuildMarker -Path (Join-Path $dir $script:FileLibarchiveBuild)).Version | Should -Be '3.8.11'
+        }
+
+        It 'refuses to choose between a .prev and its target without a readable .build' {
+            $root = Join-Path $TestDrive 'nomarker'
+            $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
+            Set-LaScenario $digest
+            Install-LibarchiveTools -Root $root | Out-Null
+            $dir = Get-LaTopicDir $root
+            $target = Join-Path $dir $script:FileBsdtarExe
+            Copy-Item -LiteralPath $target -Destination "$target.prev"
+            Remove-Item -LiteralPath (Join-Path $dir $script:FileLibarchiveBuild) -Force
+            $script:laCalls = @()
+            Install-LibarchiveTools -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'bsdtar\.exe\.prev sit beside their target with no readable \.build'
+            Test-Path -LiteralPath "$target.prev" | Should -BeTrue
+            Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+        }
+
         It 'fails without installing when a leftover .prev cannot be moved back' {
             $root = Join-Path $TestDrive 'stuck'
             $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
