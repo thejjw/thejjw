@@ -58,7 +58,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
                 DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.7.0esr'; FirefoxFallbackReleased = '2026-11-10'; ImgBurnReleased = '2013-06-16'
                 DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'; FontVersion = '2.004'; FontReleased = '2021-04-30'
-                DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.6'; LlamaFileReleased = '2026-09-15'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/8c9e234f2068fa6a6f3ed171926b367e65cef160/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.6'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'
+                DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.6'; LlamaFileReleased = '2026-09-15'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/8c9e234f2068fa6a6f3ed171926b367e65cef160/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.6'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
             }
             foreach ($name in $expected.Keys) {
                 $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
@@ -2818,6 +2818,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
             $rows.FileName | Should -Not -Contain 'llamafile-0.10.6-thin'
             $rows.FileName | Should -Not -Contain 'ggml-cuda-cublas.dll'
+            ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileExe }).About | Should -Match 'bundle@gguf-member'
+            ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileQwen }).About | Should -Match 'bundle@gguf-member'
         }
 
         It 'documents both models, the engine, GPU lookup order, and the trust boundary' {
@@ -2838,6 +2840,15 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'producer of the UD-Q4_K_XL quant is unconfirmed'
             $text | Should -Match 'Defender'
             $text | Should -Not -CMatch 'LFEXE|LFENGINE|BONSAI|QWEN|LFREV|LFTREE|LFDOC'
+            # The engine cannot pick between the two GGUF members of the large bundle.
+            $text.Contains('$q = ''.\' + $script:FileLlamaFileQwen + '@' + $script:FileLlamaFileQwenGguf + '''') | Should -BeTrue
+            $text.Contains('.\' + $script:FileLlamaFileExe + ' -m $q -c 16384 --cli -p "Your question"') | Should -BeTrue
+            $text.Contains('-m .\' + $script:FileLlamaFileQwen + ' ') | Should -BeFalse
+            $text | Should -Match 'multiple \.gguf files'
+            $text.Contains('tar -xf ' + $script:FileLlamaFileQwen + ' ' + $script:FileLlamaFileQwenMmproj) | Should -BeTrue
+            $text.Contains('$m = ''.\' + $script:FileLlamaFileQwenMmproj + '''') | Should -BeTrue
+            $text.Contains('--mmproj $m -c 16384 --image pic.jpg') | Should -BeTrue
+            $text | Should -Match '262144'
         }
 
         It 'names the llamafile kit and its commit in the plan table' {

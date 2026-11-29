@@ -91,8 +91,9 @@
     engine, bundles, and backends in place on every release and its README
     table lags behind, so never point a row at main. Windows executes a
     llamafile directly only under 4 GB: Bonsai-8B yes, Qwen3.8-27B needs
-    llamafile.exe -m. GPU libraries are found by exact name next to the
-    executable first, so their file names never change.
+    llamafile.exe -m with the GGUF member named as bundle@gguf-name (its
+    bundle holds two GGUF files). GPU libraries are found by exact name
+    next to the executable first, so their file names never change.
     Suite: Invoke-Pester .\tests\Prepare-PcRecovery.Tests.ps1 (offline).
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
@@ -264,6 +265,11 @@ $script:FileLlamaFileExe = 'llamafile.exe'
 $script:FileLlamaFileEngine = 'llamafile-' + $script:LlamaFileVersion
 $script:FileLlamaFileBonsai = 'Bonsai-8B.llamafile'
 $script:FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'
+# The large bundle holds two GGUF members (model and image projector), so the
+# engine needs the member name: bundle@gguf-name. The projector member is
+# named by its SHA-256 and must be a plain file for --mmproj (see the sheet).
+$script:FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'
+$script:FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
 $script:FileVentoyExe = 'Ventoy2Disk.exe'
 $script:FileFido = 'Fido.ps1'
 $script:FileRufusPatternNote = 'rufus-.*p\.exe'
@@ -1642,7 +1648,8 @@ FILES
               4 GB of RAM.
   QWEN
               Large model: Qwen3.8-27B UD-Q4_K_XL, about 19.1 GB, text and
-              image input. Needs about 20 GB of RAM or VRAM.
+              image input. Needs about 20 GB of RAM or VRAM. The bundle
+              holds two GGUF files: the model and an image projector.
   ggml-cuda.dll  ggml-vulkan.dll  ggml-cuda.so  ggml-vulkan.so
               Standalone GPU backends: the same bytes LFEXE bundles. They
               serve a model bundle that runs directly, because llamafile
@@ -1664,13 +1671,29 @@ WINDOWS (PowerShell, from this folder)
       One answer to the prompt, then exit.
     .\LFEXE -m .\BONSAI
       Terminal chat plus the web UI on localhost:8080.
-    .\LFEXE -m .\QWEN -c 16384 --cli -p "Your question"
-      The large model; keep -c explicit (see NOTES).
+    $q = '.\QWEN@QWENGGUF'
+    .\LFEXE -m $q -c 16384 --cli -p "Your question"
+      The large model through the engine. Its bundle holds two GGUF files
+      (the model and an image projector), so the engine needs the member
+      name after the @; the bundle alone fails with "multiple .gguf files
+      found in zip archive". Keep -c explicit (see NOTES). IMAGE INPUT below
+      covers pictures.
   The small bundle also runs by itself: copy BONSAI to a writable folder,
   rename the copy Bonsai-8B.exe, and double-click it. That path has no GPU
   backend unless the ggml-*.dll files sit next to it. The large bundle
   cannot run that way: Windows cannot execute a file over 4 GB, so it
   always goes through LFEXE.
+
+IMAGE INPUT (THE LARGE MODEL, WINDOWS)
+  The engine loads the image projector from a plain file, not from inside
+  the bundle, and it ignores bundle@member for --mmproj. Extract the
+  projector once with Windows tar.exe (about 931 MB) and pass the file:
+    tar -xf QWEN QWENMM
+    $m = '.\QWENMM'
+    .\LFEXE -m $q --mmproj $m -c 16384 --image pic.jpg --cli -p "Describe this picture"
+  On a CPU this is slow: about six minutes for one picture on a 32-thread
+  test PC. On Linux the bundle loads its projector by itself when it runs
+  directly.
 
 LINUX
     chmod +x LFEXE BONSAI QWEN
@@ -1721,12 +1744,13 @@ LICENSE
 NOTES
   - The large bundle embeds only the Linux ggml-cuda.so and ggml-vulkan.so;
     on Windows its GPU path is LFEXE, which carries the .dll files.
-  - The large bundle ships a 16384-token context; pass -c explicitly when
-    it is loaded through LFEXE.
+  - The large model's own context is 262144 tokens and the engine's default
+    (-c 0) is the model's own, so pass -c explicitly through LFEXE; the
+    bundle's own setting, when it runs directly, is 16384.
   - Windows 11 ARM runs the x86-64 engine through emulation; WinPE is
     untested. Documentation: LFDOC
 '@
-    return Add-TopicReadmeHeader -Text $text.Replace('LFTREE', $script:LlamaFileTreeUrl).Replace('LFDOC', $script:LlamaFileDocUrl).Replace('LFREV', $script:LlamaFileRevision).Replace('LFENGINE', $script:FileLlamaFileEngine).Replace('LFEXE', $script:FileLlamaFileExe).Replace('BONSAI', $script:FileLlamaFileBonsai).Replace('QWEN', $script:FileLlamaFileQwen) -Meta (Get-TopicReadmeMeta -Topic 'llamafile') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    return Add-TopicReadmeHeader -Text $text.Replace('LFTREE', $script:LlamaFileTreeUrl).Replace('LFDOC', $script:LlamaFileDocUrl).Replace('LFREV', $script:LlamaFileRevision).Replace('LFENGINE', $script:FileLlamaFileEngine).Replace('LFEXE', $script:FileLlamaFileExe).Replace('BONSAI', $script:FileLlamaFileBonsai).Replace('QWENGGUF', $script:FileLlamaFileQwenGguf).Replace('QWENMM', $script:FileLlamaFileQwenMmproj).Replace('QWEN', $script:FileLlamaFileQwen) -Meta (Get-TopicReadmeMeta -Topic 'llamafile') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # -----------------------------------------------------------------------------
@@ -2242,7 +2266,7 @@ function Get-RecoveryCatalog {
         # llamafile kit: one Hugging Face repo pinned to LlamaFileRevision.
         # Names share the "llamafile " prefix so the rows sort together and
         # the 19 GB bundle downloads after the small parts. Re-pin together.
-        [pscustomobject]@{ Name = ('llamafile ' + $script:LlamaFileVersion + ' engine (Windows and Linux)'); Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileExe; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileEngine); AlternateUrl = ''; Hash = 'd579f61dcd3a306f518e6d90e599d77793ed5f09543023d09c96ad35fcfa63f0'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone llamafile runtime for Windows 10+ and Linux x86-64 (AVX): drives any model bundle or GGUF, including files over 4 GB that Windows cannot execute directly, and bundles the CUDA and Vulkan backends for both systems (NVIDIA needs only the driver). Stored as llamafile.exe; the upstream name is llamafile-0.10.6. The GitHub release asset digest equals this hash.'; Released = ('Version ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + ' (GitHub release date).'); SizeNote = 'About 368 MB (368,094,430 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileEngine + $lfDir + ' and save it as ' + $script:FileLlamaFileExe + '; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('llamafile ' + $script:LlamaFileVersion + ' engine (Windows and Linux)'); Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileExe; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileEngine); AlternateUrl = ''; Hash = 'd579f61dcd3a306f518e6d90e599d77793ed5f09543023d09c96ad35fcfa63f0'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone llamafile runtime for Windows 10+ and Linux x86-64 (AVX): drives any GGUF file or model bundle (a bundle holding several GGUF files is named as bundle@gguf-member), including files over 4 GB that Windows cannot execute directly, and bundles the CUDA and Vulkan backends for both systems (NVIDIA needs only the driver). Stored as llamafile.exe; the upstream name is llamafile-0.10.6. The GitHub release asset digest equals this hash.'; Released = ('Version ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + ' (GitHub release date).'); SizeNote = 'About 368 MB (368,094,430 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileEngine + $lfDir + ' and save it as ' + $script:FileLlamaFileExe + '; the next run verifies it against the pinned hash and skips it.') },
         [pscustomobject]@{ Name = 'llamafile CUDA backend (Linux)'; Category = '04-etc\llamafile'; FileName = 'ggml-cuda.so'; Url = ($script:LlamaFileUrlBase + 'ggml-cuda.so'); AlternateUrl = ''; Hash = '852b2834525f002e6b7d5d10ee98e69dbd6c118ae1eca375e696daa5243d8913'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone CUDA backend for Linux x86-64: NVIDIA compute capability 7.5 or newer, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-cuda.so next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 110 MB (109,663,872 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-cuda.so' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile CUDA backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-cuda.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-cuda.dll'); AlternateUrl = ''; Hash = '889875a2c5dd626feff7234f2ac3bec53b6008a017ab044fabd0b79e94cf8a57'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone CUDA backend for Windows x86-64: NVIDIA compute capability 7.5 or newer, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-cuda.dll next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 103 MB (103,255,552 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-cuda.dll' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile ROCm backend (Linux)'; Category = '04-etc\llamafile'; FileName = 'ggml-rocm.so'; Url = ($script:LlamaFileUrlBase + 'ggml-rocm.so'); AlternateUrl = ''; Hash = 'df3baf56706b19ff73e253fd8c8ca77db47bc42e2b275d47be02895da5b3260d'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone AMD HIP backend for Linux x86-64, experimental. Never bundled: copy it next to the executable. It needs the ROCm runtime on the host and a gfx906, gfx942, gfx1030-1032, or gfx1100-1103 GPU; Vulkan is the AMD path that needs only the driver.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 48 MB (47,981,264 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-rocm.so' + $lfDir + $lfKeep) },
@@ -2250,7 +2274,7 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'llamafile Vulkan backend (Linux)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.so'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.so'); AlternateUrl = ''; Hash = '2afa10468220f4f34b44f74c4e0d1598c48a51b512ce0412bade60ff27f19ea7'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Linux x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.so next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 57 MB (56,734,160 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.so' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile Vulkan backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.dll'); AlternateUrl = ''; Hash = '19951044d3aa112ca5ef0121fdfed38a6fd867ee1bdeb9ca31f1c2f0c55f7b80'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Windows x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.dll next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 54 MB (54,422,016 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.dll' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Bonsai-8B (default model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileBonsai; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileBonsai); AlternateUrl = ''; Hash = 'b5f07f0dfaf08391a6e905c022147ae8c2ed26d2a8a2263da4ceb1aab26b3628'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Default model: Prism ML Bonsai-8B, trained end-to-end at 1 bit (8.19B parameters, GGUF Q1_0, about 1.125 bits per weight), bundled with the thin llamafile engine. About 1.2 GB of weights, so it fits almost any AVX x86-64 PC with 4 GB of RAM; Prism ML reports a 70.5 average across six benchmarks. The bundle carries no GPU backend: run it directly for CPU, copy ggml-cuda or ggml-vulkan next to it for GPU, or drive it with llamafile.exe.'; Released = ('Bonsai-8B whitepaper March 2026 (Prism ML); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 1.2 GB (1,202,602,597 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileBonsai + $lfDir + $lfKeep) },
-        [pscustomobject]@{ Name = 'llamafile weights: Qwen3.8-27B (large model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileQwen; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileQwen); AlternateUrl = ''; Hash = 'd5a367c996054bc360bfeebdc46a1a5f597b3de90adaad3eaa98519fdbdc5582'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Large model: Qwen3.8-27B (text and image input) as a UD-Q4_K_XL quant with an image projector, bundled with the thin engine plus the Linux CUDA and Vulkan backends. The embedded GGUF (17,923,394,624 bytes) is not the file of that name in unsloth/Qwen3.8-27B-GGUF (17,659,407,264 bytes), so the producer of the quant is unconfirmed. Needs about 20 GB of RAM or VRAM. Over 4 GB, so Windows runs it through llamafile.exe -m; Linux can run it directly.'; Released = ('Qwen3.8-27B on Hugging Face since August 2026 (Qwen); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 19.1 GB (19,065,029,719 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileQwen + $lfDir + $lfKeep) }
+        [pscustomobject]@{ Name = 'llamafile weights: Qwen3.8-27B (large model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileQwen; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileQwen); AlternateUrl = ''; Hash = 'd5a367c996054bc360bfeebdc46a1a5f597b3de90adaad3eaa98519fdbdc5582'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Large model: Qwen3.8-27B (text and image input) as a UD-Q4_K_XL quant with an image projector, bundled with the thin engine plus the Linux CUDA and Vulkan backends. The embedded GGUF (17,923,394,624 bytes) is not the file of that name in unsloth/Qwen3.8-27B-GGUF (17,659,407,264 bytes), so the producer of the quant is unconfirmed. Needs about 20 GB of RAM or VRAM. Over 4 GB, so Windows cannot execute it directly: run it through llamafile.exe -m with the bundle member named as bundle@gguf-member (the topic README has the command); Linux can run it directly.'; Released = ('Qwen3.8-27B on Hugging Face since August 2026 (Qwen); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 19.1 GB (19,065,029,719 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileQwen + $lfDir + $lfKeep) }
     )
 }
 
