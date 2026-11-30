@@ -107,10 +107,11 @@
     publishes no separate checksum file. Nothing is extracted on the prep
     host: the built-in tar.exe opens .tar.xz only where "tar --version"
     lists liblzma (Windows 11 22H2 and later); Windows 10 and Windows 11
-    21H2 use 7za from ..\7zip\ (7zr unpacks the extra package, then 7za
-    runs twice; both are 32-bit, so a 64-bit Windows PE without 32-bit
-    support cannot start them), Linux live images use tar with xz, and the
-    static BusyBox in ..\busybox\ covers a Linux x86_64 system without xz.
+    21H2 use 7za from isos\04-etc\7zip\ (7zr unpacks the extra package,
+    then 7za runs twice; both are 32-bit, so a 64-bit Windows PE without
+    32-bit support cannot start them), Linux live images use tar with xz,
+    and the static BusyBox in isos\04-etc\busybox\ covers a Linux x86_64
+    system without xz.
     BusyBox row: the official prebuilt static x86_64 Linux binary from
     busybox.net, where 1.35.0 (build dated 2022-01-17) is the newest x86_64
     prebuilt and no arm64 build exists. busybox.net publishes no checksum,
@@ -1427,6 +1428,7 @@ HOW TO EXTRACT ON LINUX (tar with xz: standard on live images)
     tar -xf LINX64FILE
     chmod +x curl
     ./curl --version
+  On Linux arm64 use LINARM64FILE the same way.
   tar picks the xz decoder by itself. GNU tar calls the xz program, so
   an image without xz stops with "xz: Cannot exec": use BusyBox then
   (x86_64 only, see below).
@@ -1482,7 +1484,7 @@ INTEGRITY
   Windows:
     Get-FileHash .\WINX64FILE -Algorithm SHA256
   Linux:
-    sha256sum LINX64FILE
+    sha256sum LINX64FILE      (LINARM64FILE on arm64)
     cat SHA256SUMS                  (after extraction)
   The binaries are unsigned (Authenticode NotSigned); the hash is the
   check. Re-verify against the GitHub release page:
@@ -1520,7 +1522,7 @@ NOTES
         ('    ' + $script:FileCurlLinuxX64.PadRight($curlWidth) + $script:StaticCurlLinuxX64Sha256)
         ('    ' + $script:FileCurlLinuxArm64.PadRight($curlWidth) + $script:StaticCurlLinuxArm64Sha256)
     ) -join "`n")
-    return Add-TopicReadmeHeader -Text $text.Replace('{FILES}', $curlFiles).Replace('{HASHES}', $curlHashes).Replace('WINX64TAR', ($script:FileCurlWinX64 -replace '\.xz$', '')).Replace('WINX64FILE', $script:FileCurlWinX64).Replace('WINARM64TAR', ($script:FileCurlWinArm64 -replace '\.xz$', '')).Replace('WINARM64FILE', $script:FileCurlWinArm64).Replace('LINX64FILE', $script:FileCurlLinuxX64).Replace('CABUNDLEHASH', $script:StaticCurlCaBundleSha256).Replace('CURLSRC', $script:StaticCurlReleasesUrl).Replace('CURLTAG', $script:StaticCurlTag).Replace('CURLVER', $script:StaticCurlVersion).Replace('CURLREL', $script:StaticCurlReleased).Replace('SEVENZR', $script:FileSevenZipBootstrap).Replace('SEVENZEXTRA', $script:FileSevenZipExtra).Replace('BBFILE', $script:FileBusyboxLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'curl') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    return Add-TopicReadmeHeader -Text $text.Replace('{FILES}', $curlFiles).Replace('{HASHES}', $curlHashes).Replace('WINX64TAR', ($script:FileCurlWinX64 -replace '\.xz$', '')).Replace('WINX64FILE', $script:FileCurlWinX64).Replace('WINARM64TAR', ($script:FileCurlWinArm64 -replace '\.xz$', '')).Replace('WINARM64FILE', $script:FileCurlWinArm64).Replace('LINX64FILE', $script:FileCurlLinuxX64).Replace('LINARM64FILE', $script:FileCurlLinuxArm64).Replace('CABUNDLEHASH', $script:StaticCurlCaBundleSha256).Replace('CURLSRC', $script:StaticCurlReleasesUrl).Replace('CURLTAG', $script:StaticCurlTag).Replace('CURLVER', $script:StaticCurlVersion).Replace('CURLREL', $script:StaticCurlReleased).Replace('SEVENZR', $script:FileSevenZipBootstrap).Replace('SEVENZEXTRA', $script:FileSevenZipExtra).Replace('BBFILE', $script:FileBusyboxLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'curl') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline static BusyBox sheet for isos\04-etc\busybox\. Tokens keep the
@@ -1574,9 +1576,9 @@ INTEGRITY
 NOTES
   - x86_64 only; the i686 build on busybox.net is not carried.
   - BBVER is the newest x86_64 prebuilt on busybox.net, built on BBREL.
-    Later releases fixed security bugs that this build lacks (for example
-    the awk use-after-free CVE-2022-30065 and CVE-2023-42365): use it on
-    archives you have verified, not as a shell on untrusted input.
+    This build still has security bugs that later releases fixed (for
+    example the awk use-after-free CVE-2022-30065 and CVE-2023-42365): use
+    it on archives you have verified, not as a shell on untrusted input.
   - The applet list at https://busybox.net/downloads/BusyBox.html omits
     unxz; --list on the binary is the authoritative list.
   - GPLv2. Source: https://busybox.net/downloads/busybox-BBVER.tar.bz2

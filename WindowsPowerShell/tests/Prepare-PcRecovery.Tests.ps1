@@ -969,6 +969,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains('curl -u user -T file.bin sftp://host/path/') | Should -BeTrue
             $text.Contains('curl -u user -O scp://host/path/file.bin') | Should -BeTrue
             $text | Should -Not -Match '-u user:'
+            # Linux arm64 is told to use its own archive in the tar section.
+            $text.Contains('On Linux arm64 use ' + $script:FileCurlLinuxArm64 + ' the same way.') | Should -BeTrue
+            $text.Contains('sha256sum ' + $script:FileCurlLinuxX64 + '      (' + $script:FileCurlLinuxArm64 + ' on arm64)') | Should -BeTrue
             # Windows must call the extracted binary by path; the BusyBox fallback is x86_64 only.
             $text.Contains('in cmd.exe a bare curl runs System32\curl.exe') | Should -BeTrue
             $text.Contains('unless the current folder holds the extracted') | Should -BeTrue
@@ -1026,6 +1029,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'publishes no checksum'
             $text | Should -Match 'first-download pin'
             $text | Should -Match 'x86_64 only'
+            # The security note says the build still has those bugs.
+            $text.Contains('This build still has security bugs that later releases fixed') | Should -BeTrue
             # The sheet no longer suggests wget for downloads: BusyBox's own TLS does not
             # validate server certificates.
             $text | Should -Match 'does not\s+validate server certificates'
@@ -2368,7 +2373,12 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirTigerVnc; Name = $script:FileTigerVncWindows; Hash = $script:TigerVncViewerSha256; Sidecar = '' },
                     @{ Dir = $script:DirTigerVnc; Name = $script:FileTigerVncLinux; Hash = $script:TigerVncLinuxSha256; Sidecar = '' },
                     @{ Dir = $script:DirUltraVnc; Name = $script:FileUltraVncZip; Hash = $script:UltraVncZipSha256; Sidecar = '' },
-                    @{ Dir = $script:DirUltraVnc; Name = $script:FileUltraVncInstaller; Hash = $script:UltraVncInstallerSha256; Sidecar = '' }
+                    @{ Dir = $script:DirUltraVnc; Name = $script:FileUltraVncInstaller; Hash = $script:UltraVncInstallerSha256; Sidecar = '' },
+                    @{ Dir = $script:DirCurl; Name = $script:FileCurlWinX64; Hash = $script:StaticCurlWinX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirCurl; Name = $script:FileCurlWinArm64; Hash = $script:StaticCurlWinArm64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirCurl; Name = $script:FileCurlLinuxX64; Hash = $script:StaticCurlLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirCurl; Name = $script:FileCurlLinuxArm64; Hash = $script:StaticCurlLinuxArm64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirBusybox; Name = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256; Sidecar = '' }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -2554,6 +2564,15 @@ Describe 'Prepare-PcRecovery.ps1' {
             $winScpText | Should -Match 'Tools > Clean Up'
             $isosText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'isos') 'README.txt'))
             $isosText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\\.'
+            $isosText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
+            $isosText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
+            $isosText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
+            $curlText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirCurl) $script:FileReadme))
+            $curlText | Should -Match 'Package:\s+static cURL for Windows and Linux'
+            $curlText.Contains($script:FileCurlWinX64) | Should -BeTrue
+            $busyboxText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirBusybox) $script:FileReadme))
+            $busyboxText | Should -Match 'Package:\s+BusyBox \(static, Linux x64\)'
+            $busyboxText.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $isosText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $isosText.Contains('04-etc\libarchive\ included') | Should -BeTrue
