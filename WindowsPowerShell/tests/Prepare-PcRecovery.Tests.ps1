@@ -4283,6 +4283,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath $out | Should -BeFalse
             $script:Failures.Count | Should -Be 1
             $script:Failures[-1].Detail | Should -Match 'The signature of the downloaded file could not be checked'
+            $script:Failures[-1].Detail | Should -Match 'could not be checked \(locked\); it was removed'
+            $script:Failures[-1].Detail | Should -Not -Match 'Authenticode UnknownError'
             Mock Invoke-FileDownload { return $false }
             # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State

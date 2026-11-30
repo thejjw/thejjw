@@ -2739,6 +2739,7 @@ function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '')
     # Checked is $false only when Get-AuthenticodeSignature itself failed: UnknownError is
     # also its real verdict for a file WinVerifyTrust does not recognise (junk under an .exe name).
     $checked = $false
+    $checkError = ''
     $subject = ''
     $certIssuer = ''
     $fileVersion = ''
@@ -2752,7 +2753,7 @@ function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '')
                 $certIssuer = [string]$sig.SignerCertificate.Issuer
             }
         }
-    } catch { }
+    } catch { $checkError = if ($_.Exception) { $_.Exception.Message } else { "$_" } }
     try { $fileVersion = [string](Get-Item -LiteralPath $Path).VersionInfo.FileVersion } catch { }
     [pscustomobject]@{
         Name = (Split-Path -Leaf $Path)
@@ -2762,6 +2763,7 @@ function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '')
         FileVersion = $fileVersion
         SignedBy = [bool]($status -eq 'Valid' -and $subject -and $subject.StartsWith($Signer, [StringComparison]::OrdinalIgnoreCase) -and (-not $Issuer -or $certIssuer.StartsWith($Issuer, [StringComparison]::OrdinalIgnoreCase)))
         Checked = $checked
+        Error = $checkError
     }
 }
 
@@ -2999,7 +3001,7 @@ function Save-CatalogRow {
                 # A fresh download nobody vouched for goes, like any rejected one.
                 Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
                 $fate = if (Test-Path -LiteralPath $outFile) { 'it could not be removed because a program locks it, so delete it by hand' } else { 'it was removed' }
-                Write-Failure -Name $Row.Name -Detail "The signature of the downloaded file could not be checked (Authenticode $($signature.Status): $($signature.Subject), issued by $($signature.Issuer)); $fate." -Manual @($Row.Check)
+                Write-Failure -Name $Row.Name -Detail "The signature of the downloaded file could not be checked ($($signature.Error)); $fate." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
             }
         } elseif (-not $signature.SignedBy) {
             $ok = $false
