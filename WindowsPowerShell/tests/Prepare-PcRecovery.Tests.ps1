@@ -960,6 +960,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains('curl -u user -T file.bin sftp://host/path/') | Should -BeTrue
             $text.Contains('curl -u user -O scp://host/path/file.bin') | Should -BeTrue
             $text | Should -Not -Match '-u user:'
+            # Windows must call the extracted binary by path; the BusyBox fallback is x86_64 only.
+            $text.Contains('a bare curl runs System32\curl.exe in cmd.exe') | Should -BeTrue
+            $text.Contains('Invoke-WebRequest') | Should -BeTrue
+            $text | Should -Match 'LINUX x86_64 WITHOUT XZ OR TAR'
+            $text.Contains('On arm64 there is no fallback here') | Should -BeTrue
             # Linux with xz: tar alone; without it: the kit's BusyBox.
             $text | Should -Match ('tar -xf ' + [regex]::Escape($script:FileCurlLinuxX64))
             $text.Contains('/tmp/busybox tar -xf ' + $script:FileCurlLinuxX64 + ' -C /tmp/curl') | Should -BeTrue
@@ -1011,6 +1016,10 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'publishes no checksum'
             $text | Should -Match 'first-download pin'
             $text | Should -Match 'x86_64 only'
+            # The sheet no longer suggests wget for downloads: BusyBox's own TLS does not
+            # validate server certificates.
+            $text | Should -Match 'does not\s+validate server certificates'
+            $text | Should -Not -Match 'busybox wget'
             $text | Should -Not -Match 'BBFILE|BBVER|BBREL|BBHASH|BBSOURCE|LINX64FILE'
         }
 

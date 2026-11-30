@@ -1425,12 +1425,13 @@ HOW TO EXTRACT ON LINUX (tar with xz: standard on live images)
     chmod +x curl
     ./curl --version
   tar picks the xz decoder by itself. GNU tar calls the xz program, so
-  an image without xz stops with "xz: Cannot exec": use BusyBox then.
+  an image without xz stops with "xz: Cannot exec": use BusyBox then
+  (x86_64 only, see below).
   Extract to a Linux filesystem when you can: on exFAT or FAT the
   archive's permission bits are not kept and chmod has no effect, and
   whether curl runs straight from the stick depends on how it is mounted.
 
-HOW TO EXTRACT ON LINUX WITHOUT XZ OR TAR (BusyBox from ..\busybox\)
+HOW TO EXTRACT ON LINUX x86_64 WITHOUT XZ OR TAR (BusyBox from ..\busybox\)
     cp ../busybox/BBFILE /tmp/busybox
     chmod +x /tmp/busybox
     mkdir -p /tmp/curl
@@ -1438,8 +1439,14 @@ HOW TO EXTRACT ON LINUX WITHOUT XZ OR TAR (BusyBox from ..\busybox\)
     /tmp/curl/curl --version
   The same binary decompresses a plain .xz file (the xz layer alone):
     /tmp/busybox unxz -c file.tar.xz | /tmp/busybox tar -x
+  The BusyBox is x86_64 only. On arm64 there is no fallback here:
+  install xz from the distro, or extract on another machine.
 
 QUICK USE
+  The commands below say curl for short. On Windows call the extracted
+  binary by its path instead (.\curl.exe, or "%TEMP%\curl\curl.exe" after
+  the 7za route): a bare curl runs System32\curl.exe in cmd.exe, which
+  has no scp or sftp, and Invoke-WebRequest in Windows PowerShell 5.1.
   Download, follow redirects, fail on HTTP errors, resume:
     curl -fL -C - -o file.iso https://example.com/file.iso
   Upload over SFTP, or fetch over SCP (the password is prompted):
@@ -1545,8 +1552,11 @@ HOW TO EXTRACT A .tar.xz WITH IT (copy to a Linux filesystem first)
     /tmp/busybox unxz -c file.tar.xz | /tmp/busybox tar -x
   List what it holds, or call any applet by name:
     /tmp/busybox --list
-    /tmp/busybox wget -O file.iso https://example.com/file.iso
     /tmp/busybox sh
+  Its wget speaks HTTPS through BusyBox's own TLS code, which does not
+  validate server certificates (BusyBox documents that only its optional
+  OpenSSL helper verifies). Use the static curl in ..\curl\ for downloads
+  that must be trusted, and check every download against a published hash.
 
 INTEGRITY
   busybox.net publishes no checksum for its prebuilt binaries, so the
