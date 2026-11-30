@@ -105,10 +105,11 @@
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
     platform digest and not a publisher-signed checksum; the release
     publishes no separate checksum file. Nothing is extracted on the prep
-    host: Windows 10 1803+ opens .tar.xz with the built-in tar.exe, a
-    Windows PE without it uses 7za from ..\7zip\ (two passes), Linux live
-    images use tar with xz, and the static BusyBox in ..\busybox\ covers
-    a Linux system without xz.
+    host: the built-in tar.exe opens .tar.xz only where "tar --version"
+    lists liblzma (Windows 11 22H2 and later); Windows 10, Windows 11 21H2,
+    and a Windows PE use 7za from ..\7zip\ (two passes), Linux live images
+    use tar with xz, and the static BusyBox in ..\busybox\ covers a Linux
+    system without xz.
     BusyBox row: the official prebuilt static x86_64 Linux binary from
     busybox.net, where 1.35.0 (build dated 2022-01-17) is the newest x86_64
     prebuilt and no arm64 build exists. busybox.net publishes no checksum,
@@ -487,7 +488,7 @@ function Get-TopicReadmeMeta([string]$Topic) {
             [pscustomobject]@{ Package = 'Node.js LTS'; Version = ($script:NodeVersion + ' (' + $script:NodeLtsName + ')'); Released = $script:NodeReleased; Source = $script:NodeUrlBase; Trust = 'pinned SHA-256 from SHASUMS256.txt; see INTEGRITY'; Note = '' }
         }
         'curl' {
-            [pscustomobject]@{ Package = 'static cURL for Windows and Linux'; Version = ('cURL ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag); Released = $script:StaticCurlReleased; Source = $script:StaticCurlReleasesUrl; Trust = 'GitHub asset digest for the archives, a platform digest and not a publisher-signed checksum; see INTEGRITY'; Note = 'Windows: built-in tar.exe, or 7za from ..\7zip\. Linux: tar with xz, or the BusyBox in ..\busybox\.' }
+            [pscustomobject]@{ Package = 'static cURL for Windows and Linux'; Version = ('cURL ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag); Released = $script:StaticCurlReleased; Source = $script:StaticCurlReleasesUrl; Trust = 'GitHub asset digest for the archives, a platform digest and not a publisher-signed checksum; see INTEGRITY'; Note = 'Windows: tar.exe on Windows 11 22H2 and later, otherwise 7za from ..\7zip\. Linux: tar with xz, or the BusyBox in ..\busybox\.' }
         }
         'busybox' {
             [pscustomobject]@{ Package = 'BusyBox (static, Linux x64)'; Version = $script:BusyboxVersion; Released = $script:BusyboxReleased; Source = $script:BusyboxSourceUrl; Trust = 'first-download SHA-256 pin; busybox.net publishes no checksum; see INTEGRITY'; Note = 'tar and unxz included, so it opens the .tar.xz archives in ..\curl\ where the system has no xz. x86_64 only.' }
@@ -679,8 +680,9 @@ PROGRAMMING ENVIRONMENTS
 CURL (STATIC BUILDS) AND BUSYBOX
   isos\04-etc\curl\ carries static cURL 8.23.0 for Windows x64/ARM64 and
   Linux x64/arm64 as .tar.xz archives (scp/sftp, HTTP/2, HTTP/3, an
-  embedded CA bundle). Windows 10 1803+ opens them with the built-in
-  tar.exe; a Windows PE without tar.exe uses 7za from 7zip\ in two passes.
+  embedded CA bundle). Windows 11 22H2 and later open them with the
+  built-in tar.exe (tar --version lists liblzma); Windows 10, Windows 11
+  21H2, and a Windows PE use 7za from 7zip\ in two passes.
   Linux uses tar with xz; where xz is missing, the static BusyBox in
   isos\04-etc\busybox\ extracts them. Each README has the exact commands.
 
@@ -745,7 +747,7 @@ FOLDERS
   04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
-                winscp\, libarchive\, vcredist\, curl\, busybox\.
+                 winscp\, libarchive\, vcredist\, curl\, busybox\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1391,26 +1393,30 @@ WHAT IT ADDS
   DLLs; and run where System32\curl.exe is absent. The Linux builds are
   fully static (musl); most live images already ship their own curl.
 
-HOW TO EXTRACT ON WINDOWS 10 1803+ AND WINDOWS 11
-  The built-in tar.exe has the xz decoder inside, so no other tool is
-  needed. Extract beside this file, then run:
+HOW TO EXTRACT ON WINDOWS 11 22H2 AND LATER (built-in tar.exe)
+  Run "tar --version" first: it must list liblzma. Then extract beside
+  this file and run:
     tar -xf WINX64FILE
     .\curl.exe --version
   On Windows 11 ARM use the ARM64 archive the same way. The archive
   extracts curl.exe (about 8.5 MB), trurl.exe, and SHA256SUMS.
 
-HOW TO EXTRACT ON WINDOWS PE OR ANY WINDOWS WITHOUT tar.exe (7za)
-  The 7za.exe from ..\7zip\ opens the xz layer and the tar layer, one
-  pass each. 7zr.exe only opens .7z, so unpack the 7-Zip extra package
-  first (cmd.exe, from this folder):
-    SEVENZR x ..\7zip\SEVENZEXTRA "-o%TEMP%\7za"
-    %TEMP%\7za\7za.exe x WINX64FILE -o%TEMP%\curl
-    %TEMP%\7za\7za.exe x %TEMP%\curl\WINX64TAR -o%TEMP%\curl
-    %TEMP%\curl\curl.exe --version
+HOW TO EXTRACT WHEN tar.exe LACKS xz: WINDOWS 10, WINDOWS 11 21H2 (7za)
+  There "tar --version" lists no liblzma and tar stops with "Can't
+  initialize filter; unable to run program". The 7za.exe from ..\7zip\
+  opens the xz layer and the tar layer, one pass each. 7zr.exe only opens
+  .7z, so unpack the 7-Zip extra package first (cmd.exe, from this
+  folder):
+    ..\7zip\SEVENZR x ..\7zip\SEVENZEXTRA "-o%TEMP%\7za"
+    "%TEMP%\7za\7za.exe" x WINX64FILE "-o%TEMP%\curl"
+    "%TEMP%\7za\7za.exe" x "%TEMP%\curl\WINX64TAR" "-o%TEMP%\curl"
+    "%TEMP%\curl\curl.exe" --version
   The first line gives 7za.exe, the second line produces the plain tar
   named in the third line, and the third line extracts curl.exe,
-  trurl.exe, and SHA256SUMS beside it. Hiren's BootCD PE ships 7-Zip,
-  which opens the archive the same way.
+  trurl.exe, and SHA256SUMS beside it. 7zr.exe and this 7za.exe are
+  32-bit programs: Windows 10 and 11 run them, but a 64-bit Windows PE
+  without 32-bit support cannot start them. There use Hiren's BootCD PE,
+  which ships 7-Zip, or unpack on another PC.
 
 HOW TO EXTRACT ON LINUX (tar with xz: standard on live images)
     tar -xf LINX64FILE
@@ -1435,8 +1441,8 @@ QUICK USE
   Download, follow redirects, fail on HTTP errors, resume:
     curl -fL -C - -o file.iso https://example.com/file.iso
   Upload over SFTP, or fetch over SCP (the password is prompted):
-    curl -u user: -T file.bin sftp://host/path/
-    curl -O scp://host/path/file.bin
+    curl -u user -T file.bin sftp://host/path/
+    curl -u user -O scp://host/path/file.bin
   Show the libraries and protocols of the build:
     curl --version
 
@@ -2830,8 +2836,8 @@ function Get-RecoveryCatalog {
         # static cURL kit: one stunnel/static-curl tag for Windows and Linux.
         # Names share the "static cURL " prefix so the rows sort together.
         # Nothing is extracted on the prep host; see Get-CurlReadmeText.
-        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Windows x64'); Category = '04-etc\curl'; FileName = $script:FileCurlWinX64; Url = ($script:StaticCurlUrlBase + $script:FileCurlWinX64); AlternateUrl = ''; Hash = $script:StaticCurlWinX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Windows x64 (OpenSSL with an embedded CA bundle, scp/sftp, HTTP/2, HTTP/3): a .tar.xz archive holding curl.exe and trurl.exe, opened by the built-in tar.exe or by 7za.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 3,577,008 bytes; unsigned, NotSigned is expected).'); SizeNote = 'About 3.4 MB (curl.exe is about 8.5 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlWinX64 + $scHand) }
-        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Windows ARM64'); Category = '04-etc\curl'; FileName = $script:FileCurlWinArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlWinArm64); AlternateUrl = ''; Hash = $script:StaticCurlWinArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Windows ARM64, the same build as the x64 archive and native on Windows 11 ARM: a .tar.xz archive holding curl.exe and trurl.exe, opened by the built-in tar.exe or by 7za.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 3,534,724 bytes; unsigned, NotSigned is expected).'); SizeNote = 'About 3.4 MB (curl.exe is about 7.3 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlWinArm64 + $scHand) }
+        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Windows x64'); Category = '04-etc\curl'; FileName = $script:FileCurlWinX64; Url = ($script:StaticCurlUrlBase + $script:FileCurlWinX64); AlternateUrl = ''; Hash = $script:StaticCurlWinX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Windows x64 (OpenSSL with an embedded CA bundle, scp/sftp, HTTP/2, HTTP/3): a .tar.xz archive holding curl.exe and trurl.exe, opened by tar.exe on Windows 11 22H2 and later, or by 7za.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 3,577,008 bytes; unsigned, NotSigned is expected).'); SizeNote = 'About 3.4 MB (curl.exe is about 8.5 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlWinX64 + $scHand) }
+        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Windows ARM64'); Category = '04-etc\curl'; FileName = $script:FileCurlWinArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlWinArm64); AlternateUrl = ''; Hash = $script:StaticCurlWinArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Windows ARM64, the same build as the x64 archive and native on Windows 11 ARM: a .tar.xz archive holding curl.exe and trurl.exe, opened by tar.exe on Windows 11 22H2 and later, or by 7za.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 3,534,724 bytes; unsigned, NotSigned is expected).'); SizeNote = 'About 3.4 MB (curl.exe is about 7.3 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlWinArm64 + $scHand) }
         [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Linux x64 (musl)'); Category = '04-etc\curl'; FileName = $script:FileCurlLinuxX64; Url = ($script:StaticCurlUrlBase + $script:FileCurlLinuxX64); AlternateUrl = ''; Hash = $script:StaticCurlLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Linux x86-64, fully static (musl): a .tar.xz archive holding curl and trurl, opened by tar with xz or by the BusyBox in ..\busybox\.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 4,209,788 bytes; unsigned).'); SizeNote = 'About 4 MB (curl is about 10.3 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlLinuxX64 + $scHand) }
         [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Linux arm64 (musl)'); Category = '04-etc\curl'; FileName = $script:FileCurlLinuxArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlLinuxArm64); AlternateUrl = ''; Hash = $script:StaticCurlLinuxArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Linux aarch64, fully static (musl): a .tar.xz archive holding curl and trurl, opened by tar with the xz the system provides (the BusyBox in ..\busybox\ is x86_64 only).'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 4,333,584 bytes; unsigned).'); SizeNote = 'About 4.1 MB (curl is about 9.6 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlLinuxArm64 + $scHand) }
         # BusyBox: the official prebuilt static x86_64 Linux binary; its tar

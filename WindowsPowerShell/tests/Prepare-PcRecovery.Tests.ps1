@@ -944,12 +944,22 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:StaticCurlReleasesUrl) | Should -BeTrue
             $text.Contains($script:StaticCurlCaBundleSha256) | Should -BeTrue
             $text.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
-            # Windows with tar.exe: one command, no xz.
+            # Windows with an xz-capable tar.exe (Windows 11 22H2 and later): one command.
             $text | Should -Match ('tar -xf ' + [regex]::Escape($script:FileCurlWinX64))
-            # Windows without tar.exe: 7za from the kit's 7zip folder, xz pass then tar pass.
-            $text.Contains($script:FileSevenZipBootstrap + ' x ..\7zip\' + $script:FileSevenZipExtra + ' "-o%TEMP%\7za"') | Should -BeTrue
-            $text.Contains('7za.exe x ' + $script:FileCurlWinX64 + ' -o%TEMP%\curl') | Should -BeTrue
-            $text.Contains('7za.exe x %TEMP%\curl\' + ($script:FileCurlWinX64 -replace '\.xz$', '') + ' -o%TEMP%\curl') | Should -BeTrue
+            $text | Should -Match 'Windows 11 22H2 and later'
+            $text.Contains('tar --version') | Should -BeTrue
+            $text.Contains('liblzma') | Should -BeTrue
+            # Windows whose tar.exe lacks xz: 7za from the kit's 7zip folder (reached by
+            # its relative path), xz pass then tar pass, %TEMP% quoted.
+            $text.Contains('..\7zip\' + $script:FileSevenZipBootstrap + ' x ..\7zip\' + $script:FileSevenZipExtra + ' "-o%TEMP%\7za"') | Should -BeTrue
+            $text.Contains('"%TEMP%\7za\7za.exe" x ' + $script:FileCurlWinX64 + ' "-o%TEMP%\curl"') | Should -BeTrue
+            $text.Contains('"%TEMP%\7za\7za.exe" x "%TEMP%\curl\' + ($script:FileCurlWinX64 -replace '\.xz$', '') + '" "-o%TEMP%\curl"') | Should -BeTrue
+            $text.Contains('"%TEMP%\curl\curl.exe" --version') | Should -BeTrue
+            $text | Should -Match '32-bit'
+            # curl prompts for the password only without the trailing colon.
+            $text.Contains('curl -u user -T file.bin sftp://host/path/') | Should -BeTrue
+            $text.Contains('curl -u user -O scp://host/path/file.bin') | Should -BeTrue
+            $text | Should -Not -Match '-u user:'
             # Linux with xz: tar alone; without it: the kit's BusyBox.
             $text | Should -Match ('tar -xf ' + [regex]::Escape($script:FileCurlLinuxX64))
             $text.Contains('/tmp/busybox tar -xf ' + $script:FileCurlLinuxX64 + ' -C /tmp/curl') | Should -BeTrue
