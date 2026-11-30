@@ -4030,6 +4030,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             # Interrupted after the move-aside: the .prev goes back before anything else, even when the lookup then fails.
             Remove-Item -LiteralPath $out, "$out.resolved" -Force
             Copy-Item -LiteralPath $old -Destination "$out.prev"
+            [IO.File]::WriteAllText("$out.resolved.prev", $oldHash)
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 6; StdOut = ''; StdErr = 'offline' } }
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             (& $hashOf) | Should -Be $oldHash
@@ -4045,6 +4046,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             # The previous build cannot be moved aside: it is left in place and nothing is downloaded.
             Reset-State
             Copy-Item -LiteralPath $old -Destination $out -Force
+            [IO.File]::WriteAllText("$out.resolved", $oldHash)
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $newHash); StdErr = '' } }
             Mock Move-Item { throw 'locked by scanner' } -ParameterFilter { $Destination -like '*.prev' }
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
@@ -4056,7 +4058,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Save-CatalogRow -Row $row -Root $root -WhatIf | Should -BeTrue
             (& $hashOf) | Should -Be $oldHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
-            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
             $script:Failures.Count | Should -Be 0
         }
 
@@ -4117,7 +4119,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath $out | Should -BeTrue
         }
 
-        It 'records a restored previous build only when its signature still confirms, and survives a marker it cannot write' {
+        It 'records a restored previous build only from the record kept with it, and survives a marker it cannot write' {
             Reset-State
             $root = Join-Path $TestDrive 'vcr-sigmarker'
             $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
@@ -4136,7 +4138,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
             Save-CatalogRow -Row $row -Root $root | Should -BeTrue
             (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
-            # Startup recovery puts a .prev back but does not record it when its signature no longer confirms.
+            # Startup recovery puts a .prev back but does not record it when no record of it survived.
             Remove-Item -LiteralPath $out, "$out.resolved" -Force
             Copy-Item -LiteralPath $old -Destination "$out.prev"
             Mock Get-AuthenticodeSignature $badSig
@@ -4145,8 +4147,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (& $hashOf) | Should -Be $oldHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
-            # The rollback after a failed update does the same: the old build is genuine when it is
-            # moved aside, and its signature check fails when it comes back.
+            # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State
             Mock Get-AuthenticodeSignature $msSig
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
@@ -4159,10 +4160,49 @@ Describe 'Prepare-PcRecovery.ps1' {
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             (& $hashOf) | Should -Be $oldHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
+            # A .prev that cannot be moved back: the row fails, .prev and its record stay, nothing is vouched for.
+            Reset-State
+            Remove-Item -LiteralPath $out, "$out.resolved" -Force
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            [IO.File]::WriteAllText("$out.resolved.prev", $oldHash)
+            Mock Move-Item { if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }; [IO.File]::Move([string]$LiteralPath, [string]$Destination) }
+            $script:lockPrevMove = $true
+            Mock Move-Item { throw 'locked' } -ParameterFilter { $script:lockPrevMove -and $LiteralPath -eq "$out.prev" }
+            Mock Invoke-Cli { throw 'must not resolve' }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Could not recover the previous build: .*\.prev could not be moved back \(locked\)'
+            Test-Path -LiteralPath "$out.prev" | Should -BeTrue
             Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeTrue
+            $script:lockPrevMove = $false
+            # The verified build is in place but the leftover .prev cannot be removed: said so, with the reason.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination $out
+            [IO.File]::WriteAllText("$out.resolved", $oldHash)
+            Mock Move-Item { if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }; [IO.File]::Move([string]$LiteralPath, [string]$Destination) }
+            Mock Remove-Item { foreach ($p in @($LiteralPath)) { if (Test-Path -LiteralPath $p -PathType Container) { [IO.Directory]::Delete($p, $true) } else { [IO.File]::Delete($p) } } }
+            $script:lockPrevRemove = $true
+            Mock Remove-Item { throw 'locked' } -ParameterFilter { $script:lockPrevRemove -and $LiteralPath -eq "$out.prev" }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'The verified build is in place, but the leftover .*\.prev could not be removed \(locked\)'
+            Test-Path -LiteralPath "$out.prev" | Should -BeTrue
+            (& $hashOf) | Should -Be $oldHash
+            $script:lockPrevRemove = $false
+            # A Microsoft-signed file without a record is not kept as the previous build either.
+            Reset-State
+            Remove-Item -LiteralPath "$out.resolved", "$out.resolved.prev", "$out.prev" -Force -ErrorAction SilentlyContinue
+            Mock Get-AuthenticodeSignature $msSig
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $newHash); StdErr = '' } }
+            Mock Invoke-FileDownload { return $false }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            Test-Path -LiteralPath $out | Should -BeFalse
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             # A marker that cannot be written is bookkeeping, not a failure.
             Reset-State
             $script:sigOk = $true
+            Copy-Item -LiteralPath $old -Destination $out
             New-Item -ItemType Directory -Path "$out.resolved" | Out-Null
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
             Save-CatalogRow -Row $row -Root $root | Should -BeTrue
@@ -4198,6 +4238,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'vc_redist\.x64\.exe: Authenticode Valid, CN=Microsoft Corporation, O=Microsoft Corporation, issued by CN=Microsoft Code Signing PCA 2024,O=Microsoft Corporation,C=US, file version 14\.52\.37029\.0'
             $text | Should -Match 'Source:\s+https://learn\.microsoft\.com/'
             (Get-TopicReadmeMeta -Topic 'vcredist').Version | Should -Be '14.52.37029.0'
+            # A record whose file version could not be read says unknown, not "not verified".
+            $script:SignedFiles[$x64] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024,O=Microsoft Corporation,C=US'; FileVersion = ''; SignedBy = $true }
+            $text = Get-VcRedistReadmeText -RunStartedUtc 'x' -WrittenUtc 'y'
+            $text | Should -Match 'Version:\s+unknown'
+            $text | Should -Match 'vc_redist\.x64\.exe\s+x64 installer, about 19 MB\. File version unknown\.'
+            $text | Should -Match 'file version unknown'
+            (Get-TopicReadmeMeta -Topic 'vcredist').Version | Should -Be 'unknown'
         }
     }
 
