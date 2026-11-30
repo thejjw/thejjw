@@ -2783,25 +2783,37 @@ function Save-CatalogRow {
             if (Test-Path -LiteralPath $markerPath) { try { $recorded = ([IO.File]::ReadAllText($markerPath)).Trim() } catch { $recorded = '' } }
             $matchesMarker = $false
             if (Test-Path -LiteralPath $outFile) { try { $matchesMarker = [bool]($recorded -and (Test-LocalFileHash -Path $outFile -ExpectedHash $recorded)) } catch { $matchesMarker = $false } }
+            $recoveryProblem = ''
             if ($PSCmdlet.ShouldProcess($outFile, 'Recover the previous build from .prev')) {
                 if ($matchesMarker) {
                     # Interrupted between recording the new build and the cleanup: it is good.
                     Remove-Item -LiteralPath $previousFile -Force -ErrorAction SilentlyContinue
+                    if (Test-Path -LiteralPath $previousFile) { $recoveryProblem = "$previousFile could not be removed" }
                 } else {
                     # Interrupted after the move-aside, or with an unverified download in place.
-                    Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
-                    Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction SilentlyContinue
-                    Remove-Item -LiteralPath "$outFile.partial" -Force -ErrorAction SilentlyContinue
-                    if (Test-Path -LiteralPath $outFile) {
-                        [IO.File]::WriteAllText($markerPath, (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.UTF8Encoding]::new($false))
-                        Write-Detail "Put the previous build back from .prev: $($Row.FileName)"
-                    } else {
+                    try {
+                        if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction Stop }
+                        Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction Stop
+                    } catch {
+                        $recoveryProblem = 'the file in place could not be replaced'
+                    }
+                    if ($recoveryProblem) {
+                        # Nothing may vouch for a file that is still unverified.
                         Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                    } else {
+                        Remove-Item -LiteralPath "$outFile.partial" -Force -ErrorAction SilentlyContinue
+                        if ((Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer).SignedBy) {
+                            [IO.File]::WriteAllText($markerPath, (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.UTF8Encoding]::new($false))
+                            Write-Detail "Put the previous build back from .prev: $($Row.FileName)"
+                        } else {
+                            Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                            Write-Detail "Put the previous build back from .prev without recording it (its signature could not be confirmed): $($Row.FileName)"
+                        }
                     }
                 }
             }
-            if (-not $WhatIfPreference -and (Test-Path -LiteralPath $previousFile)) {
-                Write-Failure -Name $Row.Name -Detail "Could not recover the previous build: $previousFile could not be moved back or removed, so the folder was left as is." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
+            if (-not $WhatIfPreference -and $recoveryProblem) {
+                Write-Failure -Name $Row.Name -Detail "Could not recover the previous build: $recoveryProblem; $previousFile was kept." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
                 return $false
             }
         }
@@ -2813,15 +2825,22 @@ function Save-CatalogRow {
         $stale = $false
         if (Test-Path -LiteralPath $outFile) { try { $stale = -not (Test-LocalFileHash -Path $outFile -ExpectedHash $expected) } catch { $stale = $true } }
         if ($stale) {
-            # A new build (or a damaged file): keep the old one until the new one verifies.
-            if ($PSCmdlet.ShouldProcess($outFile, 'Move the previous build aside')) {
+            if ($PSCmdlet.ShouldProcess($outFile, 'Replace the file in place')) {
+                # Only a file that carries the signature is kept as the previous
+                # build until the new one verifies; anything else goes, as before.
+                $existing = Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer
                 try {
                     Remove-Item -LiteralPath "$outFile.partial", $markerPath -Force -ErrorAction SilentlyContinue
-                    Move-Item -LiteralPath $outFile -Destination $previousFile -Force -ErrorAction Stop
-                    Write-Detail "A new build is published; the previous build stays as .prev until the new one verifies: $($Row.FileName)"
+                    if ($existing.SignedBy) {
+                        Move-Item -LiteralPath $outFile -Destination $previousFile -ErrorAction Stop
+                        Write-Detail "A new build is published; the previous build stays as .prev until the new one verifies: $($Row.FileName)"
+                    } else {
+                        Remove-Item -LiteralPath $outFile -Force -ErrorAction Stop
+                        Write-Detail "The file in place does not carry the $($Row.Signer) signature; it was removed: $($Row.FileName)"
+                    }
                 } catch {
                     $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
-                    Write-Failure -Name $Row.Name -Detail "Could not move the previous build aside: $detail; it was left in place." -Manual @("Close programs that lock $outFile, then re-run.")
+                    Write-Failure -Name $Row.Name -Detail "Could not prepare the update of $($Row.FileName): $detail; the file in place was left as is." -Manual @("Close programs that lock $outFile, then re-run.")
                     return $false
                 }
             }
@@ -2841,10 +2860,11 @@ function Save-CatalogRow {
         if (-not $signature.SignedBy) {
             $ok = $false
             Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+            $fate = if (Test-Path -LiteralPath $outFile) { 'it could not be removed because a program locks it, so delete it by hand' } else { 'it was removed' }
             $script:VerifiedHashes.Remove($outFile)
             # The download already counted the file; a rejected file is a failure only.
             if ($script:Results.Count -gt 0 -and $script:Results[-1].Name -eq $Row.Name) { $script:Results = @($script:Results | Select-Object -SkipLast 1) }
-            Write-Failure -Name $Row.Name -Detail "The file does not carry a valid $($Row.Signer) signature issued by $($Row.SignerIssuer) (Authenticode $($signature.Status): $($signature.Subject), issued by $($signature.Issuer)); it was removed." -Manual @($Row.Check)
+            Write-Failure -Name $Row.Name -Detail "The file does not carry a valid $($Row.Signer) signature issued by $($Row.SignerIssuer) (Authenticode $($signature.Status): $($signature.Subject), issued by $($signature.Issuer)); $fate." -Manual @($Row.Check)
         } else {
             $script:SignedFiles[$outFile] = $signature
         }
@@ -2858,10 +2878,19 @@ function Save-CatalogRow {
             }
         } elseif (-not (Test-Path -LiteralPath $outFile) -and (Test-Path -LiteralPath $previousFile)) {
             if ($PSCmdlet.ShouldProcess($outFile, 'Put the previous build back')) {
-                Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction SilentlyContinue
-                if (Test-Path -LiteralPath $outFile) {
-                    [IO.File]::WriteAllText($markerPath, (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.UTF8Encoding]::new($false))
-                    Write-Detail "The previous build was put back: $($Row.FileName)"
+                try {
+                    Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction Stop
+                    if ((Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer).SignedBy) {
+                        [IO.File]::WriteAllText($markerPath, (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.UTF8Encoding]::new($false))
+                        Write-Detail "The previous build was put back: $($Row.FileName)"
+                    } else {
+                        Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                        Write-Detail "The previous build was put back without recording it: $($Row.FileName)"
+                    }
+                } catch {
+                    $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+                    Write-Failure -Name $Row.Name -Detail "The previous build could not be put back ($detail); $previousFile was kept." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
+                    $ok = $false
                 }
             }
         }

@@ -4002,7 +4002,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             # The new build downloads but is not signed by Microsoft: the old build is put back.
             Reset-State
             Mock Invoke-FileDownload { Copy-Item -LiteralPath $new -Destination $OutFile; return $true }
-            Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Evil Corp'; Issuer = 'CN=Evil PCA' } } }
+            # The old build in place is genuine; only the new download is not.
+            Mock Get-AuthenticodeSignature {
+                param($LiteralPath)
+                if ((Get-FileHash -LiteralPath $LiteralPath -Algorithm SHA256).Hash -eq $oldHash.ToUpperInvariant()) { & $msSig } else { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Evil Corp'; Issuer = 'CN=Evil PCA' } } }
+            }
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             (& $hashOf) | Should -Be $oldHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
@@ -4037,7 +4041,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             (& $hashOf) | Should -Be $oldHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
-            $script:Failures[-1].Detail | Should -Match 'Could not move the previous build aside: locked by scanner'
+            $script:Failures[-1].Detail | Should -Match 'Could not prepare the update of .*locked by scanner; the file in place was left as is'
             # Under -WhatIf nothing is moved, recorded, or downloaded.
             Reset-State
             Save-CatalogRow -Row $row -Root $root -WhatIf | Should -BeTrue
@@ -4045,6 +4049,63 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
             $script:Failures.Count | Should -Be 0
+        }
+
+        It 'recovers, or stops without losing the previous build, when an interrupted update left an unverified file in place' {
+            Reset-State
+            $root = Join-Path $TestDrive 'vcr-unverified'
+            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
+            $old = Join-Path $TestDrive 'old2.exe'
+            $junk = Join-Path $TestDrive 'junk.exe'
+            [IO.File]::WriteAllText($old, 'old build')
+            [IO.File]::WriteAllText($junk, 'unverified download')
+            $oldHash = (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant()
+            $junkHash = (Get-FileHash -LiteralPath $junk -Algorithm SHA256).Hash.ToLowerInvariant()
+            $hashOf = { (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant() }
+            $msSig = { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation' } } }
+            Mock Get-AuthenticodeSignature $msSig
+            New-Item -ItemType Directory -Path (Split-Path -Parent $out) -Force | Out-Null
+            Copy-Item -LiteralPath $junk -Destination $out
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            # The unverified file is locked (held open here): the row fails before any network
+            # call, the .prev stays, and nothing vouches for the file in place.
+            Mock Invoke-Cli { throw 'must not resolve' }
+            $lock = [IO.File]::Open($out, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            try {
+                Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+                Test-Path -LiteralPath $out | Should -BeTrue
+                Test-Path -LiteralPath "$out.prev" | Should -BeTrue
+                Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+                $script:Failures[-1].Detail | Should -Match 'Could not recover the previous build: the file in place could not be replaced'
+            } finally {
+                $lock.Dispose()
+            }
+            # The lock is gone: the next run puts the old build back and records it.
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = ('https://download.visualstudio.microsoft.com/download/pr/id/' + $oldHash.ToUpperInvariant() + '/VC_redist.x64.exe'); StdErr = '' } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            # A damaged or foreign file in place is not kept as a previous build: it goes, as before.
+            Reset-State
+            Copy-Item -LiteralPath $junk -Destination $out -Force
+            Remove-Item -LiteralPath "$out.resolved" -Force
+            Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'HashMismatch'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation' } } }
+            Mock Invoke-FileDownload { return $false }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            Test-Path -LiteralPath $out | Should -BeFalse
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            # A rejected file that cannot be removed is reported as still present.
+            Reset-State
+            Copy-Item -LiteralPath $junk -Destination $out -Force
+            Remove-Item -LiteralPath "$out.resolved" -Force -ErrorAction SilentlyContinue
+            Mock Remove-Item { } -ParameterFilter { $LiteralPath -eq $out }
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = ('https://download.visualstudio.microsoft.com/download/pr/id/' + $junkHash.ToUpperInvariant() + '/VC_redist.x64.exe'); StdErr = '' } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'it could not be removed because a program locks it, so delete it by hand'
+            Test-Path -LiteralPath $out | Should -BeTrue
         }
 
         It 'builds the sheet with versions and signatures from this run, or the not-verified state' {
