@@ -1461,6 +1461,16 @@ QUICK USE
   Show the libraries and protocols of the build:
     curl --version
 
+SSH HOST KEYS (scp AND sftp)
+  curl checks the server's SSH host key against ~/.ssh/known_hosts
+  (Windows: %USERPROFILE%\.ssh\known_hosts) and stops with "SSH remote
+  key was not OK" when the host is not listed or its key differs. On a
+  new machine record the key first: connect once with ssh, or pass
+  --hostpubsha256 with the Base64 SHA-256 of the host key (the part after
+  "SHA256:" in "ssh-keygen -lf" on the server; a mismatch names the key
+  the server presented). -k skips this check: do not use it on a
+  recovery network.
+
 TLS TRUST (EMBEDDED CA BUNDLE)
   Every build embeds the curl.se CA bundle of its build day through
   --with-ca-embed, so HTTPS works offline on any system. The bundle is

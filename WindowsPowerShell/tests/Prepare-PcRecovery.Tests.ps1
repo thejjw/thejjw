@@ -968,6 +968,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             # curl prompts for the password only without the trailing colon.
             $text.Contains('curl -u user -T file.bin sftp://host/path/') | Should -BeTrue
             $text.Contains('curl -u user -O scp://host/path/file.bin') | Should -BeTrue
+            # scp/sftp need the host key in known_hosts or --hostpubsha256; -k is warned against.
+            $text.Contains('SSH HOST KEYS (scp AND sftp)') | Should -BeTrue
+            $text.Contains('%USERPROFILE%\.ssh\known_hosts') | Should -BeTrue
+            $text.Contains('--hostpubsha256') | Should -BeTrue
+            $text.Contains('-k skips this check: do') | Should -BeTrue
             $text | Should -Not -Match '-u user:'
             # Linux arm64 is told to use its own archive in the tar section.
             $text.Contains('On Linux arm64 use ' + $script:FileCurlLinuxArm64 + ' the same way.') | Should -BeTrue
