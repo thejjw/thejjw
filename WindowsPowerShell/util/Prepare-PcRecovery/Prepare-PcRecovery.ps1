@@ -684,8 +684,8 @@ CURL (STATIC BUILDS) AND BUSYBOX
   Linux x64/arm64 as .tar.xz archives (scp/sftp, HTTP/2, HTTP/3, an
   embedded CA bundle). Windows 11 22H2 and later open them with the
   built-in tar.exe (tar --version lists liblzma); Windows 10 and Windows 11
-  21H2 use 7za from 7zip\ (32-bit tools: not on a 64-bit Windows PE
-  without 32-bit support; see curl\README.txt).
+  21H2 use 7za from isos\04-etc\7zip\ (32-bit tools: not on a 64-bit Windows PE
+  without 32-bit support; see isos\04-etc\curl\README.txt).
   Linux uses tar with xz; where xz is missing, the static x86_64 BusyBox
   in isos\04-etc\busybox\ extracts the x64 archives. Each README has the
   exact commands.

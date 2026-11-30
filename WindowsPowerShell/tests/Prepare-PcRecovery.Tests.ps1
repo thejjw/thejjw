@@ -2462,6 +2462,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
             $rootText | Should -Match 'static x86_64 BusyBox'
+            $rootText | Should -Match '7za from isos\\04-etc\\7zip\\'
+            $rootText | Should -Match 'see isos\\04-etc\\curl\\README\.txt'
             $vcrDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirVcRedist
             $vcrText = [IO.File]::ReadAllText((Join-Path $vcrDir 'README.txt'))
             $vcrText | Should -Match 'Version:\s+14\.52\.37029\.0'
