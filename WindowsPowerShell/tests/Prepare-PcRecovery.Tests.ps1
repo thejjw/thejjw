@@ -972,7 +972,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains('SSH HOST KEYS (scp AND sftp)') | Should -BeTrue
             $text.Contains('%USERPROFILE%\.ssh\known_hosts') | Should -BeTrue
             $text.Contains('--hostpubsha256') | Should -BeTrue
-            $text.Contains('-k skips this check: do') | Should -BeTrue
+            $text | Should -Match '-k skips this check:\s+do not use it'
+            # A missing known_hosts file and the key-type choice are both named.
+            $text.Contains('when that file is missing') | Should -BeTrue
+            $text.Contains('ssh-keygen -lf /etc/ssh/ssh_host_<type>_key.pub') | Should -BeTrue
+            $text.Contains('Get-FileHash .\' + $script:FileCurlWinX64 + ' -Algorithm SHA256   (' + $script:FileCurlWinArm64 + ' on ARM64)') | Should -BeTrue
             $text | Should -Not -Match '-u user:'
             # Linux arm64 is told to use its own archive in the tar section.
             $text.Contains('On Linux arm64 use ' + $script:FileCurlLinuxArm64 + ' the same way.') | Should -BeTrue

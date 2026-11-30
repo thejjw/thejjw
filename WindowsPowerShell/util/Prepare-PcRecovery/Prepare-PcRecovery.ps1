@@ -1464,12 +1464,15 @@ QUICK USE
 SSH HOST KEYS (scp AND sftp)
   curl checks the server's SSH host key against ~/.ssh/known_hosts
   (Windows: %USERPROFILE%\.ssh\known_hosts) and stops with "SSH remote
-  key was not OK" when the host is not listed or its key differs. On a
-  new machine record the key first: connect once with ssh, or pass
-  --hostpubsha256 with the Base64 SHA-256 of the host key (the part after
-  "SHA256:" in "ssh-keygen -lf" on the server; a mismatch names the key
-  the server presented). -k skips this check: do not use it on a
-  recovery network.
+  key was not OK" (curl exit 60) when that file is missing, when the
+  host is not listed, or when its key differs. On a new machine record
+  the key first: connect once with ssh, or pass --hostpubsha256 with the
+  Base64 SHA-256 of the host key: the part after "SHA256:" in
+  "ssh-keygen -lf /etc/ssh/ssh_host_<type>_key.pub" on the server, for
+  the key type the server presents to curl. A server holds several types
+  (ed25519, ecdsa, rsa); when the type differs, the (60) message names
+  the fingerprint of the key the server presented. -k skips this check:
+  do not use it on a recovery network.
 
 TLS TRUST (EMBEDDED CA BUNDLE)
   Every build embeds the curl.se CA bundle of its build day through
@@ -1492,7 +1495,7 @@ INTEGRITY
   Pinned archive values:
 {HASHES}
   Windows:
-    Get-FileHash .\WINX64FILE -Algorithm SHA256
+    Get-FileHash .\WINX64FILE -Algorithm SHA256   (WINARM64FILE on ARM64)
   Linux:
     sha256sum LINX64FILE      (LINARM64FILE on arm64)
     cat SHA256SUMS                  (after extraction)
