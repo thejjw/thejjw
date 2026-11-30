@@ -4023,7 +4023,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             # The new build verifies: it replaces the old one and the marker follows.
             Reset-State
             Mock Get-AuthenticodeSignature $msSig
+            # The record is written while the previous build is still .prev.
+            $real = ${function:Set-ResolvedMarker}
+            $script:prevSeenAtRecord = $null
+            Mock Set-ResolvedMarker { param($OutFile, $Hash) $script:prevSeenAtRecord = Test-Path -LiteralPath "$OutFile.prev"; return (& $real -OutFile $OutFile -Hash $Hash) }
             Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            $script:prevSeenAtRecord | Should -BeTrue
             (& $hashOf) | Should -Be $newHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $newHash

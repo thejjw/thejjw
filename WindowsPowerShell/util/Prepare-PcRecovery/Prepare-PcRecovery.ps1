@@ -2942,8 +2942,10 @@ function Save-CatalogRow {
         if ($ok -and (Test-Path -LiteralPath $outFile)) {
             # Only now is the new build the one in place.
             if ($PSCmdlet.ShouldProcess($markerPath, 'Record the verified build')) {
-                Remove-Item -LiteralPath $previousFile, "$markerPath.prev" -Force -ErrorAction SilentlyContinue
+                # The record first, then the cleanup: a kill in between leaves a
+                # recorded new build with a leftover .prev, which recovery drops.
                 $null = Set-ResolvedMarker -OutFile $outFile -Hash $expected
+                Remove-Item -LiteralPath $previousFile, "$markerPath.prev" -Force -ErrorAction SilentlyContinue
             }
         } elseif (-not (Test-Path -LiteralPath $outFile) -and (Test-Path -LiteralPath $previousFile)) {
             if ($PSCmdlet.ShouldProcess($outFile, 'Put the previous build back')) {
