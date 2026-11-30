@@ -17,6 +17,9 @@
     (Qwen3.8-27B), and the standalone GPU backends.
     isos\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
     Windows, built by the libarchive project's own CI.
+    isos\04-etc\curl\ carries static cURL for Windows (x64, ARM64) and
+    Linux (x64, arm64) as .tar.xz archives; isos\04-etc\busybox\ carries a
+    static BusyBox for Linux x64 whose tar reads .tar.xz without a system xz.
     isos\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -97,6 +100,19 @@
     embeddable zip stays.
     Go/Node rows: Windows ZIP plus Linux tar.gz. Node's tar.gz avoids an xz
     extractor.
+    static cURL rows: one stunnel/static-curl release tag (a tag like
+    8.23.0-1 is a rebuild that supersedes 8.23.0) for Windows x64/ARM64 and
+    Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
+    platform digest and not a publisher-signed checksum; the release
+    publishes no separate checksum file. Nothing is extracted on the prep
+    host: Windows 10 1803+ opens .tar.xz with the built-in tar.exe, a
+    Windows PE without it uses 7za from ..\7zip\ (two passes), Linux live
+    images use tar with xz, and the static BusyBox in ..\busybox\ covers
+    a Linux system without xz.
+    BusyBox row: the official prebuilt static x86_64 Linux binary from
+    busybox.net, where 1.35.0 (build dated 2022-01-17) is the newest x86_64
+    prebuilt and no arm64 build exists. busybox.net publishes no checksum,
+    so the hash is a first-download pin.
     VNC rows: TigerVNC viewer + Linux X11 server; UltraVNC Windows server/
     viewer.
     Firefox ESR: resolves FIREFOX_ESR live from product-details.mozilla.org
@@ -203,6 +219,38 @@ $script:FileNodeSums = 'SHASUMS256-node-v' + $script:NodeVersion + '.txt'
 $script:NodeSumsUrl = $script:NodeUrlBase + 'SHASUMS256.txt'
 $script:NodeWindowsSha256 = 'e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7'
 $script:NodeLinuxSha256 = '518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778'
+# static cURL: one stunnel/static-curl release tag for Windows (x64, ARM64)
+# and Linux (x64, arm64), all .tar.xz archives. A tag like 8.23.0-1 is a
+# rebuild that supersedes 8.23.0: re-pin to the newest -N tag. Linux uses
+# the musl builds, upstream's recommendation for static binaries. Hashes
+# are the GitHub asset digest (upstream publishes no checksum file).
+# Nothing is extracted on the prep host; the sheets show how tar.exe, 7za,
+# tar with xz, and BusyBox open the archives.
+$script:DirCurl = 'curl'
+$script:StaticCurlVersion = '8.23.0'
+$script:StaticCurlTag = '8.23.0-1'
+$script:StaticCurlReleased = '2026-10-22'
+$script:StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/' + $script:StaticCurlTag + '/'
+$script:StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/' + $script:StaticCurlTag
+# SHA-256 of the curl.se cacert.pem embedded in every 8.23.0-1 build (release notes).
+$script:StaticCurlCaBundleSha256 = '796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe'
+$script:FileCurlWinX64 = 'curl-windows-x86_64-' + $script:StaticCurlTag + '.tar.xz'
+$script:FileCurlWinArm64 = 'curl-windows-aarch64-' + $script:StaticCurlTag + '.tar.xz'
+$script:FileCurlLinuxX64 = 'curl-linux-x86_64-musl-' + $script:StaticCurlTag + '.tar.xz'
+$script:FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-' + $script:StaticCurlTag + '.tar.xz'
+$script:StaticCurlWinX64Sha256 = 'dbe9115e709d96b7997a65b381e6faffee86b6c482cc09f23f69bae482740f9e'
+$script:StaticCurlWinArm64Sha256 = 'b3c149c5d662a862aeeb25b30e510e5035b24c2445008b36a97a69259acf9754'
+$script:StaticCurlLinuxX64Sha256 = '2e0c54ba696afd0df1e899e4344fa63d53d73107f9ac08173314d9be85bc76fd'
+$script:StaticCurlLinuxArm64Sha256 = 'e20f26e5b87c1883608f286f86bdabf39d3b8556e8a8e75dfe205e14bd206199'
+# BusyBox: the official prebuilt static x86_64 Linux binary. Its tar reads
+# .tar.xz without a system xz. busybox.net publishes no checksum, so the
+# hash is a first-download pin; no arm64 prebuilt exists.
+$script:DirBusybox = 'busybox'
+$script:BusyboxVersion = '1.35.0'
+$script:BusyboxReleased = '2022-01-17'
+$script:BusyboxSourceUrl = 'https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/'
+$script:FileBusyboxLinuxX64 = 'busybox-1.35.0-x86_64-linux-musl'
+$script:BusyboxLinuxX64Sha256 = '6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -438,6 +486,12 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'nodejs' {
             [pscustomobject]@{ Package = 'Node.js LTS'; Version = ($script:NodeVersion + ' (' + $script:NodeLtsName + ')'); Released = $script:NodeReleased; Source = $script:NodeUrlBase; Trust = 'pinned SHA-256 from SHASUMS256.txt; see INTEGRITY'; Note = '' }
         }
+        'curl' {
+            [pscustomobject]@{ Package = 'static cURL for Windows and Linux'; Version = ('cURL ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag); Released = $script:StaticCurlReleased; Source = $script:StaticCurlReleasesUrl; Trust = 'GitHub asset digest for the archives, a platform digest and not a publisher-signed checksum; see INTEGRITY'; Note = 'Windows: built-in tar.exe, or 7za from ..\7zip\. Linux: tar with xz, or the BusyBox in ..\busybox\.' }
+        }
+        'busybox' {
+            [pscustomobject]@{ Package = 'BusyBox (static, Linux x64)'; Version = $script:BusyboxVersion; Released = $script:BusyboxReleased; Source = $script:BusyboxSourceUrl; Trust = 'first-download SHA-256 pin; busybox.net publishes no checksum; see INTEGRITY'; Note = 'tar and unxz included, so it opens the .tar.xz archives in ..\curl\ where the system has no xz. x86_64 only.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -585,7 +639,9 @@ STRUCTURE
                      Qwen3.8-27B large, engine, GPU backends),
                      libarchive\ (bsdtar, bsdcpio, bsdunzip, bsdcat for
                      Windows), vcredist\ (Microsoft Visual C++
-                     Redistributable x64 and x86).
+                     Redistributable x64 and x86), curl\ (static cURL for
+                     Windows and Linux), busybox\ (static BusyBox for Linux
+                     x64; its tar reads .tar.xz without a system xz).
   isos\README.txt    Per-folder contents, sizes, and re-verify notes.
 
 WINDOWS 11 ISO
@@ -619,6 +675,14 @@ PROGRAMMING ENVIRONMENTS
   isos\04-etc\golang\ and nodejs\ carry portable x64 Go and Node.js LTS
   toolchains for Windows and Linux. Extract the archive and add its bin
   folder to PATH; each README has the exact commands.
+
+CURL (STATIC BUILDS) AND BUSYBOX
+  isos\04-etc\curl\ carries static cURL 8.23.0 for Windows x64/ARM64 and
+  Linux x64/arm64 as .tar.xz archives (scp/sftp, HTTP/2, HTTP/3, an
+  embedded CA bundle). Windows 10 1803+ opens them with the built-in
+  tar.exe; a Windows PE without tar.exe uses 7za from 7zip\ in two passes.
+  Linux uses tar with xz; where xz is missing, the static BusyBox in
+  isos\04-etc\busybox\ extracts them. Each README has the exact commands.
 
 REMOTE DESKTOP (VNC)
   isos\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
@@ -681,7 +745,7 @@ FOLDERS
   04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
-                 winscp\, libarchive\, vcredist\.
+                winscp\, libarchive\, vcredist\, curl\, busybox\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1301,6 +1365,203 @@ NOTES
     previous set by hand.
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('NODEZIP', $script:FileNodeWindows).Replace('NODETAR', $script:FileNodeLinux).Replace('NODESUMS', $script:FileNodeSums).Replace('NODEVER', $script:NodeVersion).Replace('NODELTS', $script:NodeLtsName).Replace('NODEWINHASH', $script:NodeWindowsSha256).Replace('NODELINHASH', $script:NodeLinuxSha256) -Meta (Get-TopicReadmeMeta -Topic 'nodejs') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline static cURL sheet for isos\04-etc\curl\. Tokens keep the archive
+# names, hashes, tag, and dates in one edit point. The extraction guides
+# name the tools this kit carries: tar.exe and 7za on Windows, tar with xz
+# or the BusyBox in ..\busybox\ on Linux.
+function Get-CurlReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+STATIC CURL FOR WINDOWS AND LINUX (OFFLINE)
+===========================================
+{HEADER}
+
+FILES
+{FILES}
+  Each archive also carries SHA256SUMS for the binaries inside it.
+  Nothing is installed and the prep script extracts nothing: every
+  archive is opened by hand, and the ways to do that are below.
+
+WHAT IT ADDS
+  Windows 10 1803+ ships C:\Windows\System32\curl.exe, a Schannel build
+  without HTTP/2 and without scp or sftp. These static builds add scp,
+  sftp, HTTP/2, HTTP/3, ECH, brotli, and zstd; need no install and no
+  DLLs; and run where System32\curl.exe is absent. The Linux builds are
+  fully static (musl); most live images already ship their own curl.
+
+HOW TO EXTRACT ON WINDOWS 10 1803+ AND WINDOWS 11
+  The built-in tar.exe has the xz decoder inside, so no other tool is
+  needed. Extract beside this file, then run:
+    tar -xf WINX64FILE
+    .\curl.exe --version
+  On Windows 11 ARM use the ARM64 archive the same way. The archive
+  extracts curl.exe (about 8.5 MB), trurl.exe, and SHA256SUMS.
+
+HOW TO EXTRACT ON WINDOWS PE OR ANY WINDOWS WITHOUT tar.exe (7za)
+  The 7za.exe from ..\7zip\ opens the xz layer and the tar layer, one
+  pass each. 7zr.exe only opens .7z, so unpack the 7-Zip extra package
+  first (cmd.exe, from this folder):
+    SEVENZR x ..\7zip\SEVENZEXTRA "-o%TEMP%\7za"
+    %TEMP%\7za\7za.exe x WINX64FILE -o%TEMP%\curl
+    %TEMP%\7za\7za.exe x %TEMP%\curl\WINX64TAR -o%TEMP%\curl
+    %TEMP%\curl\curl.exe --version
+  The first line gives 7za.exe, the second line produces the plain tar
+  named in the third line, and the third line extracts curl.exe,
+  trurl.exe, and SHA256SUMS beside it. Hiren's BootCD PE ships 7-Zip,
+  which opens the archive the same way.
+
+HOW TO EXTRACT ON LINUX (tar with xz: standard on live images)
+    tar -xf LINX64FILE
+    chmod +x curl
+    ./curl --version
+  tar picks the xz decoder by itself. GNU tar calls the xz program, so
+  an image without xz stops with "xz: Cannot exec": use BusyBox then.
+  Extract to a Linux filesystem when you can: on exFAT or FAT the
+  archive's permission bits are not kept and chmod has no effect, and
+  whether curl runs straight from the stick depends on how it is mounted.
+
+HOW TO EXTRACT ON LINUX WITHOUT XZ OR TAR (BusyBox from ..\busybox\)
+    cp ../busybox/BBFILE /tmp/busybox
+    chmod +x /tmp/busybox
+    mkdir -p /tmp/curl
+    /tmp/busybox tar -xf LINX64FILE -C /tmp/curl
+    /tmp/curl/curl --version
+  The same binary decompresses a plain .xz file (the xz layer alone):
+    /tmp/busybox unxz -c file.tar.xz | /tmp/busybox tar -x
+
+QUICK USE
+  Download, follow redirects, fail on HTTP errors, resume:
+    curl -fL -C - -o file.iso https://example.com/file.iso
+  Upload over SFTP, or fetch over SCP (the password is prompted):
+    curl -u user: -T file.bin sftp://host/path/
+    curl -O scp://host/path/file.bin
+  Show the libraries and protocols of the build:
+    curl --version
+
+TLS TRUST (EMBEDDED CA BUNDLE)
+  Every build embeds the curl.se CA bundle of its build day through
+  --with-ca-embed, so HTTPS works offline on any system. The bundle is
+  fixed at build time: a root added to Mozilla's list later is missing,
+  and a company TLS-inspection root is not trusted (Windows' own
+  curl.exe uses the Windows certificate store instead). Override it with
+  --cacert corp-root.pem, or with the CURL_CA_BUNDLE or SSL_CERT_FILE
+  environment variable. SSPI supplies Kerberos and NTLM authentication on
+  Windows; TLS trust still comes from the bundle.
+  cacert.pem SHA-256 of this build:
+    CABUNDLEHASH
+
+INTEGRITY
+  Each archive is checked against its pinned SHA-256, which is the GitHub
+  asset digest of the stunnel/static-curl release: a platform digest of
+  the upload, not a publisher-signed checksum. Upstream publishes no
+  separate checksum file; the release notes and the SHA256SUMS inside
+  each archive list the SHA-256 of the binaries.
+  Pinned archive values:
+{HASHES}
+  Windows:
+    Get-FileHash .\WINX64FILE -Algorithm SHA256
+  Linux:
+    sha256sum LINX64FILE
+    cat SHA256SUMS                  (after extraction)
+  The binaries are unsigned (Authenticode NotSigned); the hash is the
+  check. Re-verify against the GitHub release page:
+    CURLSRC
+
+NOTES
+  - Build CURLTAG is a security rebuild of cURL CURLVER (CURLREL): the
+    earlier 8.23.0 and 8.22.0 builds trusted a root that Mozilla removed.
+    A tag like 8.23.0-1 supersedes the plain tag; re-pin the catalog to
+    the newest -N tag when upstream rebuilds.
+  - Linux builds: musl, because upstream reports that the static glibc
+    builds can crash when /etc/nsswitch.conf asks for compat lookups.
+  - SMB was removed from cURL 8.23.0; LDAP is not in these builds.
+  - License: cURL (MIT-style), OpenSSL 4.0.3 (Apache-2.0), and the
+    bundled libraries; the license texts ship in the -dev packages on the
+    release page.
+  - The Windows builds need the Universal CRT (part of Windows 10 and
+    11). Windows PE is untested.
+  - After a version bump the old curl-* archives stay in this folder;
+    delete the previous set by hand.
+'@
+    # One line per archive: the file name padded to the longest one, then
+    # the description or the pinned hash, so the columns line up once the
+    # names are filled in.
+    $curlWidth = (@($script:FileCurlWinX64, $script:FileCurlWinArm64, $script:FileCurlLinuxX64, $script:FileCurlLinuxArm64) | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum + 2
+    $curlFiles = (@(
+        ('  ' + $script:FileCurlWinX64.PadRight($curlWidth) + 'Windows x64: curl.exe and trurl.exe, about 3.4 MB.')
+        ('  ' + $script:FileCurlWinArm64.PadRight($curlWidth) + 'Windows ARM64: curl.exe and trurl.exe, about 3.4 MB.')
+        ('  ' + $script:FileCurlLinuxX64.PadRight($curlWidth) + 'Linux x64 (musl): curl and trurl, about 4 MB.')
+        ('  ' + $script:FileCurlLinuxArm64.PadRight($curlWidth) + 'Linux arm64 (musl): curl and trurl, about 4.1 MB.')
+    ) -join "`n")
+    $curlHashes = (@(
+        ('    ' + $script:FileCurlWinX64.PadRight($curlWidth) + $script:StaticCurlWinX64Sha256)
+        ('    ' + $script:FileCurlWinArm64.PadRight($curlWidth) + $script:StaticCurlWinArm64Sha256)
+        ('    ' + $script:FileCurlLinuxX64.PadRight($curlWidth) + $script:StaticCurlLinuxX64Sha256)
+        ('    ' + $script:FileCurlLinuxArm64.PadRight($curlWidth) + $script:StaticCurlLinuxArm64Sha256)
+    ) -join "`n")
+    return Add-TopicReadmeHeader -Text $text.Replace('{FILES}', $curlFiles).Replace('{HASHES}', $curlHashes).Replace('WINX64TAR', ($script:FileCurlWinX64 -replace '\.xz$', '')).Replace('WINX64FILE', $script:FileCurlWinX64).Replace('LINX64FILE', $script:FileCurlLinuxX64).Replace('CABUNDLEHASH', $script:StaticCurlCaBundleSha256).Replace('CURLSRC', $script:StaticCurlReleasesUrl).Replace('CURLTAG', $script:StaticCurlTag).Replace('CURLVER', $script:StaticCurlVersion).Replace('CURLREL', $script:StaticCurlReleased).Replace('SEVENZR', $script:FileSevenZipBootstrap).Replace('SEVENZEXTRA', $script:FileSevenZipExtra).Replace('BBFILE', $script:FileBusyboxLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'curl') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline static BusyBox sheet for isos\04-etc\busybox\. Tokens keep the
+# file name, hash, version, and build date in one edit point.
+function Get-BusyboxReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+BUSYBOX (STATIC, LINUX X64)
+===========================
+{HEADER}
+
+FILES
+  BBFILE   Static BusyBox BBVER for Linux x86_64 (musl), about 1.1 MB:
+           402 applets in one file; tar, unxz, xz, gzip, ash, and wget
+           are among them. No install and no libraries.
+
+WHY IT IS HERE
+  It is the fallback for a Linux target without xz or tar: its tar reads
+  .tar.xz by itself, so the archives in ..\curl\ open on any x86_64 Linux
+  system. Live images normally ship tar and xz, and then nothing here is
+  needed. It is x86_64 only: busybox.net publishes no arm64 prebuilt, so
+  Linux arm64 keeps using the system's own xz.
+
+HOW TO EXTRACT A .tar.xz WITH IT (copy to a Linux filesystem first)
+    cp BBFILE /tmp/busybox
+    chmod +x /tmp/busybox
+    mkdir -p /tmp/curl
+    /tmp/busybox tar -xf ../curl/LINX64FILE -C /tmp/curl
+    /tmp/curl/curl --version
+  tar detects the xz layer by itself. On exFAT or FAT the executable bit
+  cannot be set, so copy the binary before running it. The same binary
+  decompresses a plain .xz file (the xz layer alone):
+    /tmp/busybox unxz -c file.tar.xz | /tmp/busybox tar -x
+  List what it holds, or call any applet by name:
+    /tmp/busybox --list
+    /tmp/busybox wget -O file.iso https://example.com/file.iso
+    /tmp/busybox sh
+
+INTEGRITY
+  busybox.net publishes no checksum for its prebuilt binaries, so the
+  pinned SHA-256 is a first-download pin:
+    BBFILE  BBHASH
+    sha256sum BBFILE
+  The binary is unsigned. Independent checks: the banner prints the
+  version and build date (run it without arguments), and the same file is
+  listed in the directory BBSOURCE.
+
+NOTES
+  - x86_64 only; the i686 build on busybox.net is not carried.
+  - BBVER is the newest x86_64 prebuilt on busybox.net, built on BBREL.
+    Later releases fixed security bugs that this build lacks (for example
+    the awk use-after-free CVE-2022-30065 and CVE-2023-42365): use it on
+    archives you have verified, not as a shell on untrusted input.
+  - The applet list at https://busybox.net/downloads/BusyBox.html omits
+    unxz; --list on the binary is the authoritative list.
+  - GPLv2. Source: https://busybox.net/downloads/busybox-BBVER.tar.bz2
+  - After a version bump the old busybox-* file stays in this folder;
+    delete it by hand.
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('BBHASH', $script:BusyboxLinuxX64Sha256).Replace('BBSOURCE', $script:BusyboxSourceUrl).Replace('BBFILE', $script:FileBusyboxLinuxX64).Replace('BBREL', $script:BusyboxReleased).Replace('BBVER', $script:BusyboxVersion).Replace('LINX64FILE', $script:FileCurlLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'busybox') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for isos\04-etc\tigervnc\.
@@ -2539,6 +2800,11 @@ function Get-RecoveryCatalog {
     $lfHand = ' Download ' + $script:LlamaFileUrlBase
     $lfDir = ' into isos\04-etc\' + $script:DirLlamaFile + '\ by hand'
     $lfKeep = ' under the same file name; the next run verifies it against the pinned hash and skips it.'
+    # Shared text for the static cURL rows: the archive hash is the GitHub
+    # asset digest (the release publishes no separate checksum file), a -N
+    # tag is a rebuild, and nothing is extracted on the prep host.
+    $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag like 8.23.0-1 is a rebuild that supersedes 8.23.0: re-pin to the newest -N tag. Download '
+    $scHand = ' into isos\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
         [pscustomobject]@{ Name = 'netboot.xyz'; Category = '01-Network'; FileName = 'netboot.xyz.iso'; Url = 'https://boot.netboot.xyz/ipxe/netboot.xyz.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; NetbootVariant = 'x64'; SidecarUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; SidecarName = 'netboot.xyz-sha256-checksums.txt'; MintHwe = ''; About = 'Network-boot menu that loads installer and utility images over the internet (needs a working network connection).'; Released = 'Rolling release, re-resolved every run (checksum file dated 2026-11-13).'; SizeNote = 'About 3 MB.'; Check = 'Re-download netboot.xyz-sha256-checksums.txt and match the ISO filename.' },
         [pscustomobject]@{ Name = 'netboot.xyz multi-arch'; Category = '01-Network'; FileName = 'netboot.xyz-multiarch.iso'; Url = 'https://boot.netboot.xyz/ipxe/netboot.xyz-multiarch.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; NetbootVariant = 'multi'; SidecarUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; SidecarName = 'netboot.xyz-sha256-checksums.txt'; MintHwe = ''; About = 'netboot.xyz combined image for x86_64 and ARM64 machines.'; Released = 'Rolling release, re-resolved every run (checksum file dated 2026-11-13).'; SizeNote = 'Combined x86_64 + ARM64 network-boot ISO.'; Check = 'Re-download netboot.xyz-sha256-checksums.txt and match the ISO filename.' },
@@ -2561,6 +2827,16 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'Go 1.27.4 Linux x64'; Category = '04-etc\golang'; FileName = $script:FileGoLinux; Url = ($script:GoUrlBase + $script:FileGoLinux); AlternateUrl = ''; Hash = $script:GoLinuxSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Go toolchain for Linux x64; extract with tar/gzip, no package manager or admin for a user-local tree.'; Released = ('Version ' + $script:GoVersion + ', ' + $script:GoReleased + ' (go.dev/dl; 70,680,823 bytes).'); SizeNote = 'About 67 MB.'; Check = ('go.dev/dl SHA-256 for ' + $script:GoVersion + ' matches the pinned hash. Download ' + $script:GoUrlBase + $script:FileGoLinux + ' into isos\04-etc\golang\ by hand; the next run verifies it and skips.') }
         [pscustomobject]@{ Name = 'Node.js LTS 26.13.1 Windows x64'; Category = '04-etc\nodejs'; FileName = $script:FileNodeWindows; Url = ($script:NodeUrlBase + $script:FileNodeWindows); AlternateUrl = ''; Hash = $script:NodeWindowsSha256; SidecarUrl = $script:NodeSumsUrl; SidecarName = $script:FileNodeSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Node.js LTS runtime with npm for Windows 10/11 x64; unzip and add the extracted folder to PATH, no installer or admin.'; Released = ('Version ' + $script:NodeVersion + ' (' + $script:NodeLtsName + '), ' + $script:NodeReleased + ' (nodejs.org; 41,166,246 bytes).'); SizeNote = 'About 39 MB.'; Check = ('nodejs.org SHASUMS256.txt matches the pinned hash; the sidecar is kept as ' + $script:FileNodeSums + '. Download ' + $script:NodeUrlBase + $script:FileNodeWindows + ' into isos\04-etc\nodejs\ by hand; the next run verifies it and skips.') }
         [pscustomobject]@{ Name = 'Node.js LTS 26.13.1 Linux x64'; Category = '04-etc\nodejs'; FileName = $script:FileNodeLinux; Url = ($script:NodeUrlBase + $script:FileNodeLinux); AlternateUrl = ''; Hash = $script:NodeLinuxSha256; SidecarUrl = $script:NodeSumsUrl; SidecarName = $script:FileNodeSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Node.js LTS runtime with npm for Linux x64; tar.gz avoids an xz extractor, and the official build needs glibc 2.28 or newer.'; Released = ('Version ' + $script:NodeVersion + ' (' + $script:NodeLtsName + '), ' + $script:NodeReleased + ' (nodejs.org; 62,904,977 bytes).'); SizeNote = 'About 60 MB.'; Check = ('nodejs.org SHASUMS256.txt matches the pinned hash; the sidecar is kept as ' + $script:FileNodeSums + '. Download ' + $script:NodeUrlBase + $script:FileNodeLinux + ' into isos\04-etc\nodejs\ by hand; the next run verifies it and skips.') }
+        # static cURL kit: one stunnel/static-curl tag for Windows and Linux.
+        # Names share the "static cURL " prefix so the rows sort together.
+        # Nothing is extracted on the prep host; see Get-CurlReadmeText.
+        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Windows x64'); Category = '04-etc\curl'; FileName = $script:FileCurlWinX64; Url = ($script:StaticCurlUrlBase + $script:FileCurlWinX64); AlternateUrl = ''; Hash = $script:StaticCurlWinX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Windows x64 (OpenSSL with an embedded CA bundle, scp/sftp, HTTP/2, HTTP/3): a .tar.xz archive holding curl.exe and trurl.exe, opened by the built-in tar.exe or by 7za.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 3,577,008 bytes; unsigned, NotSigned is expected).'); SizeNote = 'About 3.4 MB (curl.exe is about 8.5 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlWinX64 + $scHand) }
+        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Windows ARM64'); Category = '04-etc\curl'; FileName = $script:FileCurlWinArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlWinArm64); AlternateUrl = ''; Hash = $script:StaticCurlWinArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Windows ARM64, the same build as the x64 archive and native on Windows 11 ARM: a .tar.xz archive holding curl.exe and trurl.exe, opened by the built-in tar.exe or by 7za.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 3,534,724 bytes; unsigned, NotSigned is expected).'); SizeNote = 'About 3.4 MB (curl.exe is about 7.3 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlWinArm64 + $scHand) }
+        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Linux x64 (musl)'); Category = '04-etc\curl'; FileName = $script:FileCurlLinuxX64; Url = ($script:StaticCurlUrlBase + $script:FileCurlLinuxX64); AlternateUrl = ''; Hash = $script:StaticCurlLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Linux x86-64, fully static (musl): a .tar.xz archive holding curl and trurl, opened by tar with xz or by the BusyBox in ..\busybox\.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 4,209,788 bytes; unsigned).'); SizeNote = 'About 4 MB (curl is about 10.3 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlLinuxX64 + $scHand) }
+        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Linux arm64 (musl)'); Category = '04-etc\curl'; FileName = $script:FileCurlLinuxArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlLinuxArm64); AlternateUrl = ''; Hash = $script:StaticCurlLinuxArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Linux aarch64, fully static (musl): a .tar.xz archive holding curl and trurl, opened by tar with the xz the system provides (the BusyBox in ..\busybox\ is x86_64 only).'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 4,333,584 bytes; unsigned).'); SizeNote = 'About 4.1 MB (curl is about 9.6 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlLinuxArm64 + $scHand) }
+        # BusyBox: the official prebuilt static x86_64 Linux binary; its tar
+        # reads .tar.xz without a system xz (the fallback for ..\curl\).
+        [pscustomobject]@{ Name = ('BusyBox ' + $script:BusyboxVersion + ' Linux x64'); Category = '04-etc\busybox'; FileName = $script:FileBusyboxLinuxX64; Url = ($script:BusyboxSourceUrl + 'busybox'); AlternateUrl = ''; Hash = $script:BusyboxLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static BusyBox for Linux x86_64 (musl): 402 applets in one file, tar and unxz included, so it opens the .tar.xz archives in ..\curl\ where the system has no xz; no install and no libraries.'; Released = ('Version ' + $script:BusyboxVersion + ', build dated ' + $script:BusyboxReleased + ' (the binary banner; 1,131,168 bytes; the newest x86_64 prebuilt busybox.net publishes).'); SizeNote = 'About 1.1 MB.'; Check = ('busybox.net publishes no checksum for its prebuilt binaries, so this is a first-download pin; the banner (run it without arguments) prints the version and build date. Download ' + $script:BusyboxSourceUrl + 'busybox into isos\04-etc\' + $script:DirBusybox + '\ by hand as ' + $script:FileBusyboxLinuxX64 + '; the next run verifies it against the pinned hash and skips it.') }
         [pscustomobject]@{ Name = '7-Zip 26.06 Windows installer'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipInstaller; Url = ($script:SevenZipUrlBase + $script:FileSevenZipInstaller); AlternateUrl = ('https://www.7-zip.org/a/' + $script:FileSevenZipInstaller); Hash = '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'x64 Windows installer for the 7z/zip/iso extractor; installs to Program Files and elevates itself.'; Released = 'Version 26.06, November 2026 (1,659,704 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 1.6 MB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06) equals the winget 7zip.7zip InstallerSha256 and the 7-zip.org copy; unsigned, so NotSigned is expected. Download ' + $script:SevenZipUrlBase + $script:FileSevenZipInstaller + ' into isos\04-etc\7zip\ by hand; the next run verifies it against the pinned hash and skips it.' },
         [pscustomobject]@{ Name = '7-Zip 26.06 portable extras'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipExtra; Url = ($script:SevenZipUrlBase + $script:FileSevenZipExtra); AlternateUrl = ''; Hash = '396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = ('Portable archive with a standalone 7za.exe (zip/gz/tar/xz/bz2) that needs no admin install; unpack with ' + $script:FileSevenZipBootstrap + '.'); Released = 'Version 26.06, November 2026 (1,758,340 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 1.7 MB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06); unsigned, so NotSigned is expected; GitHub-only (7-zip.org has no copy). Download ' + $script:SevenZipUrlBase + $script:FileSevenZipExtra + ' into isos\04-etc\7zip\ by hand; the next run verifies it against the pinned hash and skips it.' },
         [pscustomobject]@{ Name = '7-Zip 26.06 bootstrap extractor'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipBootstrap; Url = ($script:SevenZipUrlBase + '7zr.exe'); AlternateUrl = ''; Hash = 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = '7zr.exe: .7z-only extractor used to unpack the extra package without installing 7-Zip.'; Released = 'Version 26.06, November 2026 (600,064 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 600 KB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06); unsigned, so NotSigned is expected; GitHub-only (the 7-zip.org 7zr.exe is a different build). Download ' + $script:SevenZipUrlBase + '7zr.exe' + ' into isos\04-etc\7zip\ by hand and save it as ' + $script:FileSevenZipBootstrap + '; the next run verifies it against the pinned hash and skips it.' },
@@ -4528,6 +4804,8 @@ function Write-PlanTable {
     Write-Detail 'copyparty: latest GitHub release, sfx.py + exe under isos\04-etc\copyparty\.'
     Write-Detail 'ImgBurn: official 2.5.8.0 installer, extracted into isos\04-etc\imgburn\bin\.'
     Write-Detail 'Go 1.27.4 and Node.js LTS 26.13.1: Windows ZIP plus Linux tar.gz under 04-etc.'
+    Write-Detail "static cURL $($script:StaticCurlTag): Windows x64/ARM64 and Linux x64/arm64 .tar.xz archives under 04-etc; nothing is extracted here (Windows tar.exe or 7za, Linux tar with xz or BusyBox, open them)."
+    Write-Detail "BusyBox $($script:BusyboxVersion): official static x86_64 Linux binary under 04-etc; its tar reads .tar.xz without a system xz."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: engine, Bonsai-8B (default) and Qwen3.8-27B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under isos\04-etc\{1}\ (Hugging Face commit {2})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7))
@@ -4640,6 +4918,8 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLlamaFile)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirVcRedist)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCurl)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirBusybox)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -4649,6 +4929,8 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirTabby) $script:FileReadme) -Text (Get-TabbyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirGolang) $script:FileReadme) -Text (Get-GoReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirNodeJs) $script:FileReadme) -Text (Get-NodeReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCurl) $script:FileReadme) -Text (Get-CurlReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirBusybox) $script:FileReadme) -Text (Get-BusyboxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirTigerVnc) $script:FileReadme) -Text (Get-TigerVncReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirUltraVnc) $script:FileReadme) -Text (Get-UltraVncReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn) $script:FileReadme) -Text (Get-ImgBurnReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)

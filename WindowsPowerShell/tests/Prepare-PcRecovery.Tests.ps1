@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -60,6 +60,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'; FontVersion = '2.004'; FontReleased = '2021-04-30'
                 DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.6'; LlamaFileReleased = '2026-09-15'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/8c9e234f2068fa6a6f3ed171926b367e65cef160/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.6'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
                 DirLibarchive = 'libarchive'; LibarchiveRepo = 'libarchive/libarchive'; LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'; FileLibarchiveBuild = '.build'; FileBsdtarExe = 'bsdtar.exe'
+                DirCurl = 'curl'; StaticCurlVersion = '8.23.0'; StaticCurlTag = '8.23.0-1'; StaticCurlReleased = '2026-10-22'; StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/8.23.0-1/'; StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/8.23.0-1'; StaticCurlCaBundleSha256 = '796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe'; FileCurlWinX64 = 'curl-windows-x86_64-8.23.0-1.tar.xz'; FileCurlWinArm64 = 'curl-windows-aarch64-8.23.0-1.tar.xz'; FileCurlLinuxX64 = 'curl-linux-x86_64-musl-8.23.0-1.tar.xz'; FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-8.23.0-1.tar.xz'; StaticCurlWinX64Sha256 = 'dbe9115e709d96b7997a65b381e6faffee86b6c482cc09f23f69bae482740f9e'; StaticCurlWinArm64Sha256 = 'b3c149c5d662a862aeeb25b30e510e5035b24c2445008b36a97a69259acf9754'; StaticCurlLinuxX64Sha256 = '2e0c54ba696afd0df1e899e4344fa63d53d73107f9ac08173314d9be85bc76fd'; StaticCurlLinuxArm64Sha256 = 'e20f26e5b87c1883608f286f86bdabf39d3b8556e8a8e75dfe205e14bd206199'
+                DirBusybox = 'busybox'; BusyboxVersion = '1.35.0'; BusyboxReleased = '2022-01-17'; BusyboxSourceUrl = 'https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/'; FileBusyboxLinuxX64 = 'busybox-1.35.0-x86_64-linux-musl'; BusyboxLinuxX64Sha256 = '6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348'
             }
             foreach ($name in $expected.Keys) {
                 $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
@@ -130,6 +132,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\tabby'
             $names | Should -Contain '04-etc\fonts'
             $names | Should -Contain '04-etc\llamafile'
+            $names | Should -Contain '04-etc\curl'
+            $names | Should -Contain '04-etc\busybox'
             foreach ($name in $names) { $name | Should -Match '^\d\d-[A-Za-z]+(\\[a-z0-9-]+)?$' }
         }
 
@@ -894,6 +898,117 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:FileNodeSums) | Should -BeTrue
             $text | Should -Not -Match '\.tar\.xz'
             $text | Should -Not -Match '\-xJf'
+        }
+    }
+
+    Context 'curl tools' {
+        It 'pins four static cURL archives under 04-etc\curl' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\curl' })
+            $rows.Count | Should -Be 4
+            $base = [regex]::Escape($script:StaticCurlUrlBase)
+            $tag = [regex]::Escape($script:StaticCurlTag)
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Url | Should -Match ('^' + $base + 'curl-(windows-(x86_64|aarch64)|linux-(x86_64|aarch64)-musl)-' + $tag + '\.tar\.xz$')
+                $row.FileName | Should -Be $row.Url.Substring($script:StaticCurlUrlBase.Length)
+                $row.Name | Should -Match ('^static cURL ' + $tag + ' ')
+                $row.AlternateUrl | Should -BeNullOrEmpty
+                $row.SidecarUrl | Should -BeNullOrEmpty
+                $row.SidecarName | Should -BeNullOrEmpty
+                $row.Check | Should -Match 'GitHub release asset digest'
+                $row.Check | Should -Match 'not a publisher-signed checksum'
+                $row.Check | Should -Match 'no separate checksum file'
+                $row.Check.Contains($row.Url) | Should -BeTrue
+                $row.Check.Contains('isos\04-etc\curl\ by hand') | Should -BeTrue
+            }
+            $rows.FileName | Should -Contain $script:FileCurlWinX64
+            $rows.FileName | Should -Contain $script:FileCurlWinArm64
+            $rows.FileName | Should -Contain $script:FileCurlLinuxX64
+            $rows.FileName | Should -Contain $script:FileCurlLinuxArm64
+            $hashes = @{}
+            foreach ($row in $rows) { $hashes[$row.FileName] = $row.Hash }
+            $hashes[$script:FileCurlWinX64] | Should -Be $script:StaticCurlWinX64Sha256
+            $hashes[$script:FileCurlWinArm64] | Should -Be $script:StaticCurlWinArm64Sha256
+            $hashes[$script:FileCurlLinuxX64] | Should -Be $script:StaticCurlLinuxX64Sha256
+            $hashes[$script:FileCurlLinuxArm64] | Should -Be $script:StaticCurlLinuxArm64Sha256
+        }
+
+        It 'builds the cURL sheet with every archive, hash, and extraction guide' {
+            $text = Get-CurlReadmeText -RunStartedUtc '2026-11-30 00:00 UTC' -WrittenUtc '2026-11-30 00:00 UTC'
+            foreach ($row in (Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\curl' })) {
+                $text.Contains($row.FileName) | Should -BeTrue
+                $text.Contains($row.Hash) | Should -BeTrue
+            }
+            $text.Contains($script:StaticCurlTag) | Should -BeTrue
+            $text.Contains($script:StaticCurlReleasesUrl) | Should -BeTrue
+            $text.Contains($script:StaticCurlCaBundleSha256) | Should -BeTrue
+            $text.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
+            # Windows with tar.exe: one command, no xz.
+            $text | Should -Match ('tar -xf ' + [regex]::Escape($script:FileCurlWinX64))
+            # Windows without tar.exe: 7za from the kit's 7zip folder, xz pass then tar pass.
+            $text.Contains($script:FileSevenZipBootstrap + ' x ..\7zip\' + $script:FileSevenZipExtra + ' "-o%TEMP%\7za"') | Should -BeTrue
+            $text.Contains('7za.exe x ' + $script:FileCurlWinX64 + ' -o%TEMP%\curl') | Should -BeTrue
+            $text.Contains('7za.exe x %TEMP%\curl\' + ($script:FileCurlWinX64 -replace '\.xz$', '') + ' -o%TEMP%\curl') | Should -BeTrue
+            # Linux with xz: tar alone; without it: the kit's BusyBox.
+            $text | Should -Match ('tar -xf ' + [regex]::Escape($script:FileCurlLinuxX64))
+            $text.Contains('/tmp/busybox tar -xf ' + $script:FileCurlLinuxX64 + ' -C /tmp/curl') | Should -BeTrue
+            $text | Should -Match 'unxz -c'
+            $text | Should -Match '--cacert'
+            $text | Should -Match 'not a publisher-signed checksum'
+            $text | Should -Match 'musl'
+            $text | Should -Match 'Windows PE is untested'
+            $text | Should -Not -Match '(WINX64|WINARM64|LINX64|LINARM64)(FILE|HASH|TAR)|CURLTAG|CURLVER|CURLREL|CURLSRC|CABUNDLEHASH|SEVENZR|SEVENZEXTRA|BBFILE'
+        }
+
+        It 'names static cURL in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            ($script:planLines -join "`n") | Should -Match ('static cURL ' + [regex]::Escape($script:StaticCurlTag))
+        }
+    }
+
+    Context 'busybox tools' {
+        It 'pins the official static x86_64 BusyBox as a first-download pin' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\busybox' })
+            $rows.Count | Should -Be 1
+            $row = $rows[0]
+            $row.HashKind | Should -Be 'Pinned'
+            $row.FileName | Should -Be $script:FileBusyboxLinuxX64
+            $row.Url | Should -Be ($script:BusyboxSourceUrl + 'busybox')
+            $row.Hash | Should -Be $script:BusyboxLinuxX64Sha256
+            $row.AlternateUrl | Should -BeNullOrEmpty
+            $row.SidecarUrl | Should -BeNullOrEmpty
+            $row.SidecarName | Should -BeNullOrEmpty
+            $row.Check | Should -Match 'publishes no checksum'
+            $row.Check | Should -Match 'first-download pin'
+            $row.Check.Contains($row.Url) | Should -BeTrue
+            $row.Check.Contains($row.FileName) | Should -BeTrue
+            $row.Check.Contains('isos\04-etc\busybox\ by hand') | Should -BeTrue
+        }
+
+        It 'builds the BusyBox sheet with the hash and the no-xz extraction guide' {
+            $text = Get-BusyboxReadmeText -RunStartedUtc '2026-11-30 00:00 UTC' -WrittenUtc '2026-11-30 00:00 UTC'
+            $text.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
+            $text.Contains($script:BusyboxLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:BusyboxSourceUrl) | Should -BeTrue
+            $text.Contains($script:BusyboxVersion) | Should -BeTrue
+            $text.Contains($script:BusyboxReleased) | Should -BeTrue
+            $text | Should -Match 'chmod \+x /tmp/busybox'
+            $text.Contains('/tmp/busybox tar -xf ../curl/' + $script:FileCurlLinuxX64 + ' -C /tmp/curl') | Should -BeTrue
+            $text | Should -Match 'unxz -c'
+            $text | Should -Match 'publishes no checksum'
+            $text | Should -Match 'first-download pin'
+            $text | Should -Match 'x86_64 only'
+            $text | Should -Not -Match 'BBFILE|BBVER|BBREL|BBHASH|BBSOURCE|LINX64FILE'
+        }
+
+        It 'names BusyBox in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            ($script:planLines -join "`n") | Should -Match ('BusyBox ' + [regex]::Escape($script:BusyboxVersion))
         }
     }
 
@@ -1798,7 +1913,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -1822,6 +1937,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be '2013-06-16'
             (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-09-15'
             (Get-TopicReadmeMeta -Topic 'libarchive').Version | Should -Be 'not verified this run'
+            (Get-TopicReadmeMeta -Topic 'curl').Released | Should -Be '2026-10-22'
+            (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be '2022-01-17'
         }
 
         It 'parses published_at as string or datetime' {
@@ -1932,7 +2049,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-FontsReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-FirefoxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-LlamaFileReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-LibarchiveReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-LibarchiveReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-CurlReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-BusyboxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2288,6 +2407,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'imgburn'
             $rootText | Should -Match 'firefox'
             $rootText | Should -Match 'fonts'
+            $rootText | Should -Match 'curl'
+            $rootText | Should -Match 'busybox'
             $vcrDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirVcRedist
             $vcrText = [IO.File]::ReadAllText((Join-Path $vcrDir 'README.txt'))
             $vcrText | Should -Match 'Version:\s+14\.52\.37029\.0'
@@ -2398,7 +2519,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $winScpText | Should -Match '/script=job\.txt'
             $winScpText | Should -Match 'Tools > Clean Up'
             $isosText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'isos') 'README.txt'))
-            $isosText | Should -Match 'libarchive\\, vcredist\\\.'
+            $isosText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\\.'
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $isosText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $isosText.Contains('04-etc\libarchive\ included') | Should -BeTrue
