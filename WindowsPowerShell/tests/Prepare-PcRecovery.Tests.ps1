@@ -962,6 +962,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains('"%TEMP%\7za\7za.exe" x ' + $script:FileCurlWinX64 + ' "-o%TEMP%\curl"') | Should -BeTrue
             $text.Contains('"%TEMP%\7za\7za.exe" x "%TEMP%\curl\' + ($script:FileCurlWinX64 -replace '\.xz$', '') + '" "-o%TEMP%\curl"') | Should -BeTrue
             $text.Contains('"%TEMP%\curl\curl.exe" --version') | Should -BeTrue
+            # Windows ARM takes the ARM64 archive through the same 7za steps.
+            $text.Contains('with ' + $script:FileCurlWinArm64 + ' and ' + ($script:FileCurlWinArm64 -replace '\.xz$', '') + '.') | Should -BeTrue
             $text | Should -Match '32-bit'
             # curl prompts for the password only without the trailing colon.
             $text.Contains('curl -u user -T file.bin sftp://host/path/') | Should -BeTrue

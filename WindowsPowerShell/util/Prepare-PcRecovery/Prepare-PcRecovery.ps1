@@ -1420,6 +1420,8 @@ HOW TO EXTRACT WHEN tar.exe LACKS xz: WINDOWS 10, WINDOWS 11 21H2 (7za)
   32-bit programs: Windows 10 and 11 run them, but a 64-bit Windows PE
   without 32-bit support cannot start them. There use Hiren's BootCD PE,
   which ships 7-Zip, or unpack on another PC.
+  On Windows ARM use the ARM64 archive the same way: replace both x64
+  names (the .tar.xz and the .tar) with WINARM64FILE and WINARM64TAR.
 
 HOW TO EXTRACT ON LINUX (tar with xz: standard on live images)
     tar -xf LINX64FILE
@@ -1518,7 +1520,7 @@ NOTES
         ('    ' + $script:FileCurlLinuxX64.PadRight($curlWidth) + $script:StaticCurlLinuxX64Sha256)
         ('    ' + $script:FileCurlLinuxArm64.PadRight($curlWidth) + $script:StaticCurlLinuxArm64Sha256)
     ) -join "`n")
-    return Add-TopicReadmeHeader -Text $text.Replace('{FILES}', $curlFiles).Replace('{HASHES}', $curlHashes).Replace('WINX64TAR', ($script:FileCurlWinX64 -replace '\.xz$', '')).Replace('WINX64FILE', $script:FileCurlWinX64).Replace('LINX64FILE', $script:FileCurlLinuxX64).Replace('CABUNDLEHASH', $script:StaticCurlCaBundleSha256).Replace('CURLSRC', $script:StaticCurlReleasesUrl).Replace('CURLTAG', $script:StaticCurlTag).Replace('CURLVER', $script:StaticCurlVersion).Replace('CURLREL', $script:StaticCurlReleased).Replace('SEVENZR', $script:FileSevenZipBootstrap).Replace('SEVENZEXTRA', $script:FileSevenZipExtra).Replace('BBFILE', $script:FileBusyboxLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'curl') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    return Add-TopicReadmeHeader -Text $text.Replace('{FILES}', $curlFiles).Replace('{HASHES}', $curlHashes).Replace('WINX64TAR', ($script:FileCurlWinX64 -replace '\.xz$', '')).Replace('WINX64FILE', $script:FileCurlWinX64).Replace('WINARM64TAR', ($script:FileCurlWinArm64 -replace '\.xz$', '')).Replace('WINARM64FILE', $script:FileCurlWinArm64).Replace('LINX64FILE', $script:FileCurlLinuxX64).Replace('CABUNDLEHASH', $script:StaticCurlCaBundleSha256).Replace('CURLSRC', $script:StaticCurlReleasesUrl).Replace('CURLTAG', $script:StaticCurlTag).Replace('CURLVER', $script:StaticCurlVersion).Replace('CURLREL', $script:StaticCurlReleased).Replace('SEVENZR', $script:FileSevenZipBootstrap).Replace('SEVENZEXTRA', $script:FileSevenZipExtra).Replace('BBFILE', $script:FileBusyboxLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'curl') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline static BusyBox sheet for isos\04-etc\busybox\. Tokens keep the
