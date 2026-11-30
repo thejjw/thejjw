@@ -1814,6 +1814,7 @@ NOTES
 
 # Returns this run's signature record for one redistributable file, or $null.
 function Get-VcRedistFileFact([string]$Name) {
+    if (-not $script:SignedFiles) { return $null }
     @($script:SignedFiles.Values | Where-Object { $_.Name -eq $Name }) | Select-Object -First 1
 }
 
@@ -1870,8 +1871,8 @@ INTEGRITY
   64-hex segment before the file name. Check by hand:
     curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe
     Get-FileHash .\VCREDISTX64 -Algorithm SHA256
-  Both installers are Authenticode-signed by Microsoft Corporation
-  (Microsoft Code Signing PCA 2024, timestamped). This run saw:
+  Both installers carry a valid Authenticode signature by Microsoft
+  Corporation (issued by Microsoft Code Signing PCA, timestamped). This run saw:
 {SIGNATURES}
   PowerShell: Get-AuthenticodeSignature .\VCREDISTX64
   Source page: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
@@ -1880,7 +1881,7 @@ INTEGRITY
     $facts = @{ VCREDISTX64 = (Get-VcRedistFileFact -Name $script:FileVcRedistX64); VCREDISTX86 = (Get-VcRedistFileFact -Name $script:FileVcRedistX86) }
     $text = $text.Replace('{VERSIONX64}', $(if ($facts.VCREDISTX64) { $facts.VCREDISTX64.FileVersion } else { 'not verified this run' }))
     $text = $text.Replace('{VERSIONX86}', $(if ($facts.VCREDISTX86) { $facts.VCREDISTX86.FileVersion } else { 'not verified this run' }))
-    $signatureLines = @(@($facts.VCREDISTX64, $facts.VCREDISTX86) | Where-Object { $_ } | ForEach-Object { '    ' + $_.Name + ': Authenticode ' + $_.Status + ', ' + $_.Subject + ', file version ' + $_.FileVersion })
+    $signatureLines = @(@($facts.VCREDISTX64, $facts.VCREDISTX86) | Where-Object { $_ } | ForEach-Object { '    ' + $_.Name + ': Authenticode ' + $_.Status + ', ' + $_.Subject + ', issued by ' + $_.Issuer + ', file version ' + $_.FileVersion })
     if (-not $signatureLines.Count) { $signatureLines = @('    nothing verified this run (the step failed or has not run).') }
     $text = $text.Replace('{SIGNATURES}', ($signatureLines -join "`r`n"))
     $text = $text.Replace('VCREDISTX64', $script:FileVcRedistX64).Replace('VCREDISTX86', $script:FileVcRedistX86)
@@ -2574,8 +2575,8 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'llamafile Vulkan backend (Linux)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.so'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.so'); AlternateUrl = ''; Hash = '2afa10468220f4f34b44f74c4e0d1598c48a51b512ce0412bade60ff27f19ea7'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Linux x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.so next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 57 MB (56,734,160 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.so' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile Vulkan backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.dll'); AlternateUrl = ''; Hash = '19951044d3aa112ca5ef0121fdfed38a6fd867ee1bdeb9ca31f1c2f0c55f7b80'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Windows x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.dll next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 54 MB (54,422,016 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.dll' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Bonsai-8B (default model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileBonsai; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileBonsai); AlternateUrl = ''; Hash = 'b5f07f0dfaf08391a6e905c022147ae8c2ed26d2a8a2263da4ceb1aab26b3628'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Default model: Prism ML Bonsai-8B, trained end-to-end at 1 bit (8.19B parameters, GGUF Q1_0, about 1.125 bits per weight), bundled with the thin llamafile engine. About 1.2 GB of weights, so it fits almost any AVX x86-64 PC with 4 GB of RAM; Prism ML reports a 70.5 average across six benchmarks. The bundle carries no GPU backend: run it directly for CPU, copy ggml-cuda or ggml-vulkan next to it for GPU, or drive it with llamafile.exe.'; Released = ('Bonsai-8B whitepaper March 2026 (Prism ML); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 1.2 GB (1,202,602,597 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileBonsai + $lfDir + $lfKeep) },
-        [pscustomobject]@{ Name = 'VC++ Redistributable x64 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX64; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX64); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; About = 'Microsoft Visual C++ v14 Redistributable for x64: the C and C++ runtime (vcruntime140.dll, msvcp140.dll, and friends) that tools built with MSVC need, ..\libarchive\ included. One install covers everything built with Visual Studio 2017, 2019, 2022, and 2026; on an ARM64 device it also installs the ARM64 runtime.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 19 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also be Authenticode-signed by Microsoft Corporation.' },
-        [pscustomobject]@{ Name = 'VC++ Redistributable x86 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX86; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX86); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; About = 'Microsoft Visual C++ v14 Redistributable for x86: the same runtime for 32-bit programs, which need the x86 DLLs even on 64-bit Windows. Install it beside the x64 package.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 7 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x86.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also be Authenticode-signed by Microsoft Corporation.' },
+        [pscustomobject]@{ Name = 'VC++ Redistributable x64 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX64; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX64); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x64: the C and C++ runtime (vcruntime140.dll, msvcp140.dll, and friends) that tools built with MSVC need, ..\libarchive\ included. One install covers everything built with Visual Studio 2017, 2019, 2022, and 2026; on an ARM64 device it also installs the ARM64 runtime.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 19 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' },
+        [pscustomobject]@{ Name = 'VC++ Redistributable x86 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX86; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX86); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x86: the same runtime for 32-bit programs, which need the x86 DLLs even on 64-bit Windows. Install it beside the x64 package.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 7 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x86.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' },
         [pscustomobject]@{ Name = 'llamafile weights: Qwen3.8-27B (large model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileQwen; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileQwen); AlternateUrl = ''; Hash = 'd5a367c996054bc360bfeebdc46a1a5f597b3de90adaad3eaa98519fdbdc5582'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Large model: Qwen3.8-27B (text and image input) as a UD-Q4_K_XL quant with an image projector, bundled with the thin engine plus the Linux CUDA and Vulkan backends. The embedded GGUF (17,923,394,624 bytes) is not the file of that name in unsloth/Qwen3.8-27B-GGUF (17,659,407,264 bytes), so the producer of the quant is unconfirmed. Needs about 20 GB of RAM or VRAM. Over 4 GB, so Windows cannot execute it directly: run it through llamafile.exe -m with the bundle member named as bundle@gguf-member (the topic README has the command); Linux can run it directly.'; Released = ('Qwen3.8-27B on Hugging Face since August 2026 (Qwen); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 19.1 GB (19,065,029,719 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileQwen + $lfDir + $lfKeep) }
     )
 }
@@ -2687,43 +2688,53 @@ function Test-SidecarLooksLikeHtml([string]$Path) {
 }
 
 # Resolves the SHA-256 a permalink publishes: the final URL of the redirect
-# chain carries it as the last path segment but one (Microsoft's Visual
-# Studio download CDN). HEAD only, so nothing is downloaded here. Records a
-# failure and returns '' when the chain does not end in such a URL.
+# chain carries it as the last path segment but one. Only Microsoft's Visual
+# Studio download host is accepted: the hash is only as trustworthy as the
+# chain that publishes it, and the signature check needs Microsoft's bytes.
+# HEAD only, so nothing is downloaded here. Returns Hash and the final Url
+# (the download uses that exact URL, so a build that rolls between the two
+# requests cannot split hash and file). Records a failure and returns $null
+# when the chain does not end in such a URL.
 function Get-RedirectExpectedHash([string]$Name, [string]$Url, [string[]]$Manual) {
     $result = Invoke-Cli -Command $script:CurlExe -Arguments @('-s', '-I', '-L', '--fail', '--max-redirs', '5', '--connect-timeout', '30', '-o', 'NUL', '-w', '%{url_effective}', $Url)
     $finalUrl = ([string]$result.StdOut).Trim()
-    if ($result.ExitCode -ne 0 -or $finalUrl -notmatch '/([0-9A-Fa-f]{64})/[^/]+\s*$') {
-        $detail = if ($result.ExitCode -ne 0) { "curl exit $($result.ExitCode)" } else { "final URL $finalUrl carries no SHA-256" }
+    if ($result.ExitCode -ne 0 -or $finalUrl -notmatch '^https://download\.visualstudio\.microsoft\.com/.+/([0-9A-Fa-f]{64})/[^/]+$') {
+        $detail = if ($result.ExitCode -ne 0) { "curl exit $($result.ExitCode)" } else { "the final URL is not a Microsoft download URL carrying a SHA-256 ($finalUrl)" }
         Write-Failure -Name $Name -Detail "Permalink resolution failed: $detail" -Manual $Manual
-        return ''
+        return $null
     }
     $hash = $Matches[1].ToLowerInvariant()
     Write-Detail "Redirect hash for ${Name}: $hash"
-    return $hash
+    return [pscustomobject]@{ Hash = $hash; Url = $finalUrl }
 }
 
-# Describes a file's Authenticode signature: Status, Subject (the signer
-# certificate subject, '' when unsigned), FileVersion, and SignedBy (true
-# when the subject starts with $Signer). The hash is the trust anchor; the
-# chain status is reported for the sheet, since an offline machine may not
-# be able to build the chain. Never throws.
-function Get-FileSignature([string]$Path, [string]$Signer) {
+# Describes a file's Authenticode signature: Status, Subject and Issuer (the
+# signer certificate's, '' when unsigned), FileVersion, and SignedBy. The
+# hash for a Redirect row comes from the same chain that serves the file, so
+# the signature is the independent anchor: SignedBy requires a valid chain
+# (Status Valid), a subject starting with $Signer, and, when $Issuer is
+# given, an issuer starting with it. Never throws.
+function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '') {
     $status = 'UnknownError'
     $subject = ''
+    $certIssuer = ''
     $fileVersion = ''
     try {
         $sig = Get-AuthenticodeSignature -LiteralPath $Path
         $status = [string]$sig.Status
-        if ($sig.SignerCertificate) { $subject = [string]$sig.SignerCertificate.Subject }
+        if ($sig.SignerCertificate) {
+            $subject = [string]$sig.SignerCertificate.Subject
+            $certIssuer = [string]$sig.SignerCertificate.Issuer
+        }
     } catch { }
     try { $fileVersion = [string](Get-Item -LiteralPath $Path).VersionInfo.FileVersion } catch { }
     [pscustomobject]@{
         Name = (Split-Path -Leaf $Path)
         Status = $status
         Subject = $subject
+        Issuer = $certIssuer
         FileVersion = $fileVersion
-        SignedBy = [bool]($subject -and $subject.StartsWith($Signer, [StringComparison]::OrdinalIgnoreCase))
+        SignedBy = [bool]($status -eq 'Valid' -and $subject -and $subject.StartsWith($Signer, [StringComparison]::OrdinalIgnoreCase) -and (-not $Issuer -or $certIssuer.StartsWith($Issuer, [StringComparison]::OrdinalIgnoreCase)))
     }
 }
 
@@ -2741,11 +2752,15 @@ function Save-CatalogRow {
         $expected = Get-RollingExpectedHash -Name $Row.Name -ChecksumUrl $Row.ChecksumUrl -FileName $Row.FileName -Manual @($Row.Check)
         if (-not $expected) { return $false }
     }
+    $downloadUrl = $Row.Url
     if ($Row.HashKind -eq 'Redirect') {
-        $expected = Get-RedirectExpectedHash -Name $Row.Name -Url $Row.Url -Manual @($Row.Check)
-        if (-not $expected) { return $false }
+        $resolved = Get-RedirectExpectedHash -Name $Row.Name -Url $Row.Url -Manual @($Row.Check)
+        if (-not $resolved) { return $false }
+        $expected = $resolved.Hash
+        # The exact URL the hash came from, not the permalink again.
+        $downloadUrl = $resolved.Url
     }
-    $ok = (Save-VerifiedFile -Url $Row.Url -OutFile $outFile -ExpectedHash $expected -AlternateUrl $Row.AlternateUrl -Name $Row.Name)
+    $ok = (Save-VerifiedFile -Url $downloadUrl -OutFile $outFile -ExpectedHash $expected -AlternateUrl $Row.AlternateUrl -Name $Row.Name)
     # Record the hash this file verified against so the readme reuses it
     # instead of re-hashing gigabytes. Skipped-verified files carry the
     # same expected hash, so presence implies a match.
@@ -2755,11 +2770,13 @@ function Save-CatalogRow {
     # A row that names a signer must carry that signature: the bytes already
     # match the published hash, this records who signed and rejects another.
     if ($ok -and $Row.Signer -and (Test-Path -LiteralPath $outFile)) {
-        $signature = Get-FileSignature -Path $outFile -Signer $Row.Signer
+        $signature = Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer
         if (-not $signature.SignedBy) {
             Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
             $script:VerifiedHashes.Remove($outFile)
-            Write-Failure -Name $Row.Name -Detail "The file is not signed by $($Row.Signer) (Authenticode $($signature.Status): $($signature.Subject)); it was removed." -Manual @($Row.Check)
+            # The download already counted the file; a rejected file is a failure only.
+            if ($script:Results.Count -gt 0 -and $script:Results[-1].Name -eq $Row.Name) { $script:Results = @($script:Results | Select-Object -SkipLast 1) }
+            Write-Failure -Name $Row.Name -Detail "The file does not carry a valid $($Row.Signer) signature issued by $($Row.SignerIssuer) (Authenticode $($signature.Status): $($signature.Subject), issued by $($signature.Issuer)); it was removed." -Manual @($Row.Check)
             return $false
         }
         $script:SignedFiles[$outFile] = $signature
