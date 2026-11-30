@@ -1882,9 +1882,9 @@ INTEGRITY
 
 '@
     $facts = @{ VCREDISTX64 = (Get-VcRedistFileFact -Name $script:FileVcRedistX64); VCREDISTX86 = (Get-VcRedistFileFact -Name $script:FileVcRedistX86) }
-    $text = $text.Replace('{VERSIONX64}', $(if ($facts.VCREDISTX64) { $facts.VCREDISTX64.FileVersion } else { 'not verified this run' }))
-    $text = $text.Replace('{VERSIONX86}', $(if ($facts.VCREDISTX86) { $facts.VCREDISTX86.FileVersion } else { 'not verified this run' }))
-    $signatureLines = @(@($facts.VCREDISTX64, $facts.VCREDISTX86) | Where-Object { $_ } | ForEach-Object { '    ' + $_.Name + ': Authenticode ' + $_.Status + ', ' + $_.Subject + ', issued by ' + $_.Issuer + ', file version ' + $_.FileVersion })
+    $text = $text.Replace('{VERSIONX64}', $(if ($facts.VCREDISTX64 -and $facts.VCREDISTX64.FileVersion) { $facts.VCREDISTX64.FileVersion } else { 'not verified this run' }))
+    $text = $text.Replace('{VERSIONX86}', $(if ($facts.VCREDISTX86 -and $facts.VCREDISTX86.FileVersion) { $facts.VCREDISTX86.FileVersion } else { 'not verified this run' }))
+    $signatureLines = @(@($facts.VCREDISTX64, $facts.VCREDISTX86) | Where-Object { $_ } | ForEach-Object { '    ' + $_.Name + ': Authenticode ' + $_.Status + ', ' + $_.Subject + ', issued by ' + $_.Issuer + ', file version ' + $(if ($_.FileVersion) { $_.FileVersion } else { 'unknown' }) })
     if (-not $signatureLines.Count) { $signatureLines = @('    nothing verified this run (the step failed or has not run).') }
     $text = $text.Replace('{SIGNATURES}', ($signatureLines -join "`r`n"))
     $text = $text.Replace('VCREDISTX64', $script:FileVcRedistX64).Replace('VCREDISTX86', $script:FileVcRedistX86)
@@ -2817,9 +2817,15 @@ function Save-CatalogRow {
                     # Interrupted after the move-aside, or with an unverified download in place.
                     try {
                         if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction Stop }
-                        Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction Stop
                     } catch {
-                        $recoveryProblem = 'the file in place could not be replaced'
+                        $recoveryProblem = "the unverified file in place could not be removed ($($_.Exception.Message))"
+                    }
+                    if (-not $recoveryProblem) {
+                        try {
+                            Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction Stop
+                        } catch {
+                            $recoveryProblem = "$previousFile could not be moved back ($($_.Exception.Message))"
+                        }
                     }
                     if ($recoveryProblem) {
                         # Nothing may vouch for a file that is still unverified.

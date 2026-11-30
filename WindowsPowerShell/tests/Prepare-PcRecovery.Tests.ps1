@@ -2293,6 +2293,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $vcrText | Should -Match 'Version:\s+14\.52\.37029\.0'
             $vcrText | Should -Match 'vc_redist\.x64\.exe: Authenticode Valid, CN=Microsoft Corporation, O=Microsoft Corporation, issued by CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation, file version 14\.52\.37029\.0'
             $vcrText | Should -Match '1638 means a'
+            $rootText | Should -Match 'VISUAL C\+\+ RUNTIME \(OFFLINE\)'
+            $rootText.Contains('isos\04-etc\libarchive\ included') | Should -BeTrue
             $imgburnDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'imgburn'
             $imgburnText = [IO.File]::ReadAllText((Join-Path $imgburnDir 'README.txt'))
             $imgburnText | Should -Match '/PORTABLE /SETTINGS'
@@ -2396,6 +2398,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             $winScpText | Should -Match '/script=job\.txt'
             $winScpText | Should -Match 'Tools > Clean Up'
             $isosText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'isos') 'README.txt'))
+            $isosText | Should -Match 'libarchive\\, vcredist\\\.'
+            foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
+                $isosText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
+                $isosText.Contains('04-etc\libarchive\ included') | Should -BeTrue
+            }
             $isosText | Should -Match 'HBCD_PE_x64.iso'
             $isosText | Should -Match 'Windows PE rescue environment'
             $isosText | Should -Match 'Unversioned URL'
@@ -3803,6 +3810,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains('https://github.com/libarchive/libarchive/actions/runs/41124244236') | Should -BeTrue
             $text.Contains($script:FileBsdtarExe) | Should -BeTrue
             $text | Should -Match 'vcruntime140\.dll'
+            $text.Contains('..\vcredist\vc_redist.x64.exe') | Should -BeTrue
+            $text | Should -Match 'cannot run in WinPE'
             $text | Should -Match 'bsdtar\.exe -xf image\.iso'
             $text | Should -Not -Match '\{HEADER\}'
             $blocks = Get-LibarchiveIsosBlocks -Root $root
@@ -4077,7 +4086,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 Test-Path -LiteralPath $out | Should -BeTrue
                 Test-Path -LiteralPath "$out.prev" | Should -BeTrue
                 Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
-                $script:Failures[-1].Detail | Should -Match 'Could not recover the previous build: the file in place could not be replaced'
+                $script:Failures[-1].Detail | Should -Match 'Could not recover the previous build: the unverified file in place could not be removed'
             } finally {
                 $lock.Dispose()
             }
