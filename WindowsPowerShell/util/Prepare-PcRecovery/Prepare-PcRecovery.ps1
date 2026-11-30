@@ -681,7 +681,7 @@ FOLDERS
   04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
-                 winscp\, libarchive\.
+                 winscp\, libarchive\, vcredist\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1990,8 +1990,10 @@ USE (no install, no admin; PowerShell, from this folder)
 REQUIREMENTS
   Windows 10 or newer, x64. The build is static except for the Visual C++
   2015-2022 x64 runtime (vcruntime140.dll): present on most Windows
-  installs, not in a base WinPE. The runtime is in ..\vcredist\ (install
-  vc_redist.x64.exe first), or copy vcruntime140.dll next to the exe. Windows 10
+  installs, not in a base WinPE. On full Windows, install
+  ..\vcredist\vc_redist.x64.exe first; the installer cannot run in WinPE, so
+  there copy vcruntime140.dll from an installed Windows' System32 next to
+  the exe. Windows 10
   1803+ already ships bsdtar as C:\Windows\System32\tar.exe (without the
   other three tools). Linux live images ship bsdtar or GNU tar; nothing
   here is needed there.
@@ -2689,21 +2691,27 @@ function Test-SidecarLooksLikeHtml([string]$Path) {
 
 # Resolves the SHA-256 a permalink publishes: the final URL of the redirect
 # chain carries it as the last path segment but one. Only Microsoft's Visual
-# Studio download host is accepted: the hash is only as trustworthy as the
-# chain that publishes it, and the signature check needs Microsoft's bytes.
-# HEAD only, so nothing is downloaded here. Returns Hash and the final Url
-# (the download uses that exact URL, so a build that rolls between the two
-# requests cannot split hash and file). Records a failure and returns $null
-# when the chain does not end in such a URL.
-function Get-RedirectExpectedHash([string]$Name, [string]$Url, [string[]]$Manual) {
+# Studio download host is accepted, and only a URL that ends in the row's own
+# file name: the hash is only as trustworthy as the chain that publishes it,
+# the signature check needs Microsoft's bytes, and every redistributable is
+# signed by Microsoft. HEAD only, so nothing is downloaded here. Returns Hash
+# and the final Url (the download uses that exact URL, so a build that rolls
+# between the two requests cannot split hash and file). Records a failure and
+# returns $null when the chain does not end in such a URL.
+function Get-RedirectExpectedHash([string]$Name, [string]$Url, [string]$FileName, [string[]]$Manual) {
     $result = Invoke-Cli -Command $script:CurlExe -Arguments @('-s', '-I', '-L', '--fail', '--max-redirs', '5', '--connect-timeout', '30', '-o', 'NUL', '-w', '%{url_effective}', $Url)
     $finalUrl = ([string]$result.StdOut).Trim()
-    if ($result.ExitCode -ne 0 -or $finalUrl -notmatch '^https://download\.visualstudio\.microsoft\.com/.+/([0-9A-Fa-f]{64})/[^/]+$') {
+    if ($result.ExitCode -ne 0 -or $finalUrl -notmatch '^https://download\.visualstudio\.microsoft\.com/.+/([0-9A-Fa-f]{64})/([^/]+)$') {
         $detail = if ($result.ExitCode -ne 0) { "curl exit $($result.ExitCode)" } else { "the final URL is not a Microsoft download URL carrying a SHA-256 ($finalUrl)" }
         Write-Failure -Name $Name -Detail "Permalink resolution failed: $detail" -Manual $Manual
         return $null
     }
     $hash = $Matches[1].ToLowerInvariant()
+    $servedName = $Matches[2]
+    if ($servedName -ine $FileName) {
+        Write-Failure -Name $Name -Detail "Permalink resolution failed: the final URL names $servedName, not $FileName ($finalUrl)" -Manual $Manual
+        return $null
+    }
     Write-Detail "Redirect hash for ${Name}: $hash"
     return [pscustomobject]@{ Hash = $hash; Url = $finalUrl }
 }
@@ -2754,7 +2762,7 @@ function Save-CatalogRow {
     }
     $downloadUrl = $Row.Url
     if ($Row.HashKind -eq 'Redirect') {
-        $resolved = Get-RedirectExpectedHash -Name $Row.Name -Url $Row.Url -Manual @($Row.Check)
+        $resolved = Get-RedirectExpectedHash -Name $Row.Name -Url $Row.Url -FileName $Row.FileName -Manual @($Row.Check)
         if (-not $resolved) { return $false }
         $expected = $resolved.Hash
         # The exact URL the hash came from, not the permalink again.
