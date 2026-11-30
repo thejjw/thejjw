@@ -137,6 +137,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($name in $names) { $name | Should -Match '^\d\d-[A-Za-z]+(\\[a-z0-9-]+)?$' }
         }
 
+        It 'never prints a relative parent path in a catalog About' {
+            # About is printed into isos\README.txt, where ".." would mean the kit root.
+            foreach ($row in (Get-RecoveryCatalog)) {
+                $row.About | Should -Not -Match '\.\.\\'
+            }
+        }
+
         It 'selects the requested netboot variant and Mint HWE rows only' {
             $x64 = Select-CatalogFiles 'x64' 'None'
             $x64 | Should -Contain 'netboot.xyz.iso'
@@ -961,7 +968,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains('curl -u user -O scp://host/path/file.bin') | Should -BeTrue
             $text | Should -Not -Match '-u user:'
             # Windows must call the extracted binary by path; the BusyBox fallback is x86_64 only.
-            $text.Contains('a bare curl runs System32\curl.exe in cmd.exe') | Should -BeTrue
+            $text.Contains('in cmd.exe a bare curl runs System32\curl.exe') | Should -BeTrue
+            $text.Contains('unless the current folder holds the extracted') | Should -BeTrue
             $text.Contains('Invoke-WebRequest') | Should -BeTrue
             $text | Should -Match 'LINUX x86_64 WITHOUT XZ OR TAR'
             $text.Contains('On arm64 there is no fallback here') | Should -BeTrue
@@ -1958,6 +1966,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'libarchive').Version | Should -Be 'not verified this run'
             (Get-TopicReadmeMeta -Topic 'curl').Released | Should -Be '2026-10-22'
             (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be '2022-01-17'
+            (Get-TopicReadmeMeta -Topic 'curl').Note | Should -Match 'x86_64 BusyBox'
+            (Get-TopicReadmeMeta -Topic 'busybox').Note | Should -Match 'x86_64 only'
         }
 
         It 'parses published_at as string or datetime' {
@@ -2430,6 +2440,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'busybox'
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
+            $rootText | Should -Match 'static x86_64 BusyBox'
             $vcrDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirVcRedist
             $vcrText = [IO.File]::ReadAllText((Join-Path $vcrDir 'README.txt'))
             $vcrText | Should -Match 'Version:\s+14\.52\.37029\.0'
