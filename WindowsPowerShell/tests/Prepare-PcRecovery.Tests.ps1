@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -33,7 +33,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         # Resets recorded failures/results between tests.
-        function Reset-State { $script:Failures = @(); $script:Results = @(); $script:UseSudo = $false; $script:VerifiedHashes = @{}; $script:Sidecars = @{}; $script:CopypartyRows = @(); $script:FirefoxRelease = $null; $script:FirefoxResolved = $null; $script:LibarchiveBuild = $null }
+        function Reset-State { $script:Failures = @(); $script:Results = @(); $script:UseSudo = $false; $script:VerifiedHashes = @{}; $script:Sidecars = @{}; $script:CopypartyRows = @(); $script:FirefoxRelease = $null; $script:FirefoxResolved = $null; $script:LibarchiveBuild = $null; $script:SignedFiles = @{} }
     }
 
     Context 'shared constants' {
@@ -100,9 +100,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
         }
 
-        It 'uses only Rolling or Manual for unpinned rows' {
+        It 'uses only Rolling, Manual, or Redirect for unpinned rows' {
             foreach ($row in (Get-RecoveryCatalog | Where-Object { $_.HashKind -ne 'Pinned' })) {
-                $row.HashKind | Should -BeIn @('Rolling', 'Manual')
+                $row.HashKind | Should -BeIn @('Rolling', 'Manual', 'Redirect')
                 $row.Check | Should -Not -BeNullOrEmpty
             }
         }
@@ -2516,6 +2516,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $ffEarly | Should -Match 'Run started:'
             $ffEarly | Should -Match 'Version:\s+unresolved this run'
             ([IO.File]::ReadAllText($cpReadme)) | Should -Match 'Run started:'
+            $vrReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'vcredist') 'README.txt'
+            Test-Path -LiteralPath $vrReadme | Should -BeTrue
+            ([IO.File]::ReadAllText($vrReadme)) | Should -Match 'Version:\s+not verified this run'
         }
 
         It 'does not overwrite an existing live sheet on an interrupted run' {
@@ -3813,6 +3816,120 @@ Describe 'Prepare-PcRecovery.ps1' {
             $blocks | Should -Match 'libarchive bsdtar\.exe \(present, not verified this run\)'
             $blocks | Should -Not -Match 'not present'
             (Get-LibarchiveIsosBlocks -Root (Join-Path $TestDrive 'empty')) | Should -Match 'libarchive tools \(not present\)'
+        }
+    }
+
+    Context 'vcredist' {
+        It 'defines the permalink constants and wires both rows' {
+            $script:DirVcRedist | Should -Be 'vcredist'
+            $script:VcRedistUrlBase | Should -Be 'https://aka.ms/vc14/'
+            $script:FileVcRedistX64 | Should -Be 'vc_redist.x64.exe'
+            $script:FileVcRedistX86 | Should -Be 'vc_redist.x86.exe'
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })
+            $rows.Count | Should -Be 2
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Redirect'
+                $row.Hash | Should -Be ''
+                $row.Url | Should -Be ($script:VcRedistUrlBase + $row.FileName)
+                $row.Signer | Should -Be 'CN=Microsoft Corporation'
+                $row.Check | Should -Match 'aka\.ms/vc14/'
+            }
+            (@($rows.FileName) -join ',') | Should -Be 'vc_redist.x64.exe,vc_redist.x86.exe'
+            (Format-IsoReadmeEntry $rows[0] (Join-Path $TestDrive 'none')) | Should -Match 'Re-verify: Microsoft publishes the SHA-256 in the permalink redirect'
+            (Get-TopicReadmeMeta -Topic 'vcredist').Version | Should -Be 'not verified this run'
+        }
+
+        It 'reads the SHA-256 from the permalink redirect and rejects a chain without one' {
+            Reset-State
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = 'https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe'; StdErr = '' } }
+            Get-RedirectExpectedHash -Name 'vc' -Url 'https://aka.ms/vc14/vc_redist.x64.exe' -Manual @('x') | Should -Be '9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9'
+            Should -Invoke Invoke-Cli -Times 1 -Exactly -ParameterFilter { $Arguments -contains '-I' -and $Arguments -contains '%{url_effective}' -and $Arguments -contains 'https://aka.ms/vc14/vc_redist.x64.exe' }
+            # A final URL without a hash segment, or a failed curl, records a failure.
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = 'https://example.invalid/VC_redist.x64.exe'; StdErr = '' } }
+            Get-RedirectExpectedHash -Name 'vc' -Url 'https://aka.ms/vc14/vc_redist.x64.exe' -Manual @('x') | Should -Be ''
+            $script:Failures[-1].Detail | Should -Match 'carries no SHA-256'
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 6; StdOut = ''; StdErr = 'could not resolve' } }
+            Get-RedirectExpectedHash -Name 'vc' -Url 'https://aka.ms/vc14/vc_redist.x64.exe' -Manual @('x') | Should -Be ''
+            $script:Failures[-1].Detail | Should -Match 'curl exit 6'
+        }
+
+        It 'describes a signature by signer subject and reports the chain status' {
+            $signed = Get-FileSignature -Path (Join-Path $PSHOME 'powershell.exe') -Signer 'CN=Microsoft Windows'
+            $signed.Name | Should -Be 'powershell.exe'
+            $signed.Subject | Should -Match '^CN=Microsoft Windows'
+            $signed.SignedBy | Should -BeTrue
+            $signed.FileVersion | Should -Match '^\d+'
+            # The prefix check tells this binary's signer apart from the redistributable's.
+            (Get-FileSignature -Path (Join-Path $PSHOME 'powershell.exe') -Signer 'CN=Microsoft Corporation').SignedBy | Should -BeFalse
+            $plain = Join-Path $TestDrive 'plain.exe'
+            [IO.File]::WriteAllText($plain, 'not a signed binary')
+            $unsigned = Get-FileSignature -Path $plain -Signer 'CN=Microsoft Corporation'
+            $unsigned.Subject | Should -Be ''
+            $unsigned.SignedBy | Should -BeFalse
+            $unsigned.Status | Should -Not -Be 'Valid'
+            (Get-FileSignature -Path (Join-Path $TestDrive 'missing.exe') -Signer 'CN=Microsoft Corporation').SignedBy | Should -BeFalse
+        }
+
+        It 'downloads a Redirect row against the redirect hash and records its signature' {
+            Reset-State
+            $root = Join-Path $TestDrive 'vcr'
+            $payload = Join-Path $TestDrive 'fake-redist.exe'
+            [IO.File]::WriteAllText($payload, 'fake redistributable')
+            $hash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = ('https://download.visualstudio.microsoft.com/download/pr/id/' + $hash.ToUpperInvariant() + '/VC_redist.x64.exe'); StdErr = '' } }
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $payload -Destination $OutFile; return $true }
+            Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' } } }
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            Test-Path -LiteralPath $out | Should -BeTrue
+            $script:VerifiedHashes[$out] | Should -Be $hash
+            $script:SignedFiles[$out].Name | Should -Be $script:FileVcRedistX64
+            $script:SignedFiles[$out].Status | Should -Be 'Valid'
+            $script:SignedFiles[$out].SignedBy | Should -BeTrue
+            $script:Results[-1].Status | Should -Be 'Downloaded'
+            # A second run skips on the hash and still records the signature.
+            $script:Results = @()
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            $script:Results[-1].Status | Should -Be 'Skipped'
+            $script:SignedFiles[$out].Name | Should -Be $script:FileVcRedistX64
+        }
+
+        It 'removes the file and fails the row when another party signed it' {
+            Reset-State
+            $root = Join-Path $TestDrive 'vcr-evil'
+            $payload = Join-Path $TestDrive 'fake-evil.exe'
+            [IO.File]::WriteAllText($payload, 'someone else')
+            $hash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = ('https://download.visualstudio.microsoft.com/download/pr/id/' + $hash + '/VC_redist.x64.exe'); StdErr = '' } }
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $payload -Destination $OutFile; return $true }
+            Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Evil Corp' } } }
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            Test-Path -LiteralPath $out | Should -BeFalse
+            $script:VerifiedHashes.ContainsKey($out) | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'not signed by CN=Microsoft Corporation.*CN=Evil Corp'
+        }
+
+        It 'builds the sheet with versions and signatures from this run, or the not-verified state' {
+            Reset-State
+            $text = Get-VcRedistReadmeText -RunStartedUtc 'x' -WrittenUtc 'y'
+            $text | Should -Match 'Version:\s+not verified this run'
+            $text | Should -Match 'File version not verified this run\.'
+            $text | Should -Match 'nothing verified this run'
+            $text | Should -Not -Match '\{VERSIONX64\}|\{VERSIONX86\}|\{SIGNATURES\}|\{HEADER\}|VCREDISTX'
+            $text | Should -Match '\.\\vc_redist\.x64\.exe /install /quiet /norestart'
+            $dir = Join-Path $TestDrive 'vcrsheet\isos\04-etc\vcredist'
+            $x64 = Join-Path $dir $script:FileVcRedistX64
+            $script:SignedFiles[$x64] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; FileVersion = '14.52.37029.0'; SignedBy = $true }
+            $text = Get-VcRedistReadmeText -RunStartedUtc 'x' -WrittenUtc 'y'
+            $text | Should -Match 'Version:\s+14\.52\.37029\.0'
+            $text | Should -Match 'vc_redist\.x64\.exe\s+x64 installer, about 19 MB\. File version 14\.52\.37029\.0\.'
+            $text | Should -Match 'vc_redist\.x86\.exe\s+x86 installer, about 7 MB\. File version not verified this run\.'
+            $text | Should -Match 'vc_redist\.x64\.exe: Authenticode Valid, CN=Microsoft Corporation, O=Microsoft Corporation, file version 14\.52\.37029\.0'
+            $text | Should -Match 'Source:\s+https://learn\.microsoft\.com/'
+            (Get-TopicReadmeMeta -Topic 'vcredist').Version | Should -Be '14.52.37029.0'
         }
     }
 

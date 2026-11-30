@@ -17,6 +17,9 @@
     (Qwen3.8-27B), and the standalone GPU backends.
     isos\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
     Windows, built by the libarchive project's own CI.
+    isos\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
+    Redistributable (x64 and x86), verified against the SHA-256 that
+    Microsoft's own permalink redirect publishes and its Authenticode signature.
     Every step is independent: a failed download or build records a failure
     with manual retry directions and the run continues with the next entry.
     The run ends with a summary table plus a consolidated manual-retry block.
@@ -55,7 +58,8 @@
     Catalog: per-row About / Released / SizeNote / Hash / Check entries in
     Get-RecoveryCatalog. Re-pin Pinned rows only, using the checklist in the
     Get-RecoveryCatalog header and each row's Check text; Rolling rows resolve
-    live, Manual rows are handled by dedicated functions. Dates come from
+    live, Redirect rows take the SHA-256 from the permalink's final URL, Manual
+    rows are handled by dedicated functions. Dates come from
     checksum headers, SourceForge file dates, or the project page -- never guess.
     Mint rows (regular and HWE) use mirrors.kernel.org with a Princeton
     AlternateUrl fallback (kernel.org stalls large ISOs).
@@ -297,6 +301,13 @@ $script:LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'
 $script:FileLibarchiveBuild = '.build'
 $script:LibarchiveTools = @('bsdtar.exe', 'bsdcpio.exe', 'bsdunzip.exe', 'bsdcat.exe')
 $script:FileBsdtarExe = 'bsdtar.exe'
+# VC++ Redistributable: the permalinks on the Microsoft Learn page roll to
+# the latest v14 build, and the final download URL carries the file's SHA-256.
+$script:DirVcRedist = 'vcredist'
+$script:VcRedistPage = 'https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist'
+$script:VcRedistUrlBase = 'https://aka.ms/vc14/'
+$script:FileVcRedistX64 = 'vc_redist.x64.exe'
+$script:FileVcRedistX86 = 'vc_redist.x86.exe'
 $script:FileVentoyExe = 'Ventoy2Disk.exe'
 $script:FileFido = 'Fido.ps1'
 $script:FileRufusPatternNote = 'rufus-.*p\.exe'
@@ -443,6 +454,7 @@ function Get-TopicReadmeMeta([string]$Topic) {
             [pscustomobject]@{ Package = 'llamafile (offline local LLM)'; Version = $script:LlamaFileVersion; Released = $script:LlamaFileReleased; Source = ('https://huggingface.co/' + $script:LlamaFileRepo + '/tree/' + $script:LlamaFileRevision); Trust = ('Hugging Face LFS SHA-256 (lfs.oid) at commit ' + $script:LlamaFileRevision.Substring(0, 7) + ', a platform digest of the Mozilla upload, not a publisher-signed checksum; see INTEGRITY'); Note = 'Bonsai-8B is the default model; Qwen3.8-27B needs about 20 GB of RAM or VRAM.' }
         }
         'libarchive' { Get-LibarchiveReadmeMeta }
+        'vcredist' { Get-VcRedistReadmeMeta }
         default { throw "Unknown readme topic: $Topic" }
     }
 }
@@ -572,7 +584,8 @@ STRUCTURE
                      llamafile\ (offline local LLM: Bonsai-8B default,
                      Qwen3.8-27B large, engine, GPU backends),
                      libarchive\ (bsdtar, bsdcpio, bsdunzip, bsdcat for
-                     Windows).
+                     Windows), vcredist\ (Microsoft Visual C++
+                     Redistributable x64 and x86).
   isos\README.txt    Per-folder contents, sizes, and re-verify notes.
 
 WINDOWS 11 ISO
@@ -627,6 +640,14 @@ ARCHIVE TOOL (BSDTAR)
   cpio, rar, iso, cab, lha, and more, and writes tar, zip, cpio, and plain
   iso. Windows 10 1803+ also ships bsdtar as C:\Windows\System32\tar.exe.
   The topic README has the commands and the Visual C++ runtime caveat.
+
+VISUAL C++ RUNTIME (OFFLINE)
+  isos\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
+  Redistributable for x64 and x86: the runtime (vcruntime140.dll,
+  msvcp140.dll) that MSVC-built tools need, ..\libarchive\ included. Each
+  file is verified against the SHA-256 in Microsoft's own permalink redirect
+  and its Microsoft signature. Install with the sheet's /install /quiet
+  /norestart command (needs admin).
 "@
 }
 
@@ -1791,6 +1812,81 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('LFTREE', $script:LlamaFileTreeUrl).Replace('LFDOC', $script:LlamaFileDocUrl).Replace('LFREV', $script:LlamaFileRevision).Replace('LFENGINE', $script:FileLlamaFileEngine).Replace('LFEXE', $script:FileLlamaFileExe).Replace('BONSAI', $script:FileLlamaFileBonsai).Replace('QWENGGUF', $script:FileLlamaFileQwenGguf).Replace('QWENMM', $script:FileLlamaFileQwenMmproj).Replace('QWEN', $script:FileLlamaFileQwen) -Meta (Get-TopicReadmeMeta -Topic 'llamafile') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
+# Returns this run's signature record for one redistributable file, or $null.
+function Get-VcRedistFileFact([string]$Name) {
+    @($script:SignedFiles.Values | Where-Object { $_.Name -eq $Name }) | Select-Object -First 1
+}
+
+# Builds the VC++ Redistributable sheet header data: the version of the x64
+# installer verified this run, or the not-verified state.
+function Get-VcRedistReadmeMeta {
+    $x64 = Get-VcRedistFileFact -Name $script:FileVcRedistX64
+    $version = if ($x64 -and $x64.FileVersion) { $x64.FileVersion } else { 'not verified this run' }
+    [pscustomobject]@{ Package = 'Microsoft Visual C++ Redistributable (x64 and x86)'; Version = $version; Released = 'Rolling: the latest v14 build, re-resolved every run'; Source = $script:VcRedistPage; Trust = 'SHA-256 from Microsoft''s permalink redirect + Authenticode (Microsoft Corporation); see INTEGRITY'; Note = 'Needs admin to install; the x64 package also installs the ARM64 runtime on ARM64 devices.' }
+}
+
+function Get-VcRedistReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+MICROSOFT VISUAL C++ REDISTRIBUTABLE (OFFLINE)
+=============================================
+{HEADER}
+
+FILES
+  VCREDISTX64  x64 installer, about 19 MB. File version {VERSIONX64}.
+  VCREDISTX86  x86 installer, about 7 MB. File version {VERSIONX86}.
+  Both are the latest v14 build: the permalink on the Microsoft Learn page
+  rolls, so re-running the script refreshes them. Hashes are in
+  ..\..\README.txt.
+
+USE (needs admin; installs system-wide)
+  .\VCREDISTX64 /install /quiet /norestart
+  .\VCREDISTX86 /install /quiet /norestart
+  /quiet shows nothing and needs no input; /passive shows a progress bar;
+  without either the installer asks. /norestart suppresses the restart the
+  installer may request; a pending restart can wait. Other options: /repair,
+  /uninstall, /layout (copies the package instead of installing it), /log
+  <file> (the default log lands in %TEMP%); run one with /? for the list.
+  Exit code 0 means done; 3010 means done, restart wanted.
+  The bsdtar tools in ..\libarchive\ need this runtime (vcruntime140.dll).
+
+WHICH RUNTIME
+  - The v14 runtime (14.x) serves everything built with Visual Studio 2017,
+    2019, 2022, and 2026: the latest build is a superset of the older ones,
+    so installing it never breaks an older program.
+  - The latest build supports Windows 10 and 11 and Windows Server 2016,
+    2019, 2022, and 2025. Older Windows needs an older build (Dev Essentials).
+  - The Visual Studio 2015 runtime (14.0.24212) is no longer supported; apps
+    built with it run on the v14 runtime above. The 2013, 2012, 2010, 2008,
+    and 2005 runtimes are separate products that install side by side and
+    are not in this kit; the source page links them.
+  - Architecture must match the system: the x64 installer refuses 32-bit
+    Windows; the x86 one serves 32-bit programs on any Windows. On Windows
+    on ARM use the x64 installer: it installs the ARM64 runtime as well.
+
+INTEGRITY
+  Microsoft publishes no checksum file, but the permalink is the check: it
+  redirects to a download URL whose path carries the file's SHA-256 as the
+  64-hex segment before the file name. Check by hand:
+    curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe
+    Get-FileHash .\VCREDISTX64 -Algorithm SHA256
+  Both installers are Authenticode-signed by Microsoft Corporation
+  (Microsoft Code Signing PCA 2024, timestamped). This run saw:
+{SIGNATURES}
+  PowerShell: Get-AuthenticodeSignature .\VCREDISTX64
+  Source page: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+
+'@
+    $facts = @{ VCREDISTX64 = (Get-VcRedistFileFact -Name $script:FileVcRedistX64); VCREDISTX86 = (Get-VcRedistFileFact -Name $script:FileVcRedistX86) }
+    $text = $text.Replace('{VERSIONX64}', $(if ($facts.VCREDISTX64) { $facts.VCREDISTX64.FileVersion } else { 'not verified this run' }))
+    $text = $text.Replace('{VERSIONX86}', $(if ($facts.VCREDISTX86) { $facts.VCREDISTX86.FileVersion } else { 'not verified this run' }))
+    $signatureLines = @(@($facts.VCREDISTX64, $facts.VCREDISTX86) | Where-Object { $_ } | ForEach-Object { '    ' + $_.Name + ': Authenticode ' + $_.Status + ', ' + $_.Subject + ', file version ' + $_.FileVersion })
+    if (-not $signatureLines.Count) { $signatureLines = @('    nothing verified this run (the step failed or has not run).') }
+    $text = $text.Replace('{SIGNATURES}', ($signatureLines -join "`r`n"))
+    $text = $text.Replace('VCREDISTX64', $script:FileVcRedistX64).Replace('VCREDISTX86', $script:FileVcRedistX86)
+    return Add-TopicReadmeHeader -Text $text -Meta (Get-VcRedistReadmeMeta) -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
 # Builds the libarchive sheet header data: the build verified this run, or
 # the not-verified state when the step failed or has not run yet.
 function Get-LibarchiveReadmeMeta {
@@ -1893,8 +1989,8 @@ USE (no install, no admin; PowerShell, from this folder)
 REQUIREMENTS
   Windows 10 or newer, x64. The build is static except for the Visual C++
   2015-2022 x64 runtime (vcruntime140.dll): present on most Windows
-  installs, not in a base WinPE. The runtime is redistributable; copy
-  vcruntime140.dll next to the exe when a target lacks it. Windows 10
+  installs, not in a base WinPE. The runtime is in ..\vcredist\ (install
+  vc_redist.x64.exe first), or copy vcruntime140.dll next to the exe. Windows 10
   1803+ already ships bsdtar as C:\Windows\System32\tar.exe (without the
   other three tools). Linux live images ship bsdtar or GNU tar; nothing
   here is needed there.
@@ -2478,17 +2574,22 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'llamafile Vulkan backend (Linux)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.so'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.so'); AlternateUrl = ''; Hash = '2afa10468220f4f34b44f74c4e0d1598c48a51b512ce0412bade60ff27f19ea7'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Linux x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.so next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 57 MB (56,734,160 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.so' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile Vulkan backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.dll'); AlternateUrl = ''; Hash = '19951044d3aa112ca5ef0121fdfed38a6fd867ee1bdeb9ca31f1c2f0c55f7b80'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Windows x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.dll next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 54 MB (54,422,016 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.dll' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Bonsai-8B (default model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileBonsai; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileBonsai); AlternateUrl = ''; Hash = 'b5f07f0dfaf08391a6e905c022147ae8c2ed26d2a8a2263da4ceb1aab26b3628'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Default model: Prism ML Bonsai-8B, trained end-to-end at 1 bit (8.19B parameters, GGUF Q1_0, about 1.125 bits per weight), bundled with the thin llamafile engine. About 1.2 GB of weights, so it fits almost any AVX x86-64 PC with 4 GB of RAM; Prism ML reports a 70.5 average across six benchmarks. The bundle carries no GPU backend: run it directly for CPU, copy ggml-cuda or ggml-vulkan next to it for GPU, or drive it with llamafile.exe.'; Released = ('Bonsai-8B whitepaper March 2026 (Prism ML); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 1.2 GB (1,202,602,597 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileBonsai + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'VC++ Redistributable x64 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX64; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX64); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; About = 'Microsoft Visual C++ v14 Redistributable for x64: the C and C++ runtime (vcruntime140.dll, msvcp140.dll, and friends) that tools built with MSVC need, ..\libarchive\ included. One install covers everything built with Visual Studio 2017, 2019, 2022, and 2026; on an ARM64 device it also installs the ARM64 runtime.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 19 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also be Authenticode-signed by Microsoft Corporation.' },
+        [pscustomobject]@{ Name = 'VC++ Redistributable x86 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX86; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX86); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; About = 'Microsoft Visual C++ v14 Redistributable for x86: the same runtime for 32-bit programs, which need the x86 DLLs even on 64-bit Windows. Install it beside the x64 package.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 7 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x86.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also be Authenticode-signed by Microsoft Corporation.' },
         [pscustomobject]@{ Name = 'llamafile weights: Qwen3.8-27B (large model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileQwen; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileQwen); AlternateUrl = ''; Hash = 'd5a367c996054bc360bfeebdc46a1a5f597b3de90adaad3eaa98519fdbdc5582'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Large model: Qwen3.8-27B (text and image input) as a UD-Q4_K_XL quant with an image projector, bundled with the thin engine plus the Linux CUDA and Vulkan backends. The embedded GGUF (17,923,394,624 bytes) is not the file of that name in unsloth/Qwen3.8-27B-GGUF (17,659,407,264 bytes), so the producer of the quant is unconfirmed. Needs about 20 GB of RAM or VRAM. Over 4 GB, so Windows cannot execute it directly: run it through llamafile.exe -m with the bundle member named as bundle@gguf-member (the topic README has the command); Linux can run it directly.'; Released = ('Qwen3.8-27B on Hugging Face since August 2026 (Qwen); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 19.1 GB (19,065,029,719 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileQwen + $lfDir + $lfKeep) }
     )
 }
 
 # Verified hashes recorded during this run, keyed by full path. Pinned rows
-# are verified by the download engine; Rolling rows resolve live. The readme
-# reuses these instead of re-hashing gigabytes on every run.
+# are verified by the download engine; Rolling and Redirect rows resolve
+# live. The readme reuses these instead of re-hashing gigabytes on every run.
 $script:VerifiedHashes = @{}
 # Sidecars fetched this run, keyed by ISO path. Listed in the readme so the
 # reader knows the publisher's own checksum file sits next to the ISO.
 $script:Sidecars = @{}
+# Signature records of this run for rows that name a signer (keyed by path):
+# Authenticode status, signer subject, and file version, for the sheets.
+$script:SignedFiles = @{}
 
 # Builds one readme block for a catalog row. Uses the hash verified during
 # this run when available; otherwise falls back to the catalog hash for
@@ -2585,8 +2686,50 @@ function Test-SidecarLooksLikeHtml([string]$Path) {
     return ($text.Length -gt 0 -and $text[0] -eq '<')
 }
 
+# Resolves the SHA-256 a permalink publishes: the final URL of the redirect
+# chain carries it as the last path segment but one (Microsoft's Visual
+# Studio download CDN). HEAD only, so nothing is downloaded here. Records a
+# failure and returns '' when the chain does not end in such a URL.
+function Get-RedirectExpectedHash([string]$Name, [string]$Url, [string[]]$Manual) {
+    $result = Invoke-Cli -Command $script:CurlExe -Arguments @('-s', '-I', '-L', '--fail', '--max-redirs', '5', '--connect-timeout', '30', '-o', 'NUL', '-w', '%{url_effective}', $Url)
+    $finalUrl = ([string]$result.StdOut).Trim()
+    if ($result.ExitCode -ne 0 -or $finalUrl -notmatch '/([0-9A-Fa-f]{64})/[^/]+\s*$') {
+        $detail = if ($result.ExitCode -ne 0) { "curl exit $($result.ExitCode)" } else { "final URL $finalUrl carries no SHA-256" }
+        Write-Failure -Name $Name -Detail "Permalink resolution failed: $detail" -Manual $Manual
+        return ''
+    }
+    $hash = $Matches[1].ToLowerInvariant()
+    Write-Detail "Redirect hash for ${Name}: $hash"
+    return $hash
+}
+
+# Describes a file's Authenticode signature: Status, Subject (the signer
+# certificate subject, '' when unsigned), FileVersion, and SignedBy (true
+# when the subject starts with $Signer). The hash is the trust anchor; the
+# chain status is reported for the sheet, since an offline machine may not
+# be able to build the chain. Never throws.
+function Get-FileSignature([string]$Path, [string]$Signer) {
+    $status = 'UnknownError'
+    $subject = ''
+    $fileVersion = ''
+    try {
+        $sig = Get-AuthenticodeSignature -LiteralPath $Path
+        $status = [string]$sig.Status
+        if ($sig.SignerCertificate) { $subject = [string]$sig.SignerCertificate.Subject }
+    } catch { }
+    try { $fileVersion = [string](Get-Item -LiteralPath $Path).VersionInfo.FileVersion } catch { }
+    [pscustomobject]@{
+        Name = (Split-Path -Leaf $Path)
+        Status = $status
+        Subject = $subject
+        FileVersion = $fileVersion
+        SignedBy = [bool]($subject -and $subject.StartsWith($Signer, [StringComparison]::OrdinalIgnoreCase))
+    }
+}
+
 # Downloads one catalog row into its category folder. Selects Rolling hashes
-# live; Pinned rows verify against the catalog hash. Never throws.
+# live; Redirect rows read the hash from the permalink's final URL; Pinned
+# rows verify against the catalog hash. Never throws.
 function Save-CatalogRow {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param($Row, [string]$Root)
@@ -2598,12 +2741,28 @@ function Save-CatalogRow {
         $expected = Get-RollingExpectedHash -Name $Row.Name -ChecksumUrl $Row.ChecksumUrl -FileName $Row.FileName -Manual @($Row.Check)
         if (-not $expected) { return $false }
     }
+    if ($Row.HashKind -eq 'Redirect') {
+        $expected = Get-RedirectExpectedHash -Name $Row.Name -Url $Row.Url -Manual @($Row.Check)
+        if (-not $expected) { return $false }
+    }
     $ok = (Save-VerifiedFile -Url $Row.Url -OutFile $outFile -ExpectedHash $expected -AlternateUrl $Row.AlternateUrl -Name $Row.Name)
     # Record the hash this file verified against so the readme reuses it
     # instead of re-hashing gigabytes. Skipped-verified files carry the
     # same expected hash, so presence implies a match.
     if ($ok -and $expected -and (Test-Path -LiteralPath $outFile)) {
         $script:VerifiedHashes[$outFile] = $expected.ToLowerInvariant()
+    }
+    # A row that names a signer must carry that signature: the bytes already
+    # match the published hash, this records who signed and rejects another.
+    if ($ok -and $Row.Signer -and (Test-Path -LiteralPath $outFile)) {
+        $signature = Get-FileSignature -Path $outFile -Signer $Row.Signer
+        if (-not $signature.SignedBy) {
+            Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+            $script:VerifiedHashes.Remove($outFile)
+            Write-Failure -Name $Row.Name -Detail "The file is not signed by $($Row.Signer) (Authenticode $($signature.Status): $($signature.Subject)); it was removed." -Manual @($Row.Check)
+            return $false
+        }
+        $script:SignedFiles[$outFile] = $signature
     }
     # Fetch the publisher's checksum sidecar next to the ISO when the row
     # names one (a few KB against gigabytes). Best effort: a missing sidecar
@@ -4069,6 +4228,7 @@ function Write-PlanTable {
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: engine, Bonsai-8B (default) and Qwen3.8-27B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under isos\04-etc\{1}\ (Hugging Face commit {2})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7))
     Write-Detail "libarchive: bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows from the project's own CI (latest release commit; the latest green master run only when that artifact has expired and nothing is installed); needs GH_TOKEN."
+    Write-Detail "VC++ Redistributable: latest v14 x64 and x86 installers from Microsoft's permalinks (SHA-256 read from the redirect, Authenticode-checked)."
     Write-Detail 'Windows 11 ISO resolved live through Fido; Tiny11 built from it with -Elevate.'
     $rows = Get-RecoveryCatalog | Where-Object {
         (($_.NetbootVariant -eq '') -or ($_.NetbootVariant -eq $NetbootArch)) -and
@@ -4149,6 +4309,7 @@ function Invoke-PreparePcRecovery {
         $script:FirefoxRelease = $null
         $script:FirefoxResolved = $null
         $script:LibarchiveBuild = $null
+        $script:SignedFiles = @{}
         Initialize-ElevationState -Elevate:$Elevate
         Initialize-Directory -Path $Root
         Initialize-Directory -Path (Join-Path $Root $script:DirTools)
@@ -4174,6 +4335,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFonts)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLlamaFile)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirVcRedist)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -4203,6 +4365,10 @@ function Invoke-PreparePcRecovery {
         if (-not (Test-Path -LiteralPath $laReadmePath)) {
             Write-ReadmeFile -Path $laReadmePath -Text (Get-LibarchiveReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         }
+        $vrReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirVcRedist) $script:FileReadme
+        if (-not (Test-Path -LiteralPath $vrReadmePath)) {
+            Write-ReadmeFile -Path $vrReadmePath -Text (Get-VcRedistReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        }
         Write-Step 'Ventoy media tool'
         Invoke-SafeStep -Name 'Ventoy' -Manual @('See the failure message above for the manual Ventoy steps.') -Body {
             Install-Ventoy -Root $Root -CleanDownloads:$CleanDownloads | Out-Null
@@ -4218,6 +4384,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCopyparty) $script:FileReadme) -Text (Get-CopypartyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
         Write-Step 'Catalog ISOs (netboot first)'
         Save-CatalogIsos -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe
+        Write-ReadmeFile -Path $vrReadmePath -Text (Get-VcRedistReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
         Write-Step 'ImgBurn portable (04-etc)'
         Invoke-SafeStep -Name 'ImgBurn' -Manual @('Place the ImgBurn payload files in isos\04-etc\imgburn\bin\ by hand; the next run verifies them.') -Body {
             Install-ImgBurnPortable -Root $Root | Out-Null
