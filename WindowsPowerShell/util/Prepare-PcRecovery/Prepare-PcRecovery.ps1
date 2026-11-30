@@ -2736,12 +2736,16 @@ function Get-RedirectExpectedHash([string]$Name, [string]$Url, [string]$FileName
 # given, an issuer starting with it. Never throws.
 function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '') {
     $status = 'UnknownError'
+    # Checked is $false only when Get-AuthenticodeSignature itself failed: UnknownError is
+    # also its real verdict for a file WinVerifyTrust does not recognise (junk under an .exe name).
+    $checked = $false
     $subject = ''
     $certIssuer = ''
     $fileVersion = ''
     try {
         $sig = Get-AuthenticodeSignature -LiteralPath $Path
         $status = [string]$sig.Status
+        $checked = $true
         if ($sig.SignerCertificate) {
             $subject = [string]$sig.SignerCertificate.Subject
             $certIssuer = [string]$sig.SignerCertificate.Issuer
@@ -2755,6 +2759,7 @@ function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '')
         Issuer = $certIssuer
         FileVersion = $fileVersion
         SignedBy = [bool]($status -eq 'Valid' -and $subject -and $subject.StartsWith($Signer, [StringComparison]::OrdinalIgnoreCase) -and (-not $Issuer -or $certIssuer.StartsWith($Issuer, [StringComparison]::OrdinalIgnoreCase)))
+        Checked = $checked
     }
 }
 
@@ -2930,7 +2935,7 @@ function Save-CatalogRow {
                 if (Test-Path -LiteralPath "$markerPath.prev") { try { $savedRecord = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $savedRecord = $null } }
                 $keepIt = $false
                 $matchedRecord = ''
-                $unknown = ($null -eq $recorded) -or ($null -eq $savedRecord) -or ($existing.Status -eq 'UnknownError')
+                $unknown = ($null -eq $recorded) -or ($null -eq $savedRecord) -or (-not $existing.Checked)
                 if ($existing.SignedBy -and -not $unknown) {
                     if ($recorded) { try { if (Test-LocalFileHash -Path $outFile -ExpectedHash $recorded) { $keepIt = $true; $matchedRecord = 'marker' } } catch { $unknown = $true } }
                     if (-not $keepIt -and -not $unknown -and $savedRecord) { try { if (Test-LocalFileHash -Path $outFile -ExpectedHash $savedRecord) { $keepIt = $true; $matchedRecord = 'saved' } } catch { $unknown = $true } }

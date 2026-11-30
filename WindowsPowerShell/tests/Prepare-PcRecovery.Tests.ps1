@@ -4253,6 +4253,18 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:Failures.Count | Should -Be 1
             Remove-Item -LiteralPath "$out.resolved" -Recurse -Force
             Remove-Item -LiteralPath "$out.resolved.prev", "$out.prev" -Force -ErrorAction SilentlyContinue
+            # A signature check that cannot run is unknown: the build and its records stay, and the row fails.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination $out
+            [IO.File]::WriteAllText("$out.resolved", $oldHash)
+            [IO.File]::WriteAllText("$out.resolved.prev", $oldHash)
+            Mock Get-AuthenticodeSignature { throw 'locked' }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved.prev").Trim() | Should -Be $oldHash
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[-1].Detail | Should -Match 'Could not read the signature or record of the file in place'
             # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State
             Copy-Item -LiteralPath $old -Destination $out
@@ -4361,6 +4373,23 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
             Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
+        }
+
+        It 'deletes a damaged file in place that the real signature check rejects, instead of failing on it forever' {
+            Reset-State
+            $root = Join-Path $TestDrive 'vcr-junk'
+            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
+            $newHash = 'ab' * 32
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = ('https://download.visualstudio.microsoft.com/download/pr/id/' + $newHash.ToUpperInvariant() + '/VC_redist.x64.exe'); StdErr = '' } }
+            Mock Invoke-FileDownload { return $false }
+            New-Item -ItemType Directory -Path (Split-Path -Parent $out) -Force | Out-Null
+            [IO.File]::WriteAllText($out, 'this is not an executable')
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            Test-Path -LiteralPath $out | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[-1].Detail | Should -Not -Match 'Could not read'
         }
 
         It 'restores a saved record to the build it describes, keeps it when a rewrite fails, and ignores a mismatching one' {
