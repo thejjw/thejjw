@@ -4167,8 +4167,21 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
             ($script:details -join "`n") | Should -Match 'Put the previous build back from \.prev; no record of it survived, so it is not kept as the previous build'
+            # A saved record that describes another file is no record: the restored build is not kept, and the record goes.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            [IO.File]::WriteAllText("$out.resolved.prev", ('ef' * 32))
+            Mock Get-AuthenticodeSignature $msSig
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $newHash); StdErr = '' } }
+            $script:details = @()
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            Test-Path -LiteralPath $out | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
+            ($script:details -join "`n") | Should -Match 'Put the previous build back from \.prev; no record of it survived'
             # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State
+            Copy-Item -LiteralPath $old -Destination $out
+            [IO.File]::WriteAllText("$out.resolved", $oldHash)
             Mock Get-AuthenticodeSignature $msSig
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
             Save-CatalogRow -Row $row -Root $root | Should -BeTrue
@@ -4336,6 +4349,25 @@ Describe 'Prepare-PcRecovery.ps1' {
             # The write works again: the record is back on the old build and the saved copy goes.
             $script:markerFails = $false
             $script:blockSavedMove = $false
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
+            # A stale marker beside the saved record of the build in place: the saved record decides,
+            # so a failed update brings the old build and its record back.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination $out
+            [IO.File]::WriteAllText("$out.resolved", ('ef' * 32))
+            [IO.File]::WriteAllText("$out.resolved.prev", $oldHash)
+            $script:markerFails = $true
+            $script:details = @()
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved.prev").Trim() | Should -Be $oldHash
+            ($script:details -join "`n") | Should -Match 'The previous build was put back; its saved record \(\.resolved\.prev\) is kept and restored when it can be written'
+            $script:markerFails = $false
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             (& $hashOf) | Should -Be $oldHash
             (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
