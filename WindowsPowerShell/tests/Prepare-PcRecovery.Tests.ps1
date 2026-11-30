@@ -4160,10 +4160,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             Copy-Item -LiteralPath $old -Destination "$out.prev"
             Mock Get-AuthenticodeSignature $badSig
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 6; StdOut = ''; StdErr = 'offline' } }
+            Mock Write-Detail { $script:details += $Text }
+            $script:details = @()
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             (& $hashOf) | Should -Be $oldHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            ($script:details -join "`n") | Should -Match 'Put the previous build back from \.prev; no record of it survived, so it is not kept as the previous build'
             # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State
             Mock Get-AuthenticodeSignature $msSig
@@ -4315,7 +4318,14 @@ Describe 'Prepare-PcRecovery.ps1' {
             $real = ${function:Set-ResolvedMarker}
             $script:markerFails = $true
             Mock Set-ResolvedMarker { param($OutFile, $Hash) if ($script:markerFails) { return $false } else { return (& $real -OutFile $OutFile -Hash $Hash) } }
+            # The saved record cannot even be renamed back onto the build: it still decides what is kept.
+            $script:blockSavedMove = $true
+            Mock Move-Item { if ([IO.File]::Exists([string]$Destination)) { [IO.File]::Delete([string]$Destination) }; [IO.File]::Move([string]$LiteralPath, [string]$Destination) }
+            Mock Move-Item { throw 'locked' } -ParameterFilter { $script:blockSavedMove -and $LiteralPath -eq "$out.resolved.prev" }
+            Mock Write-Detail { $script:details += $Text }
+            $script:details = @()
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            ($script:details -join "`n") | Should -Match 'The previous build was put back; its saved record \(\.resolved\.prev\) is kept and restored when it can be written'
             (& $hashOf) | Should -Be $oldHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
@@ -4325,6 +4335,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             # The write works again: the record is back on the old build and the saved copy goes.
             $script:markerFails = $false
+            $script:blockSavedMove = $false
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             (& $hashOf) | Should -Be $oldHash
             (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
