@@ -4108,6 +4108,69 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath $out | Should -BeTrue
         }
 
+        It 'records a restored previous build only when its signature still confirms, and survives a marker it cannot write' {
+            Reset-State
+            $root = Join-Path $TestDrive 'vcr-sigmarker'
+            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
+            $old = Join-Path $TestDrive 'old3.exe'
+            [IO.File]::WriteAllText($old, 'old build')
+            $oldHash = (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant()
+            $newHash = 'ab' * 32
+            $hashOf = { (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant() }
+            $msSig = { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation' } } }
+            $badSig = { [pscustomobject]@{ Status = 'HashMismatch'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation' } } }
+            $urlFor = { param($h) 'https://download.visualstudio.microsoft.com/download/pr/id/' + $h.ToUpperInvariant() + '/VC_redist.x64.exe' }
+            Mock Get-AuthenticodeSignature $msSig
+            New-Item -ItemType Directory -Path (Split-Path -Parent $out) -Force | Out-Null
+            Copy-Item -LiteralPath $old -Destination $out
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            # Startup recovery puts a .prev back but does not record it when its signature no longer confirms.
+            Remove-Item -LiteralPath $out, "$out.resolved" -Force
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            Mock Get-AuthenticodeSignature $badSig
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 6; StdOut = ''; StdErr = 'offline' } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            # The rollback after a failed update does the same: the old build is genuine when it is
+            # moved aside, and its signature check fails when it comes back.
+            Reset-State
+            Mock Get-AuthenticodeSignature $msSig
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            $script:sigOk = $true
+            Mock Get-AuthenticodeSignature { if ($script:sigOk) { & $msSig } else { & $badSig } }
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $newHash); StdErr = '' } }
+            Mock Invoke-FileDownload { $script:sigOk = $false; return $false }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            # A marker that cannot be written is bookkeeping, not a failure.
+            Reset-State
+            $script:sigOk = $true
+            New-Item -ItemType Directory -Path "$out.resolved" | Out-Null
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            $script:Results[-1].Status | Should -Be 'Skipped'
+            $script:Failures.Count | Should -Be 0
+            Test-Path -LiteralPath "$out.resolved" -PathType Container | Should -BeTrue
+            Remove-Item -LiteralPath "$out.resolved" -Recurse -Force
+            # Under -WhatIf an unsigned file in place is neither judged nor touched.
+            Reset-State
+            Mock Get-AuthenticodeSignature $badSig
+            Save-CatalogRow -Row $row -Root $root -WhatIf | Should -BeTrue
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            $script:Failures.Count | Should -Be 0
+        }
+
         It 'builds the sheet with versions and signatures from this run, or the not-verified state' {
             Reset-State
             $text = Get-VcRedistReadmeText -RunStartedUtc 'x' -WrittenUtc 'y'

@@ -644,7 +644,7 @@ ARCHIVE TOOL (BSDTAR)
 VISUAL C++ RUNTIME (OFFLINE)
   isos\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
   Redistributable for x64 and x86: the runtime (vcruntime140.dll,
-  msvcp140.dll) that MSVC-built tools need, ..\libarchive\ included. Each
+  msvcp140.dll) that MSVC-built tools need, isos\04-etc\libarchive\ included. Each
   file is verified against the SHA-256 in Microsoft's own permalink redirect
   and its Microsoft signature. Install with the sheet's /install /quiet
   /norestart command (needs admin).
@@ -2588,7 +2588,7 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'llamafile Vulkan backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.dll'); AlternateUrl = ''; Hash = '19951044d3aa112ca5ef0121fdfed38a6fd867ee1bdeb9ca31f1c2f0c55f7b80'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Windows x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.dll next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 54 MB (54,422,016 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.dll' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Bonsai-8B (default model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileBonsai; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileBonsai); AlternateUrl = ''; Hash = 'b5f07f0dfaf08391a6e905c022147ae8c2ed26d2a8a2263da4ceb1aab26b3628'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Default model: Prism ML Bonsai-8B, trained end-to-end at 1 bit (8.19B parameters, GGUF Q1_0, about 1.125 bits per weight), bundled with the thin llamafile engine. About 1.2 GB of weights, so it fits almost any AVX x86-64 PC with 4 GB of RAM; Prism ML reports a 70.5 average across six benchmarks. The bundle carries no GPU backend: run it directly for CPU, copy ggml-cuda or ggml-vulkan next to it for GPU, or drive it with llamafile.exe.'; Released = ('Bonsai-8B whitepaper March 2026 (Prism ML); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 1.2 GB (1,202,602,597 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileBonsai + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Qwen3.8-27B (large model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileQwen; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileQwen); AlternateUrl = ''; Hash = 'd5a367c996054bc360bfeebdc46a1a5f597b3de90adaad3eaa98519fdbdc5582'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Large model: Qwen3.8-27B (text and image input) as a UD-Q4_K_XL quant with an image projector, bundled with the thin engine plus the Linux CUDA and Vulkan backends. The embedded GGUF (17,923,394,624 bytes) is not the file of that name in unsloth/Qwen3.8-27B-GGUF (17,659,407,264 bytes), so the producer of the quant is unconfirmed. Needs about 20 GB of RAM or VRAM. Over 4 GB, so Windows cannot execute it directly: run it through llamafile.exe -m with the bundle member named as bundle@gguf-member (the topic README has the command); Linux can run it directly.'; Released = ('Qwen3.8-27B on Hugging Face since August 2026 (Qwen); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 19.1 GB (19,065,029,719 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileQwen + $lfDir + $lfKeep) },
-        [pscustomobject]@{ Name = 'VC++ Redistributable x64 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX64; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX64); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x64: the C and C++ runtime (vcruntime140.dll, msvcp140.dll, and friends) that tools built with MSVC need, ..\libarchive\ included. One install covers everything built with Visual Studio 2017, 2019, 2022, and 2026; on an ARM64 device it also installs the ARM64 runtime.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 19 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' },
+        [pscustomobject]@{ Name = 'VC++ Redistributable x64 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX64; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX64); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x64: the C and C++ runtime (vcruntime140.dll, msvcp140.dll, and friends) that tools built with MSVC need, 04-etc\libarchive\ included. One install covers everything built with Visual Studio 2017, 2019, 2022, and 2026; on an ARM64 device it also installs the ARM64 runtime.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 19 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' },
         [pscustomobject]@{ Name = 'VC++ Redistributable x86 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX86; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX86); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x86: the same runtime for 32-bit programs, which need the x86 DLLs even on 64-bit Windows. Install it beside the x64 package.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 7 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x86.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' }
     )
 }
@@ -2756,6 +2756,30 @@ function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '')
     }
 }
 
+# Returns the SHA-256 of a file, or '' when it cannot be read. Never throws.
+function Get-LocalSha256([string]$Path) {
+    try { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() } catch { return '' }
+}
+
+# Records the hash of the verified build in place (<file>.resolved); computes
+# it from the file when $Hash is not given. The marker is bookkeeping: when
+# it cannot be written the file is still the verified build and the next run
+# verifies it again. Never throws.
+function Set-ResolvedMarker([string]$OutFile, [string]$Hash = '') {
+    try {
+        if (-not $Hash) { $Hash = Get-LocalSha256 -Path $OutFile }
+        if ($Hash) {
+            [IO.File]::WriteAllText("$OutFile.resolved", $Hash, [Text.UTF8Encoding]::new($false))
+            return
+        }
+        Remove-Item -LiteralPath "$OutFile.resolved" -Force -ErrorAction SilentlyContinue
+        Write-Detail "Could not hash $(Split-Path -Leaf $OutFile), so its build was not recorded; the next run verifies the file again."
+    } catch {
+        $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+        Write-Detail "Could not record the verified build for $(Split-Path -Leaf $OutFile) ($detail); the next run verifies the file again."
+    }
+}
+
 # Downloads one catalog row into its category folder. Selects Rolling hashes
 # live; Redirect rows read the hash from the permalink's final URL; Pinned
 # rows verify against the catalog hash. Never throws.
@@ -2803,7 +2827,7 @@ function Save-CatalogRow {
                     } else {
                         Remove-Item -LiteralPath "$outFile.partial" -Force -ErrorAction SilentlyContinue
                         if ((Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer).SignedBy) {
-                            [IO.File]::WriteAllText($markerPath, (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.UTF8Encoding]::new($false))
+                            Set-ResolvedMarker -OutFile $outFile
                             Write-Detail "Put the previous build back from .prev: $($Row.FileName)"
                         } else {
                             Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
@@ -2855,7 +2879,7 @@ function Save-CatalogRow {
     }
     # A row that names a signer must carry that signature: the bytes already
     # match the published hash, this records who signed and rejects another.
-    if ($ok -and $Row.Signer -and (Test-Path -LiteralPath $outFile)) {
+    if ($ok -and $Row.Signer -and -not $WhatIfPreference -and (Test-Path -LiteralPath $outFile)) {
         $signature = Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer
         if (-not $signature.SignedBy) {
             $ok = $false
@@ -2874,14 +2898,14 @@ function Save-CatalogRow {
             # Only now is the new build the one in place.
             if ($PSCmdlet.ShouldProcess($markerPath, 'Record the verified build')) {
                 Remove-Item -LiteralPath $previousFile -Force -ErrorAction SilentlyContinue
-                [IO.File]::WriteAllText($markerPath, $expected, [Text.UTF8Encoding]::new($false))
+                Set-ResolvedMarker -OutFile $outFile -Hash $expected
             }
         } elseif (-not (Test-Path -LiteralPath $outFile) -and (Test-Path -LiteralPath $previousFile)) {
             if ($PSCmdlet.ShouldProcess($outFile, 'Put the previous build back')) {
                 try {
                     Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction Stop
                     if ((Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer).SignedBy) {
-                        [IO.File]::WriteAllText($markerPath, (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.UTF8Encoding]::new($false))
+                        Set-ResolvedMarker -OutFile $outFile
                         Write-Detail "The previous build was put back: $($Row.FileName)"
                     } else {
                         Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
