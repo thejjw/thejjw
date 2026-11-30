@@ -4191,6 +4191,68 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-Content -Raw -LiteralPath "$out.resolved.prev").Trim() | Should -Be $oldHash
             ($script:details -join "`n") | Should -Match 'could not be checked this run and is kept'
             Mock Get-LocalSha256 { param($Path) return (& $realHash -Path $Path) }
+            # A saved record that cannot be read is unknown, not absent: it is kept and nothing is deleted for it.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            Remove-Item -LiteralPath "$out.resolved", "$out.resolved.prev" -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Path "$out.resolved.prev" | Out-Null
+            $script:details = @()
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved.prev" -PathType Container | Should -BeTrue
+            ($script:details -join "`n") | Should -Match 'its saved record \(\.resolved\.prev\) could not be read this run and is kept'
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[-1].Detail | Should -Match 'Could not read the signature or record of the file in place'
+            Remove-Item -LiteralPath "$out.resolved.prev" -Recurse -Force
+            # The same for an unreadable marker beside the build in place: the build and the marker stay.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination $out
+            Remove-Item -LiteralPath "$out.resolved", "$out.resolved.prev" -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Path "$out.resolved" | Out-Null
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved" -PathType Container | Should -BeTrue
+            $script:Failures.Count | Should -Be 1
+            Remove-Item -LiteralPath "$out.resolved" -Recurse -Force
+            # A file that cannot be hashed is not stale: it and its records stay, and the row fails.
+            $sha256Of = { param($p) ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes([string]$p))) -replace '-', '').ToLowerInvariant() }
+            Mock Get-FileHash { param($LiteralPath, $Algorithm) [pscustomobject]@{ Hash = (& $sha256Of $LiteralPath) } }
+            Mock Get-FileHash { throw 'locked' } -ParameterFilter { $script:blockHash -and $LiteralPath -eq $out }
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination $out
+            [IO.File]::WriteAllText("$out.resolved", $oldHash)
+            [IO.File]::WriteAllText("$out.resolved.prev", ('ef' * 32))
+            $script:blockHash = $true
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            $script:blockHash = $false
+            (& $hashOf) | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved.prev").Trim() | Should -Be ('ef' * 32)
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[-1].Detail | Should -Match 'The file in place \(vc_redist\.x64\.exe\) could not be read; it was left as is\.'
+            # The same next to a .prev: the build in place, the .prev and the records all stay.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            $script:blockHash = $true
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            $script:blockHash = $false
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeTrue
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[-1].Detail | Should -Match 'Could not read the record or the file in place next to \.prev'
+            # And next to a .prev with an unreadable marker: nothing is judged, nothing is touched.
+            Remove-Item -LiteralPath "$out.resolved" -Force
+            New-Item -ItemType Directory -Path "$out.resolved" | Out-Null
+            $script:blockHash = $false
+            Reset-State
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeTrue
+            Test-Path -LiteralPath "$out.resolved" -PathType Container | Should -BeTrue
+            $script:Failures.Count | Should -Be 1
+            Remove-Item -LiteralPath "$out.resolved" -Recurse -Force
+            Remove-Item -LiteralPath "$out.resolved.prev", "$out.prev" -Force -ErrorAction SilentlyContinue
             # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State
             Copy-Item -LiteralPath $old -Destination $out

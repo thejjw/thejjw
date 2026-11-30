@@ -2806,10 +2806,17 @@ function Save-CatalogRow {
         # here, before any network call. The .resolved marker holds the hash
         # of the build in place and is written only after that build verified.
         if (Test-Path -LiteralPath $previousFile) {
+            # $null marks a marker that exists but could not be read: unknown, not absent.
             $recorded = ''
-            if (Test-Path -LiteralPath $markerPath) { try { $recorded = ([IO.File]::ReadAllText($markerPath)).Trim() } catch { $recorded = '' } }
+            if (Test-Path -LiteralPath $markerPath) { try { $recorded = ([IO.File]::ReadAllText($markerPath)).Trim() } catch { $recorded = $null } }
             $matchesMarker = $false
-            if (Test-Path -LiteralPath $outFile) { try { $matchesMarker = [bool]($recorded -and (Test-LocalFileHash -Path $outFile -ExpectedHash $recorded)) } catch { $matchesMarker = $false } }
+            $unknownState = ($null -eq $recorded)
+            if (Test-Path -LiteralPath $outFile) { try { $matchesMarker = [bool]($recorded -and (Test-LocalFileHash -Path $outFile -ExpectedHash $recorded)) } catch { $unknownState = $true } }
+            if ($unknownState) {
+                # Nothing vouches for or against the file in place: leave it, .prev and the records for a run that can read them.
+                Write-Failure -Name $Row.Name -Detail "Could not read the record or the file in place next to .prev ($($Row.FileName)); both were left as is." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
+                return $false
+            }
             $recoveryProblem = ''
             $leftoverProblem = ''
             if ($PSCmdlet.ShouldProcess($outFile, 'Recover the previous build from .prev')) {
@@ -2841,7 +2848,7 @@ function Save-CatalogRow {
                     } else {
                         Remove-Item -LiteralPath "$outFile.partial" -Force -ErrorAction SilentlyContinue
                         $saved = ''
-                        if (Test-Path -LiteralPath "$markerPath.prev") { try { $saved = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $saved = '' } }
+                        if (Test-Path -LiteralPath "$markerPath.prev") { try { $saved = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $saved = $null } }
                         $localHash = Get-LocalSha256 -Path $outFile
                         $savedMatches = [bool]($saved -and $localHash -and ($localHash -eq $saved))
                         # A saved record is dropped only when the file was read and differs from it.
@@ -2856,6 +2863,10 @@ function Save-CatalogRow {
                             Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
                             # The saved record matches but could not be written: it stays for a later step or run.
                             Write-Detail "Put the previous build back from .prev; its saved record (.resolved.prev) is kept and restored when it can be written: $($Row.FileName)"
+                        } elseif ($null -eq $saved) {
+                            Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                            # Unreadable is not absent: the saved record stays for a run that can read it.
+                            Write-Detail "Put the previous build back from .prev; its saved record (.resolved.prev) could not be read this run and is kept: $($Row.FileName)"
                         } elseif (-not $saved) {
                             Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
                             Write-Detail "Put the previous build back from .prev; no record of it survived, so it is not kept as the previous build if a newer one is published: $($Row.FileName)"
@@ -2899,22 +2910,35 @@ function Save-CatalogRow {
         # The exact URL the hash came from, not the permalink again.
         $downloadUrl = $resolved.Url
         $stale = $false
-        if (Test-Path -LiteralPath $outFile) { try { $stale = -not (Test-LocalFileHash -Path $outFile -ExpectedHash $expected) } catch { $stale = $true } }
+        if (Test-Path -LiteralPath $outFile) {
+            try { $stale = -not (Test-LocalFileHash -Path $outFile -ExpectedHash $expected) } catch {
+                # Unreadable is not stale: the file and its records stay for a run that can read them.
+                Write-Failure -Name $Row.Name -Detail "The file in place ($($Row.FileName)) could not be read; it was left as is." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
+                return $false
+            }
+        }
         if ($stale) {
             if ($PSCmdlet.ShouldProcess($outFile, 'Replace the file in place')) {
                 # Only a recorded Microsoft build is kept as the previous build
                 # until the new one verifies: its hash must equal the .resolved
                 # marker written when it was verified. Anything else goes, as before.
                 $existing = Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer
+                # $null marks a record that exists but could not be read: unknown, not absent.
                 $recorded = ''
-                if (Test-Path -LiteralPath $markerPath) { try { $recorded = ([IO.File]::ReadAllText($markerPath)).Trim() } catch { $recorded = '' } }
+                if (Test-Path -LiteralPath $markerPath) { try { $recorded = ([IO.File]::ReadAllText($markerPath)).Trim() } catch { $recorded = $null } }
                 $savedRecord = ''
-                if (Test-Path -LiteralPath "$markerPath.prev") { try { $savedRecord = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $savedRecord = '' } }
+                if (Test-Path -LiteralPath "$markerPath.prev") { try { $savedRecord = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $savedRecord = $null } }
                 $keepIt = $false
                 $matchedRecord = ''
-                if ($existing.SignedBy) {
-                    if ($recorded) { try { if (Test-LocalFileHash -Path $outFile -ExpectedHash $recorded) { $keepIt = $true; $matchedRecord = 'marker' } } catch { } }
-                    if (-not $keepIt -and $savedRecord) { try { if (Test-LocalFileHash -Path $outFile -ExpectedHash $savedRecord) { $keepIt = $true; $matchedRecord = 'saved' } } catch { } }
+                $unknown = ($null -eq $recorded) -or ($null -eq $savedRecord) -or ($existing.Status -eq 'UnknownError')
+                if ($existing.SignedBy -and -not $unknown) {
+                    if ($recorded) { try { if (Test-LocalFileHash -Path $outFile -ExpectedHash $recorded) { $keepIt = $true; $matchedRecord = 'marker' } } catch { $unknown = $true } }
+                    if (-not $keepIt -and -not $unknown -and $savedRecord) { try { if (Test-LocalFileHash -Path $outFile -ExpectedHash $savedRecord) { $keepIt = $true; $matchedRecord = 'saved' } } catch { $unknown = $true } }
+                }
+                if ($unknown) {
+                    # Nothing vouches for or against the file in place: leave it and its records for a run that can read them.
+                    Write-Failure -Name $Row.Name -Detail "Could not read the signature or record of the file in place ($($Row.FileName)); it was left as is." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
+                    return $false
                 }
                 try {
                     Remove-Item -LiteralPath "$outFile.partial" -Force -ErrorAction SilentlyContinue
@@ -2981,7 +3005,7 @@ function Save-CatalogRow {
                 try {
                     Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction Stop
                     $saved = ''
-                    if (Test-Path -LiteralPath "$markerPath.prev") { try { $saved = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $saved = '' } }
+                    if (Test-Path -LiteralPath "$markerPath.prev") { try { $saved = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $saved = $null } }
                     $localHash = Get-LocalSha256 -Path $outFile
                     $savedMatches = [bool]($saved -and $localHash -and ($localHash -eq $saved))
                     # A saved record is dropped only when the file was read and differs from it.
@@ -2996,6 +3020,10 @@ function Save-CatalogRow {
                         Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
                         # The saved record matches but could not be written: it stays for a later step or run.
                         Write-Detail "The previous build was put back; its saved record (.resolved.prev) is kept and restored when it can be written: $($Row.FileName)"
+                    } elseif ($null -eq $saved) {
+                        Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                        # Unreadable is not absent: the saved record stays for a run that can read it.
+                        Write-Detail "The previous build was put back; its saved record (.resolved.prev) could not be read this run and is kept: $($Row.FileName)"
                     } elseif (-not $saved) {
                         Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
                         Write-Detail "The previous build was put back; no record of it survived, so it is not kept as the previous build if a newer one is published: $($Row.FileName)"
