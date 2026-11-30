@@ -2752,7 +2752,7 @@ function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '')
                 $subject = [string]$sig.SignerCertificate.Subject
                 $certIssuer = [string]$sig.SignerCertificate.Issuer
             }
-        }
+        } else { $checkError = 'Get-AuthenticodeSignature returned no result' }
     } catch { $checkError = if ($_.Exception) { $_.Exception.Message } else { "$_" } }
     try { $fileVersion = [string](Get-Item -LiteralPath $Path).VersionInfo.FileVersion } catch { }
     [pscustomobject]@{

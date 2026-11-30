@@ -4285,6 +4285,14 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:Failures[-1].Detail | Should -Match 'The signature of the downloaded file could not be checked'
             $script:Failures[-1].Detail | Should -Match 'could not be checked \(locked\); it was removed'
             $script:Failures[-1].Detail | Should -Not -Match 'Authenticode UnknownError'
+            # A check that returns nothing names that, not empty brackets.
+            Reset-State
+            Mock Get-AuthenticodeSignature { }
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $old -Destination $OutFile; return $true }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            Test-Path -LiteralPath $out | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'could not be checked \(Get-AuthenticodeSignature returned no result\); it was removed'
+            $script:Failures[-1].Detail | Should -Not -Match '\(\)'
             Mock Invoke-FileDownload { return $false }
             # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State
@@ -4417,6 +4425,16 @@ Describe 'Prepare-PcRecovery.ps1' {
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             Test-Path -LiteralPath $out | Should -BeFalse
             $script:Failures[-1].Detail | Should -Not -Match 'Could not read'
+        }
+
+        It 'treats a locked file as not checked by the real signature cmdlet' {
+            # The unchecked-signature paths rest on this: a sharing violation throws, it is not a verdict.
+            $p = Join-Path $TestDrive 'locked.exe'
+            [IO.File]::WriteAllText($p, 'not an executable')
+            $lock = [IO.File]::Open($p, 'Open', 'ReadWrite', 'None')
+            try {
+                (Get-FileSignature -Path $p -Signer 'CN=Microsoft Corporation').Checked | Should -BeFalse
+            } finally { $lock.Dispose() }
         }
 
         It 'restores a saved record to the build it describes, keeps it when a rewrite fails, and ignores a mismatching one' {
