@@ -106,10 +106,11 @@
     platform digest and not a publisher-signed checksum; the release
     publishes no separate checksum file. Nothing is extracted on the prep
     host: the built-in tar.exe opens .tar.xz only where "tar --version"
-    lists liblzma (Windows 11 22H2 and later); Windows 10, Windows 11 21H2,
-    and a Windows PE use 7za from ..\7zip\ (two passes), Linux live images
-    use tar with xz, and the static BusyBox in ..\busybox\ covers a Linux
-    system without xz.
+    lists liblzma (Windows 11 22H2 and later); Windows 10 and Windows 11
+    21H2 use 7za from ..\7zip\ (7zr unpacks the extra package, then 7za
+    runs twice; both are 32-bit, so a 64-bit Windows PE without 32-bit
+    support cannot start them), Linux live images use tar with xz, and the
+    static BusyBox in ..\busybox\ covers a Linux system without xz.
     BusyBox row: the official prebuilt static x86_64 Linux binary from
     busybox.net, where 1.35.0 (build dated 2022-01-17) is the newest x86_64
     prebuilt and no arm64 build exists. busybox.net publishes no checksum,
@@ -681,8 +682,9 @@ CURL (STATIC BUILDS) AND BUSYBOX
   isos\04-etc\curl\ carries static cURL 8.23.0 for Windows x64/ARM64 and
   Linux x64/arm64 as .tar.xz archives (scp/sftp, HTTP/2, HTTP/3, an
   embedded CA bundle). Windows 11 22H2 and later open them with the
-  built-in tar.exe (tar --version lists liblzma); Windows 10, Windows 11
-  21H2, and a Windows PE use 7za from 7zip\ in two passes.
+  built-in tar.exe (tar --version lists liblzma); Windows 10 and Windows 11
+  21H2 use 7za from 7zip\ (32-bit tools: not on a 64-bit Windows PE
+  without 32-bit support; see curl\README.txt).
   Linux uses tar with xz; where xz is missing, the static BusyBox in
   isos\04-etc\busybox\ extracts them. Each README has the exact commands.
 
