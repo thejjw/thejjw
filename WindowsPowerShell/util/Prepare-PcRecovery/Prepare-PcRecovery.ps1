@@ -2860,6 +2860,16 @@ function Save-CatalogRow {
                 return $false
             }
         }
+        # A record set aside for an update whose file never moved, or left by a
+        # restore interrupted before its record was written back, goes back to
+        # the file it describes while that file is the one in place.
+        if (-not (Test-Path -LiteralPath $markerPath) -and -not (Test-Path -LiteralPath $previousFile) -and (Test-Path -LiteralPath "$markerPath.prev") -and (Test-Path -LiteralPath $outFile)) {
+            $savedRecord = ''
+            try { $savedRecord = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $savedRecord = '' }
+            if ($savedRecord -and ((Get-LocalSha256 -Path $outFile) -eq $savedRecord) -and $PSCmdlet.ShouldProcess($markerPath, 'Restore the record of the build in place')) {
+                Move-Item -LiteralPath "$markerPath.prev" -Destination $markerPath -Force -ErrorAction SilentlyContinue
+            }
+        }
         $resolved = Get-RedirectExpectedHash -Name $Row.Name -Url $Row.Url -FileName $Row.FileName -Manual @($Row.Check)
         if (-not $resolved) { return $false }
         $expected = $resolved.Hash
@@ -2889,6 +2899,10 @@ function Save-CatalogRow {
                         Write-Detail "The file in place is not a recorded Microsoft build; it was removed: $($Row.FileName)"
                     }
                 } catch {
+                    # The record moved first; put it back when the file never did.
+                    if ((Test-Path -LiteralPath $outFile) -and (Test-Path -LiteralPath "$markerPath.prev") -and -not (Test-Path -LiteralPath $markerPath)) {
+                        Move-Item -LiteralPath "$markerPath.prev" -Destination $markerPath -Force -ErrorAction SilentlyContinue
+                    }
                     $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
                     Write-Failure -Name $Row.Name -Detail "Could not prepare the update of $($Row.FileName): $detail; the file in place was left as is." -Manual @("Close programs that lock $outFile, then re-run.")
                     return $false

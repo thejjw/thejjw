@@ -4048,11 +4048,23 @@ Describe 'Prepare-PcRecovery.ps1' {
             Copy-Item -LiteralPath $old -Destination $out -Force
             [IO.File]::WriteAllText("$out.resolved", $oldHash)
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $newHash); StdErr = '' } }
-            Mock Move-Item { throw 'locked by scanner' } -ParameterFilter { $Destination -like '*.prev' }
+            Mock Move-Item { if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }; [IO.File]::Move([string]$LiteralPath, [string]$Destination) }
+            $script:lockAside = $true
+            Mock Move-Item { throw 'locked by scanner' } -ParameterFilter { $script:lockAside -and $Destination -eq "$out.prev" }
             Save-CatalogRow -Row $row -Root $root | Should -BeFalse
             (& $hashOf) | Should -Be $oldHash
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             $script:Failures[-1].Detail | Should -Match 'Could not prepare the update of .*locked by scanner; the file in place was left as is'
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
+            # The lock is gone but the new build's download fails: the old build, still recorded, stays.
+            $script:lockAside = $false
+            Mock Invoke-FileDownload { return $false }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
             # Under -WhatIf nothing is moved, recorded, or downloaded.
             Reset-State
             Save-CatalogRow -Row $row -Root $root -WhatIf | Should -BeTrue
@@ -4218,6 +4230,41 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
             $script:Failures.Count | Should -Be 0
+        }
+
+        It 'keeps the previous build and its record when a failed update cannot be rolled back' {
+            Reset-State
+            $root = Join-Path $TestDrive 'vcr-rollback-lock'
+            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
+            $old = Join-Path $TestDrive 'old4.exe'
+            [IO.File]::WriteAllText($old, 'old build')
+            $oldHash = (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant()
+            $hashOf = { (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant() }
+            $urlFor = { param($h) 'https://download.visualstudio.microsoft.com/download/pr/id/' + $h.ToUpperInvariant() + '/VC_redist.x64.exe' }
+            Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation' } } }
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $old -Destination $OutFile; return $true }
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            # A new build: the old one is set aside with its record, the download fails, and the old one cannot be put back.
+            $script:lockRollback = $true
+            Mock Move-Item { if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }; [IO.File]::Move([string]$LiteralPath, [string]$Destination) }
+            Mock Move-Item { throw 'locked' } -ParameterFilter { $script:lockRollback -and $LiteralPath -eq "$out.prev" }
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor ('ab' * 32)); StdErr = '' } }
+            Mock Invoke-FileDownload { return $false }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'The previous build could not be put back \(locked\); .*\.prev was kept'
+            Test-Path -LiteralPath $out | Should -BeFalse
+            Test-Path -LiteralPath "$out.prev" | Should -BeTrue
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved.prev").Trim() | Should -Be $oldHash
+            # The lock is gone: the next run puts the old build back with its record.
+            $script:lockRollback = $false
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
         }
 
         It 'builds the sheet with versions and signatures from this run, or the not-verified state' {
