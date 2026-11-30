@@ -1838,7 +1838,9 @@ FILES
   VCREDISTX86  x86 installer, about 7 MB. File version {VERSIONX86}.
   Both are the latest v14 build: the permalink on the Microsoft Learn page
   rolls, so re-running the script refreshes them. Hashes are in
-  ..\..\README.txt.
+  ..\..\README.txt. The .resolved files hold the SHA-256 of the build in
+  place; a .prev file is the previous build, kept only until a new build
+  verifies (the script removes it then, or puts it back if that fails).
 
 USE (needs admin; installs system-wide)
   .\VCREDISTX64 /install /quiet /norestart
@@ -1848,7 +1850,8 @@ USE (needs admin; installs system-wide)
   installer may request; a pending restart can wait. Other options: /repair,
   /uninstall, /layout (copies the package instead of installing it), /log
   <file> (the default log lands in %TEMP%); run one with /? for the list.
-  Exit code 0 means done; 3010 means done, restart wanted.
+  Exit code 0 means done; 3010 means done, restart wanted; 1638 means a
+  newer runtime is already installed (nothing to do).
   The bsdtar tools in ..\libarchive\ need this runtime (vcruntime140.dll).
 
 WHICH RUNTIME
@@ -2473,7 +2476,11 @@ function Save-VerifiedFile {
 
 # -----------------------------------------------------------------------------
 # ISO catalog. HashKind is Pinned (hash below), Rolling (checksum file fetched
-# live every run), or Manual (resolved by a dedicated function, never a URL).
+# live every run), Redirect (SHA-256 read from the permalink's final URL on
+# Microsoft's download host, downloaded from that URL, previous build kept as
+# .prev until the new one verifies), or Manual (resolved by a dedicated
+# function, never a URL). Signer/SignerIssuer name the Authenticode subject
+# and issuer a downloaded file must carry, with a valid chain.
 # MintHwe marks HWE rows fetched only when -MintHwe names them; NetbootVariant
 # marks the x64/multi rows of which only the selected one is fetched.
 #
@@ -2509,7 +2516,10 @@ function Save-VerifiedFile {
 # Trust anchors, strongest first: publisher checksum/sidecar; official page or
 # ReadMe value; GitHub asset digest; commit-pinned source; first-download or
 # payload SHA-256 pin. An Authenticode signer adds to any tier and never
-# replaces one. State the anchor in Check; mark first-download pins explicitly.
+# replaces one -- except for Redirect rows, whose hash comes from the same
+# redirect chain that serves the file: there the signature (chain Valid,
+# subject Signer, issuer SignerIssuer) is the independent check. State the
+# anchor in Check; mark first-download pins explicitly.
 # A first-download pin that still mismatches on later runs, with no proxy,
 # captive portal, or interstitial page involved, means a re-upload or
 # tampering; re-pin only after an independent check (Authenticode signer for
@@ -2761,12 +2771,61 @@ function Save-CatalogRow {
         if (-not $expected) { return $false }
     }
     $downloadUrl = $Row.Url
+    $previousFile = "$outFile.prev"
+    $markerPath = "$outFile.resolved"
     if ($Row.HashKind -eq 'Redirect') {
+        # A versionless file that rolls: the previous build is kept as .prev
+        # until the new one verifies, and an interrupted update is repaired
+        # here, before any network call. The .resolved marker holds the hash
+        # of the build in place and is written only after that build verified.
+        if (Test-Path -LiteralPath $previousFile) {
+            $recorded = ''
+            if (Test-Path -LiteralPath $markerPath) { try { $recorded = ([IO.File]::ReadAllText($markerPath)).Trim() } catch { $recorded = '' } }
+            $matchesMarker = $false
+            if (Test-Path -LiteralPath $outFile) { try { $matchesMarker = [bool]($recorded -and (Test-LocalFileHash -Path $outFile -ExpectedHash $recorded)) } catch { $matchesMarker = $false } }
+            if ($PSCmdlet.ShouldProcess($outFile, 'Recover the previous build from .prev')) {
+                if ($matchesMarker) {
+                    # Interrupted between recording the new build and the cleanup: it is good.
+                    Remove-Item -LiteralPath $previousFile -Force -ErrorAction SilentlyContinue
+                } else {
+                    # Interrupted after the move-aside, or with an unverified download in place.
+                    Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+                    Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction SilentlyContinue
+                    Remove-Item -LiteralPath "$outFile.partial" -Force -ErrorAction SilentlyContinue
+                    if (Test-Path -LiteralPath $outFile) {
+                        [IO.File]::WriteAllText($markerPath, (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.UTF8Encoding]::new($false))
+                        Write-Detail "Put the previous build back from .prev: $($Row.FileName)"
+                    } else {
+                        Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                    }
+                }
+            }
+            if (-not $WhatIfPreference -and (Test-Path -LiteralPath $previousFile)) {
+                Write-Failure -Name $Row.Name -Detail "Could not recover the previous build: $previousFile could not be moved back or removed, so the folder was left as is." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
+                return $false
+            }
+        }
         $resolved = Get-RedirectExpectedHash -Name $Row.Name -Url $Row.Url -FileName $Row.FileName -Manual @($Row.Check)
         if (-not $resolved) { return $false }
         $expected = $resolved.Hash
         # The exact URL the hash came from, not the permalink again.
         $downloadUrl = $resolved.Url
+        $stale = $false
+        if (Test-Path -LiteralPath $outFile) { try { $stale = -not (Test-LocalFileHash -Path $outFile -ExpectedHash $expected) } catch { $stale = $true } }
+        if ($stale) {
+            # A new build (or a damaged file): keep the old one until the new one verifies.
+            if ($PSCmdlet.ShouldProcess($outFile, 'Move the previous build aside')) {
+                try {
+                    Remove-Item -LiteralPath "$outFile.partial", $markerPath -Force -ErrorAction SilentlyContinue
+                    Move-Item -LiteralPath $outFile -Destination $previousFile -Force -ErrorAction Stop
+                    Write-Detail "A new build is published; the previous build stays as .prev until the new one verifies: $($Row.FileName)"
+                } catch {
+                    $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
+                    Write-Failure -Name $Row.Name -Detail "Could not move the previous build aside: $detail; it was left in place." -Manual @("Close programs that lock $outFile, then re-run.")
+                    return $false
+                }
+            }
+        }
     }
     $ok = (Save-VerifiedFile -Url $downloadUrl -OutFile $outFile -ExpectedHash $expected -AlternateUrl $Row.AlternateUrl -Name $Row.Name)
     # Record the hash this file verified against so the readme reuses it
@@ -2780,14 +2839,32 @@ function Save-CatalogRow {
     if ($ok -and $Row.Signer -and (Test-Path -LiteralPath $outFile)) {
         $signature = Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer
         if (-not $signature.SignedBy) {
+            $ok = $false
             Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
             $script:VerifiedHashes.Remove($outFile)
             # The download already counted the file; a rejected file is a failure only.
             if ($script:Results.Count -gt 0 -and $script:Results[-1].Name -eq $Row.Name) { $script:Results = @($script:Results | Select-Object -SkipLast 1) }
             Write-Failure -Name $Row.Name -Detail "The file does not carry a valid $($Row.Signer) signature issued by $($Row.SignerIssuer) (Authenticode $($signature.Status): $($signature.Subject), issued by $($signature.Issuer)); it was removed." -Manual @($Row.Check)
-            return $false
+        } else {
+            $script:SignedFiles[$outFile] = $signature
         }
-        $script:SignedFiles[$outFile] = $signature
+    }
+    if ($Row.HashKind -eq 'Redirect') {
+        if ($ok -and (Test-Path -LiteralPath $outFile)) {
+            # Only now is the new build the one in place.
+            if ($PSCmdlet.ShouldProcess($markerPath, 'Record the verified build')) {
+                Remove-Item -LiteralPath $previousFile -Force -ErrorAction SilentlyContinue
+                [IO.File]::WriteAllText($markerPath, $expected, [Text.UTF8Encoding]::new($false))
+            }
+        } elseif (-not (Test-Path -LiteralPath $outFile) -and (Test-Path -LiteralPath $previousFile)) {
+            if ($PSCmdlet.ShouldProcess($outFile, 'Put the previous build back')) {
+                Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction SilentlyContinue
+                if (Test-Path -LiteralPath $outFile) {
+                    [IO.File]::WriteAllText($markerPath, (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(), [Text.UTF8Encoding]::new($false))
+                    Write-Detail "The previous build was put back: $($Row.FileName)"
+                }
+            }
+        }
     }
     # Fetch the publisher's checksum sidecar next to the ISO when the row
     # names one (a few KB against gigabytes). Best effort: a missing sidecar

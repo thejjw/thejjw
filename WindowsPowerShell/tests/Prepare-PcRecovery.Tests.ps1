@@ -2201,6 +2201,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
             Mock Save-CatalogIsos {
                 $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'isos') '02-Rescue') 'HBCD_PE_x64.iso')] = ('ab' * 32)
+                $script:SignedFiles[(Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirVcRedist) $script:FileVcRedistX64)] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation'; FileVersion = '14.52.37029.0'; SignedBy = $true }
                 $fontDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'fonts'
                 New-Item -ItemType Directory -Path $fontDir -Force | Out-Null
                 $fontFile = Join-Path $fontDir $script:FileFont
@@ -2287,6 +2288,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'imgburn'
             $rootText | Should -Match 'firefox'
             $rootText | Should -Match 'fonts'
+            $vcrDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirVcRedist
+            $vcrText = [IO.File]::ReadAllText((Join-Path $vcrDir 'README.txt'))
+            $vcrText | Should -Match 'Version:\s+14\.52\.37029\.0'
+            $vcrText | Should -Match 'vc_redist\.x64\.exe: Authenticode Valid, CN=Microsoft Corporation, O=Microsoft Corporation, issued by CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation, file version 14\.52\.37029\.0'
+            $vcrText | Should -Match '1638 means a'
             $imgburnDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'imgburn'
             $imgburnText = [IO.File]::ReadAllText((Join-Path $imgburnDir 'README.txt'))
             $imgburnText | Should -Match '/PORTABLE /SETTINGS'
@@ -3910,6 +3916,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:SignedFiles[$out].Status | Should -Be 'Valid'
             $script:SignedFiles[$out].Issuer | Should -Match '^CN=Microsoft Code Signing PCA'
             $script:Results[-1].Status | Should -Be 'Downloaded'
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $hash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
             # A second run skips on the hash and still records the signature.
             $script:Results = @()
             Save-CatalogRow -Row $row -Root $root | Should -BeTrue
@@ -3958,6 +3966,85 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath $out | Should -BeFalse
             @($script:Results | Where-Object { $_.Name -eq $row.Name -and $_.Status -in @('Downloaded', 'Skipped') }).Count | Should -Be 0
             $script:Failures[-1].Detail | Should -Match 'Authenticode NotTrusted: CN=Microsoft Corporation'
+        }
+
+        It 'keeps the previous build until a new one verifies, and repairs an interrupted update' {
+            Reset-State
+            $root = Join-Path $TestDrive 'vcr-roll'
+            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
+            $old = Join-Path $TestDrive 'old-build.exe'
+            $new = Join-Path $TestDrive 'new-build.exe'
+            [IO.File]::WriteAllText($old, 'old build')
+            [IO.File]::WriteAllText($new, 'new build')
+            $oldHash = (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant()
+            $newHash = (Get-FileHash -LiteralPath $new -Algorithm SHA256).Hash.ToLowerInvariant()
+            $urlFor = { param($h) 'https://download.visualstudio.microsoft.com/download/pr/id/' + $h.ToUpperInvariant() + '/VC_redist.x64.exe' }
+            $msSig = { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation' } } }
+            $hashOf = { (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant() }
+            Mock Get-AuthenticodeSignature $msSig
+            # The old build is installed and recorded.
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $old -Destination $OutFile; return $true }
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            (& $hashOf) | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            # A new build is published but its download fails: the old build stays, the stale partial goes.
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $newHash); StdErr = '' } }
+            [IO.File]::WriteAllText("$out.partial", 'stale partial of the old build')
+            Mock Invoke-FileDownload { return $false }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.partial" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            $script:Failures[-1].Name | Should -Be $row.Name
+            # The new build downloads but is not signed by Microsoft: the old build is put back.
+            Reset-State
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $new -Destination $OutFile; return $true }
+            Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Evil Corp'; Issuer = 'CN=Evil PCA' } } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            # The new build verifies: it replaces the old one and the marker follows.
+            Reset-State
+            Mock Get-AuthenticodeSignature $msSig
+            Save-CatalogRow -Row $row -Root $root | Should -BeTrue
+            (& $hashOf) | Should -Be $newHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $newHash
+            # Interrupted after the move-aside: the .prev goes back before anything else, even when the lookup then fails.
+            Remove-Item -LiteralPath $out, "$out.resolved" -Force
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 6; StdOut = ''; StdErr = 'offline' } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            # Interrupted between recording the new build and the cleanup: that build is good, the .prev goes.
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            Copy-Item -LiteralPath $new -Destination $out
+            [IO.File]::WriteAllText("$out.resolved", $newHash)
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $newHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            # The previous build cannot be moved aside: it is left in place and nothing is downloaded.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination $out -Force
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $newHash); StdErr = '' } }
+            Mock Move-Item { throw 'locked by scanner' } -ParameterFilter { $Destination -like '*.prev' }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            $script:Failures[-1].Detail | Should -Match 'Could not move the previous build aside: locked by scanner'
+            # Under -WhatIf nothing is moved, recorded, or downloaded.
+            Reset-State
+            Save-CatalogRow -Row $row -Root $root -WhatIf | Should -BeTrue
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            $script:Failures.Count | Should -Be 0
         }
 
         It 'builds the sheet with versions and signatures from this run, or the not-verified state' {
