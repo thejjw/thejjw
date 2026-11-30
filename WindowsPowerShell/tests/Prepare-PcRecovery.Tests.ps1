@@ -4265,6 +4265,25 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-Content -Raw -LiteralPath "$out.resolved.prev").Trim() | Should -Be $oldHash
             $script:Failures.Count | Should -Be 1
             $script:Failures[-1].Detail | Should -Match 'Could not read the signature or record of the file in place'
+            # The same on a build that already matches the published hash: it and its record stay, uncounted.
+            Remove-Item -LiteralPath "$out.resolved.prev" -Force
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $oldHash); StdErr = '' } }
+            Reset-State
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            @($script:Results | Where-Object { $_.Name -eq $row.Name -and $_.Status -ne 'Failed' }).Count | Should -Be 0
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[-1].Detail | Should -Match 'The signature of the file in place \(vc_redist\.x64\.exe\) could not be checked this run; it was left as is\.'
+            # A download nobody vouched for still goes.
+            Remove-Item -LiteralPath $out, "$out.resolved" -Force
+            Mock Invoke-FileDownload { Copy-Item -LiteralPath $old -Destination $OutFile; return $true }
+            Reset-State
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            Test-Path -LiteralPath $out | Should -BeFalse
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[-1].Detail | Should -Match 'The signature of the downloaded file could not be checked'
+            Mock Invoke-FileDownload { return $false }
             # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State
             Copy-Item -LiteralPath $old -Destination $out
@@ -4389,6 +4408,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath $out | Should -BeFalse
             Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
             $script:Failures.Count | Should -Be 1
+            $script:Failures[-1].Detail | Should -Not -Match 'Could not read'
+            # A zero-byte file is a rejected file too, not an unreadable one.
+            Reset-State
+            [IO.File]::WriteAllBytes($out, [byte[]]@())
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            Test-Path -LiteralPath $out | Should -BeFalse
             $script:Failures[-1].Detail | Should -Not -Match 'Could not read'
         }
 

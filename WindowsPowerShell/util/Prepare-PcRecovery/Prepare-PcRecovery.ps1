@@ -2743,12 +2743,14 @@ function Get-FileSignature([string]$Path, [string]$Signer, [string]$Issuer = '')
     $certIssuer = ''
     $fileVersion = ''
     try {
-        $sig = Get-AuthenticodeSignature -LiteralPath $Path
-        $status = [string]$sig.Status
-        $checked = $true
-        if ($sig.SignerCertificate) {
-            $subject = [string]$sig.SignerCertificate.Subject
-            $certIssuer = [string]$sig.SignerCertificate.Issuer
+        $sig = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+        if ($null -ne $sig) {
+            $status = [string]$sig.Status
+            $checked = $true
+            if ($sig.SignerCertificate) {
+                $subject = [string]$sig.SignerCertificate.Subject
+                $certIssuer = [string]$sig.SignerCertificate.Issuer
+            }
         }
     } catch { }
     try { $fileVersion = [string](Get-Item -LiteralPath $Path).VersionInfo.FileVersion } catch { }
@@ -2984,7 +2986,22 @@ function Save-CatalogRow {
     # match the published hash, this records who signed and rejects another.
     if ($ok -and $Row.Signer -and -not $WhatIfPreference -and (Test-Path -LiteralPath $outFile)) {
         $signature = Get-FileSignature -Path $outFile -Signer $Row.Signer -Issuer $Row.SignerIssuer
-        if (-not $signature.SignedBy) {
+        $skippedInPlace = ($script:Results.Count -gt 0 -and $script:Results[-1].Name -eq $Row.Name -and $script:Results[-1].Status -eq 'Skipped')
+        if (-not $signature.Checked) {
+            $ok = $false
+            $script:VerifiedHashes.Remove($outFile)
+            # The download already counted the file; an unchecked file is a failure only.
+            if ($script:Results.Count -gt 0 -and $script:Results[-1].Name -eq $Row.Name) { $script:Results = @($script:Results | Select-Object -SkipLast 1) }
+            if ($skippedInPlace) {
+                # A check that could not run is no verdict: the verified build and its record stay.
+                Write-Failure -Name $Row.Name -Detail "The signature of the file in place ($($Row.FileName)) could not be checked this run; it was left as is." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
+            } else {
+                # A fresh download nobody vouched for goes, like any rejected one.
+                Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+                $fate = if (Test-Path -LiteralPath $outFile) { 'it could not be removed because a program locks it, so delete it by hand' } else { 'it was removed' }
+                Write-Failure -Name $Row.Name -Detail "The signature of the downloaded file could not be checked (Authenticode $($signature.Status): $($signature.Subject), issued by $($signature.Issuer)); $fate." -Manual @($Row.Check)
+            }
+        } elseif (-not $signature.SignedBy) {
             $ok = $false
             Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
             $fate = if (Test-Path -LiteralPath $outFile) { 'it could not be removed because a program locks it, so delete it by hand' } else { 'it was removed' }
