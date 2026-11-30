@@ -2842,7 +2842,10 @@ function Save-CatalogRow {
                         Remove-Item -LiteralPath "$outFile.partial" -Force -ErrorAction SilentlyContinue
                         $saved = ''
                         if (Test-Path -LiteralPath "$markerPath.prev") { try { $saved = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $saved = '' } }
-                        $savedMatches = [bool]($saved -and ((Get-LocalSha256 -Path $outFile) -eq $saved))
+                        $localHash = Get-LocalSha256 -Path $outFile
+                        $savedMatches = [bool]($saved -and $localHash -and ($localHash -eq $saved))
+                        # A saved record is dropped only when the file was read and differs from it.
+                        $savedDiffers = [bool]($saved -and $localHash -and ($localHash -ne $saved))
                         $recorded = $false
                         if ($savedMatches) { $recorded = Set-ResolvedMarker -OutFile $outFile -Hash $saved }
                         if ($recorded) {
@@ -2853,6 +2856,13 @@ function Save-CatalogRow {
                             Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
                             # The saved record matches but could not be written: it stays for a later step or run.
                             Write-Detail "Put the previous build back from .prev; its saved record (.resolved.prev) is kept and restored when it can be written: $($Row.FileName)"
+                        } elseif (-not $saved) {
+                            Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                            Write-Detail "Put the previous build back from .prev; no record of it survived, so it is not kept as the previous build if a newer one is published: $($Row.FileName)"
+                        } elseif (-not $savedDiffers) {
+                            # Unreadable is not a mismatch: the saved record stays for a run that can check it.
+                            Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                            Write-Detail "Put the previous build back from .prev; its saved record (.resolved.prev) could not be checked this run and is kept: $($Row.FileName)"
                         } else {
                             # A saved record that describes another file vouches for nothing: it goes.
                             Remove-Item -LiteralPath $markerPath, "$markerPath.prev" -Force -ErrorAction SilentlyContinue
@@ -2972,7 +2982,10 @@ function Save-CatalogRow {
                     Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction Stop
                     $saved = ''
                     if (Test-Path -LiteralPath "$markerPath.prev") { try { $saved = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $saved = '' } }
-                    $savedMatches = [bool]($saved -and ((Get-LocalSha256 -Path $outFile) -eq $saved))
+                    $localHash = Get-LocalSha256 -Path $outFile
+                    $savedMatches = [bool]($saved -and $localHash -and ($localHash -eq $saved))
+                    # A saved record is dropped only when the file was read and differs from it.
+                    $savedDiffers = [bool]($saved -and $localHash -and ($localHash -ne $saved))
                     $recorded = $false
                     if ($savedMatches) { $recorded = Set-ResolvedMarker -OutFile $outFile -Hash $saved }
                     if ($recorded) {
@@ -2983,6 +2996,13 @@ function Save-CatalogRow {
                         Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
                         # The saved record matches but could not be written: it stays for a later step or run.
                         Write-Detail "The previous build was put back; its saved record (.resolved.prev) is kept and restored when it can be written: $($Row.FileName)"
+                    } elseif (-not $saved) {
+                        Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                        Write-Detail "The previous build was put back; no record of it survived, so it is not kept as the previous build if a newer one is published: $($Row.FileName)"
+                    } elseif (-not $savedDiffers) {
+                        # Unreadable is not a mismatch: the saved record stays for a run that can check it.
+                        Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+                        Write-Detail "The previous build was put back; its saved record (.resolved.prev) could not be checked this run and is kept: $($Row.FileName)"
                     } else {
                         # A saved record that describes another file vouches for nothing: it goes.
                         Remove-Item -LiteralPath $markerPath, "$markerPath.prev" -Force -ErrorAction SilentlyContinue

@@ -4178,6 +4178,19 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath $out | Should -BeFalse
             Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
             ($script:details -join "`n") | Should -Match 'Put the previous build back from \.prev; no record of it survived'
+            # A saved record whose file cannot be read this run is kept, not dropped as a mismatch.
+            Reset-State
+            $realHash = ${function:Get-LocalSha256}
+            Copy-Item -LiteralPath $old -Destination "$out.prev"
+            [IO.File]::WriteAllText("$out.resolved.prev", $oldHash)
+            Mock Get-AuthenticodeSignature $msSig
+            Mock Get-LocalSha256 { return '' }
+            $script:details = @()
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved.prev").Trim() | Should -Be $oldHash
+            ($script:details -join "`n") | Should -Match 'could not be checked this run and is kept'
+            Mock Get-LocalSha256 { param($Path) return (& $realHash -Path $Path) }
             # The rollback after a failed update puts the recorded old build back with its record.
             Reset-State
             Copy-Item -LiteralPath $old -Destination $out
