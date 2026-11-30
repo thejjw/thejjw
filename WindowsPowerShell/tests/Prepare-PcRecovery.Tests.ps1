@@ -4267,6 +4267,65 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
         }
 
+        It 'restores a saved record to the build it describes, keeps it when a rewrite fails, and ignores a mismatching one' {
+            Reset-State
+            $root = Join-Path $TestDrive 'vcr-saved-record'
+            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
+            $old = Join-Path $TestDrive 'old5.exe'
+            [IO.File]::WriteAllText($old, 'old build')
+            $oldHash = (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant()
+            $newHash = 'cd' * 32
+            $hashOf = { (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant() }
+            $urlFor = { param($h) 'https://download.visualstudio.microsoft.com/download/pr/id/' + $h.ToUpperInvariant() + '/VC_redist.x64.exe' }
+            Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation' } } }
+            Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = (& $urlFor $newHash); StdErr = '' } }
+            Mock Invoke-FileDownload { return $false }
+            New-Item -ItemType Directory -Path (Split-Path -Parent $out) -Force | Out-Null
+            Copy-Item -LiteralPath $old -Destination $out
+            [IO.File]::WriteAllText("$out.resolved.prev", $oldHash)
+            # Under -WhatIf nothing moves.
+            Save-CatalogRow -Row $row -Root $root -WhatIf | Should -BeTrue
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeTrue
+            # A saved record that describes the file in place goes back to it before the update
+            # is decided, so the old build is kept as .prev while the new download fails.
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
+            # A saved record that describes another file is no record: the file is not kept.
+            Remove-Item -LiteralPath "$out.resolved" -Force
+            [IO.File]::WriteAllText("$out.resolved.prev", ('ef' * 32))
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            Test-Path -LiteralPath $out | Should -BeFalse
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
+            # When the record cannot be rewritten after a rollback, the saved record stays and the
+            # old build survives every run until it can be.
+            Reset-State
+            Copy-Item -LiteralPath $old -Destination $out
+            [IO.File]::WriteAllText("$out.resolved.prev", $oldHash)
+            $real = ${function:Set-ResolvedMarker}
+            $script:markerFails = $true
+            Mock Set-ResolvedMarker { param($OutFile, $Hash) if ($script:markerFails) { return $false } else { return (& $real -OutFile $OutFile -Hash $Hash) } }
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            Test-Path -LiteralPath "$out.resolved" | Should -BeFalse
+            (Get-Content -Raw -LiteralPath "$out.resolved.prev").Trim() | Should -Be $oldHash
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.prev" | Should -BeFalse
+            # The write works again: the record is back on the old build and the saved copy goes.
+            $script:markerFails = $false
+            Save-CatalogRow -Row $row -Root $root | Should -BeFalse
+            (& $hashOf) | Should -Be $oldHash
+            (Get-Content -Raw -LiteralPath "$out.resolved").Trim() | Should -Be $oldHash
+            Test-Path -LiteralPath "$out.resolved.prev" | Should -BeFalse
+        }
+
         It 'builds the sheet with versions and signatures from this run, or the not-verified state' {
             Reset-State
             $text = Get-VcRedistReadmeText -RunStartedUtc 'x' -WrittenUtc 'y'
@@ -4284,6 +4343,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'vc_redist\.x86\.exe\s+x86 installer, about 7 MB\. File version not verified this run\.'
             $text | Should -Match 'vc_redist\.x64\.exe: Authenticode Valid, CN=Microsoft Corporation, O=Microsoft Corporation, issued by CN=Microsoft Code Signing PCA 2024,O=Microsoft Corporation,C=US, file version 14\.52\.37029\.0'
             $text | Should -Match 'Source:\s+https://learn\.microsoft\.com/'
+            $text | Should -Match '\.resolved\.prev file is the saved record of the \.prev build: leave it'
             (Get-TopicReadmeMeta -Topic 'vcredist').Version | Should -Be '14.52.37029.0'
             # A record whose file version could not be read says unknown, not "not verified".
             $script:SignedFiles[$x64] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024,O=Microsoft Corporation,C=US'; FileVersion = ''; SignedBy = $true }

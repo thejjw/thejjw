@@ -1841,6 +1841,8 @@ FILES
   ..\..\README.txt. The .resolved files hold the SHA-256 of the build in
   place; a .prev file is the previous build, kept only until a new build
   verifies (the script removes it then, or puts it back if that fails).
+  A .resolved.prev file is the saved record of the .prev build: leave it,
+  the next run uses it.
 
 USE (needs admin; installs system-wide)
   .\VCREDISTX64 /install /quiet /norestart
@@ -2762,15 +2764,15 @@ function Get-LocalSha256([string]$Path) {
 }
 
 # Records the hash of the verified build in place (<file>.resolved); computes
-# it from the file when $Hash is not given. The marker is bookkeeping: when
-# it cannot be written the file is still the verified build and the next run
-# verifies it again. Never throws.
+# it from the file when $Hash is not given. Returns $true when the record was
+# written. The marker is bookkeeping: when it cannot be written the file is
+# still the verified build and the next run verifies it again. Never throws.
 function Set-ResolvedMarker([string]$OutFile, [string]$Hash = '') {
     try {
         if (-not $Hash) { $Hash = Get-LocalSha256 -Path $OutFile }
         if ($Hash) {
             [IO.File]::WriteAllText("$OutFile.resolved", $Hash, [Text.UTF8Encoding]::new($false))
-            return
+            return $true
         }
         Remove-Item -LiteralPath "$OutFile.resolved" -Force -ErrorAction SilentlyContinue
         Write-Detail "Could not hash $(Split-Path -Leaf $OutFile), so its build was not recorded; the next run verifies the file again."
@@ -2778,6 +2780,7 @@ function Set-ResolvedMarker([string]$OutFile, [string]$Hash = '') {
         $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
         Write-Detail "Could not record the verified build for $(Split-Path -Leaf $OutFile) ($detail); the next run verifies the file again."
     }
+    return $false
 }
 
 # Downloads one catalog row into its category folder. Selects Rolling hashes
@@ -2839,15 +2842,17 @@ function Save-CatalogRow {
                         Remove-Item -LiteralPath "$outFile.partial" -Force -ErrorAction SilentlyContinue
                         $saved = ''
                         if (Test-Path -LiteralPath "$markerPath.prev") { try { $saved = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $saved = '' } }
-                        if ($saved -and ((Get-LocalSha256 -Path $outFile) -eq $saved)) {
+                        $recorded = $false
+                        if ($saved -and ((Get-LocalSha256 -Path $outFile) -eq $saved)) { $recorded = Set-ResolvedMarker -OutFile $outFile -Hash $saved }
+                        if ($recorded) {
                             # Byte-identical to the build recorded before the update started.
-                            Set-ResolvedMarker -OutFile $outFile -Hash $saved
+                            Remove-Item -LiteralPath "$markerPath.prev" -Force -ErrorAction SilentlyContinue
                             Write-Detail "Put the previous build back from .prev: $($Row.FileName)"
                         } else {
                             Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
-                            Write-Detail "Put the previous build back from .prev without recording it (no record of it survived): $($Row.FileName)"
+                            # The saved record stays for the next run to restore.
+                            Write-Detail "Put the previous build back from .prev; its record is restored on the next run: $($Row.FileName)"
                         }
-                        Remove-Item -LiteralPath "$markerPath.prev" -Force -ErrorAction SilentlyContinue
                     }
                 }
             }
@@ -2938,7 +2943,7 @@ function Save-CatalogRow {
             # Only now is the new build the one in place.
             if ($PSCmdlet.ShouldProcess($markerPath, 'Record the verified build')) {
                 Remove-Item -LiteralPath $previousFile, "$markerPath.prev" -Force -ErrorAction SilentlyContinue
-                Set-ResolvedMarker -OutFile $outFile -Hash $expected
+                $null = Set-ResolvedMarker -OutFile $outFile -Hash $expected
             }
         } elseif (-not (Test-Path -LiteralPath $outFile) -and (Test-Path -LiteralPath $previousFile)) {
             if ($PSCmdlet.ShouldProcess($outFile, 'Put the previous build back')) {
@@ -2946,15 +2951,17 @@ function Save-CatalogRow {
                     Move-Item -LiteralPath $previousFile -Destination $outFile -Force -ErrorAction Stop
                     $saved = ''
                     if (Test-Path -LiteralPath "$markerPath.prev") { try { $saved = ([IO.File]::ReadAllText("$markerPath.prev")).Trim() } catch { $saved = '' } }
-                    if ($saved -and ((Get-LocalSha256 -Path $outFile) -eq $saved)) {
+                    $recorded = $false
+                    if ($saved -and ((Get-LocalSha256 -Path $outFile) -eq $saved)) { $recorded = Set-ResolvedMarker -OutFile $outFile -Hash $saved }
+                    if ($recorded) {
                         # Byte-identical to the build recorded before the update started.
-                        Set-ResolvedMarker -OutFile $outFile -Hash $saved
+                        Remove-Item -LiteralPath "$markerPath.prev" -Force -ErrorAction SilentlyContinue
                         Write-Detail "The previous build was put back: $($Row.FileName)"
                     } else {
                         Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
-                        Write-Detail "The previous build was put back without recording it (no record of it survived): $($Row.FileName)"
+                        # The saved record stays for the next run to restore.
+                        Write-Detail "The previous build was put back; its record is restored on the next run: $($Row.FileName)"
                     }
-                    Remove-Item -LiteralPath "$markerPath.prev" -Force -ErrorAction SilentlyContinue
                 } catch {
                     $detail = if ($_.Exception) { $_.Exception.Message } else { "$_" }
                     Write-Failure -Name $Row.Name -Detail "The previous build could not be put back ($detail); $previousFile was kept." -Manual @("Close programs that lock files in $(Split-Path -Parent $outFile), then re-run.")
