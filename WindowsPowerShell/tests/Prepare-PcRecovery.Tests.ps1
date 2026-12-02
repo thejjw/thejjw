@@ -2794,7 +2794,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath (Join-Path $root 'content') | Should -BeFalse
             # -WhatIf plans the rename and leaves the tree alone.
             New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
-            Update-ContentLayout -Root $root -WhatIf | Should -Be 'ok'
+            Update-ContentLayout -Root $root -WhatIf | Should -Be 'declined'
             Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
             Test-Path -LiteralPath (Join-Path $root 'content') | Should -BeFalse
             # The real rename moves the whole tree.
@@ -2830,6 +2830,21 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:Failures[0].Name | Should -Be 'Folder layout'
             $script:Failures[0].Detail | Should -Match 'Could not rename isos\\'
             $script:Failures[0].Manual | Should -Match 'then re-run'
+            Test-Path -LiteralPath (Join-Path $root $script:DirTools) | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
+        }
+
+        It 'stops before the first write when the legacy rename is declined' {
+            Reset-State
+            $root = Join-Path $TestDrive 'layout-declined'
+            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
+            Mock Update-ContentLayout { 'declined' }
+            Mock Install-Ventoy { throw 'must not be reached' }
+            Invoke-PreparePcRecovery -Root $root | Should -Be 1
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[0].Name | Should -Be 'Folder layout'
+            $script:Failures[0].Manual | Should -Match 'answer Yes'
+            Test-Path -LiteralPath (Join-Path $root 'content') | Should -BeFalse
             Test-Path -LiteralPath (Join-Path $root $script:DirTools) | Should -BeFalse
             Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
         }

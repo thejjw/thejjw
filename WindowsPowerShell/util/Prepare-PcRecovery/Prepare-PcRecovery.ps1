@@ -2429,8 +2429,9 @@ function Initialize-Directory {
 # isos\ and no content\, so it is renamed and the run verifies the files in
 # place instead of downloading everything again. With both folders present
 # nothing can be merged safely, so the caller stops before its first write.
-# Gated so -WhatIf renames nothing. Returns 'ok', 'renamed', or 'conflict';
-# a failed rename (a file in use) throws, and the caller records it.
+# Gated so -WhatIf and a declined -Confirm prompt rename nothing. Returns
+# 'ok', 'renamed', 'conflict', or 'declined' (the rename was not allowed); a
+# failed rename (a file in use) throws. The caller records every stop.
 function Update-ContentLayout {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root)
@@ -2438,7 +2439,7 @@ function Update-ContentLayout {
     $new = Join-Path $Root $script:DirContent
     if (-not (Test-Path -LiteralPath $old)) { return 'ok' }
     if (Test-Path -LiteralPath $new) { return 'conflict' }
-    if (-not $PSCmdlet.ShouldProcess($old, ('Rename the legacy isos\ folder to ' + $script:DirContent + '\'))) { return 'ok' }
+    if (-not $PSCmdlet.ShouldProcess($old, ('Rename the legacy isos\ folder to ' + $script:DirContent + '\'))) { return 'declined' }
     try {
         Move-Item -LiteralPath $old -Destination $new -ErrorAction Stop
     } catch {
@@ -5004,6 +5005,10 @@ function Invoke-PreparePcRecovery {
         }
         if ($layout -eq 'conflict') {
             Write-Failure -Name 'Folder layout' -Detail ("Both isos\ and $($script:DirContent)\ exist under ${Root}; nothing was written or downloaded.") -Manual @("Move any file in isos\ that $($script:DirContent)\ does not already have into $($script:DirContent)\ by hand, remove isos\, then re-run; the next run verifies the files in place.")
+            return (Write-Summary)
+        }
+        if ($layout -eq 'declined') {
+            Write-Failure -Name 'Folder layout' -Detail ("The rename of the legacy isos\ folder to $($script:DirContent)\ under $Root was declined; nothing was written or downloaded.") -Manual @("Re-run and answer Yes to the rename, or rename isos\ to $($script:DirContent)\ by hand; the next run verifies the files in place.")
             return (Write-Summary)
         }
         Initialize-ElevationState -Elevate:$Elevate
