@@ -15,8 +15,8 @@ this file only when a rule or review workflow changes.
 - `WindowsPowerShell/tests/Prepare-PcRecovery.Tests.ps1` - loads only functions
   and shared constants from the script with the PowerShell AST parser; no
   execution, no network, no writes outside `TestDrive`.
-- Generated tree: `README.txt`, `isos\README.txt`,
-  `isos\04-etc\<topic>\README.txt`. Edit the text generators in the script,
+- Generated tree: `README.txt`, `content\README.txt`,
+  `content\04-etc\<topic>\README.txt`. Edit the text generators in the script,
   never the generated tree.
 
 ## Environment
@@ -45,8 +45,8 @@ this file only when a rule or review workflow changes.
   `.partial` files are discarded when the release tag changes.
 - Trust labels must be exact. A GitHub release-asset `digest` is a GitHub digest,
   not a publisher-signed checksum.
-- `isos\04-etc` is organized by topic folder (`copyparty\`, ...); root and isos
-  readmes name the topic folder.
+- `content\04-etc` is organized by topic folder (`copyparty\`, ...); root and
+  content readmes name the topic folder.
 - Linux artifacts, in preference order: an official static binary when the
   project publishes one; otherwise both RPM (EL/Fedora) and DEB
   (Debian/Ubuntu) for the target architecture; otherwise whichever single
