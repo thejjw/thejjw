@@ -28,7 +28,10 @@
     with manual retry directions and the run continues with the next entry.
     The run ends with a summary table plus a consolidated manual-retry block.
     The exit code is 1 when any failure was recorded, else 0. Re-running is
-    safe: files that already match their expected hash are skipped.
+    safe: files that already match their expected hash are skipped. A tree
+    built before the content\ folder was renamed (with isos\ instead) is
+    renamed by the run; when both folders exist, the run stops before it
+    writes anything and asks for a merge by hand.
 
     Nothing is written under -WhatIf; the planned table is printed instead.
     Without -Elevate the run never elevates: privileged steps record
@@ -2419,6 +2422,29 @@ function Initialize-Directory {
     if ($PSCmdlet.ShouldProcess($Path, 'Create directory')) {
         New-Item -ItemType Directory -Force -Path $Path | Out-Null
     }
+}
+
+# Brings a tree built before the content\ rename up to date: such a tree has
+# isos\ and no content\, so it is renamed and the run verifies the files in
+# place instead of downloading everything again. With both folders present
+# nothing can be merged safely, so the caller stops before its first write.
+# Gated so -WhatIf renames nothing. Returns 'ok', 'renamed', or 'conflict';
+# a failed rename (a file in use) throws, which stops the run as well.
+function Update-ContentLayout {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Root)
+    $old = Join-Path $Root 'isos'
+    $new = Join-Path $Root $script:DirContent
+    if (-not (Test-Path -LiteralPath $old)) { return 'ok' }
+    if (Test-Path -LiteralPath $new) { return 'conflict' }
+    if (-not $PSCmdlet.ShouldProcess($old, ('Rename to ' + $script:DirContent + '\ (the layout before the folder was renamed)'))) { return 'ok' }
+    try {
+        Move-Item -LiteralPath $old -Destination $new -ErrorAction Stop
+    } catch {
+        throw "Could not rename isos\ to $($script:DirContent)\ under ${Root}: $($_.Exception.Message) Close programs that use files in isos\, then re-run."
+    }
+    Write-Detail "Renamed isos\ to $($script:DirContent)\, the layout before the folder was renamed; existing files are verified in place."
+    return 'renamed'
 }
 
 # -----------------------------------------------------------------------------
@@ -4959,6 +4985,11 @@ function Invoke-PreparePcRecovery {
         $script:FirefoxResolved = $null
         $script:LibarchiveBuild = $null
         $script:SignedFiles = @{}
+        $layout = Update-ContentLayout -Root $Root
+        if ($layout -eq 'conflict') {
+            Write-Failure -Name 'Folder layout' -Detail ("Both isos\ and $($script:DirContent)\ exist under ${Root}; nothing was written or downloaded.") -Manual @("Move the files that are missing from isos\ into $($script:DirContent)\ by hand, remove isos\, then re-run; the next run verifies the files in place.")
+            return (Write-Summary)
+        }
         Initialize-ElevationState -Elevate:$Elevate
         Initialize-Directory -Path $Root
         Initialize-Directory -Path (Join-Path $Root $script:DirTools)
