@@ -33,7 +33,8 @@
     renamed by the run; when both folders exist, the run stops before it
     writes anything and asks for a merge by hand.
 
-    Nothing is written under -WhatIf; the planned table is printed instead.
+    Nothing is written under -WhatIf; the planned table is printed instead,
+    with a line for a pending isos\ rename or a layout conflict.
     Without -Elevate the run never elevates: privileged steps record
     skip-failures instead of prompting. -Elevate enables nothing itself;
     inline sudo must already be enabled before the run.
@@ -2429,7 +2430,7 @@ function Initialize-Directory {
 # place instead of downloading everything again. With both folders present
 # nothing can be merged safely, so the caller stops before its first write.
 # Gated so -WhatIf renames nothing. Returns 'ok', 'renamed', or 'conflict';
-# a failed rename (a file in use) throws, which stops the run as well.
+# a failed rename (a file in use) throws, and the caller records it.
 function Update-ContentLayout {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root)
@@ -2437,13 +2438,13 @@ function Update-ContentLayout {
     $new = Join-Path $Root $script:DirContent
     if (-not (Test-Path -LiteralPath $old)) { return 'ok' }
     if (Test-Path -LiteralPath $new) { return 'conflict' }
-    if (-not $PSCmdlet.ShouldProcess($old, ('Rename to ' + $script:DirContent + '\ (the layout before the folder was renamed)'))) { return 'ok' }
+    if (-not $PSCmdlet.ShouldProcess($old, ('Rename the legacy isos\ folder to ' + $script:DirContent + '\'))) { return 'ok' }
     try {
         Move-Item -LiteralPath $old -Destination $new -ErrorAction Stop
     } catch {
-        throw "Could not rename isos\ to $($script:DirContent)\ under ${Root}: $($_.Exception.Message) Close programs that use files in isos\, then re-run."
+        throw "Could not rename isos\ to $($script:DirContent)\ under ${Root}: $($_.Exception.Message)"
     }
-    Write-Detail "Renamed isos\ to $($script:DirContent)\, the layout before the folder was renamed; existing files are verified in place."
+    Write-Detail "Renamed the legacy isos\ folder to $($script:DirContent)\; existing files are verified in place."
     return 'renamed'
 }
 
@@ -4891,8 +4892,18 @@ Move-Item -LiteralPath (Join-Path (Split-Path -LiteralPath '$escapedMaker') 'tin
 
 # Prints the planned file set without touching the network or disk.
 function Write-PlanTable {
-    param([string]$NetbootArch = 'x64', [string]$MintHwe = 'None')
+    param([string]$NetbootArch = 'x64', [string]$MintHwe = 'None', [string]$Root = '')
     Write-Section 'Planned recovery file set (WhatIf: nothing downloaded)'
+    if ($Root) {
+        $legacy = Join-Path $Root 'isos'
+        if (Test-Path -LiteralPath $legacy) {
+            if (Test-Path -LiteralPath (Join-Path $Root $script:DirContent)) {
+                Write-Detail "Would stop before writing anything: both isos\ and $($script:DirContent)\ exist under $Root; merge them by hand first."
+            } else {
+                Write-Detail "Would rename the legacy isos\ folder to $($script:DirContent)\ under $Root first; existing files are then verified in place."
+            }
+        }
+    }
     Write-Detail 'Tools: latest Ventoy Windows zip, latest Rufus portable, Fido.ps1, tiny11builder x64 zip + tiny11maker.ps1'
     Write-Detail 'copyparty: latest GitHub release, sfx.py + exe under content\04-etc\copyparty\.'
     Write-Detail 'ImgBurn: official 2.5.8.0 installer, extracted into content\04-etc\imgburn\bin\.'
@@ -4971,7 +4982,7 @@ function Invoke-PreparePcRecovery {
     try {
         [Console]::OutputEncoding = [Text.Encoding]::UTF8
         if (-not $PSCmdlet.ShouldProcess($Root, 'Download and verify the recovery USB file set')) {
-            Write-PlanTable -NetbootArch $NetbootArch -MintHwe $MintHwe
+            Write-PlanTable -NetbootArch $NetbootArch -MintHwe $MintHwe -Root $Root
             return 0
         }
         $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
@@ -4985,9 +4996,14 @@ function Invoke-PreparePcRecovery {
         $script:FirefoxResolved = $null
         $script:LibarchiveBuild = $null
         $script:SignedFiles = @{}
-        $layout = Update-ContentLayout -Root $Root
+        try {
+            $layout = Update-ContentLayout -Root $Root
+        } catch {
+            Write-Failure -Name 'Folder layout' -Detail $_.Exception.Message -Manual @("Close programs that use files in isos\, then re-run; the run renames isos\ to $($script:DirContent)\.")
+            return (Write-Summary)
+        }
         if ($layout -eq 'conflict') {
-            Write-Failure -Name 'Folder layout' -Detail ("Both isos\ and $($script:DirContent)\ exist under ${Root}; nothing was written or downloaded.") -Manual @("Move the files that are missing from isos\ into $($script:DirContent)\ by hand, remove isos\, then re-run; the next run verifies the files in place.")
+            Write-Failure -Name 'Folder layout' -Detail ("Both isos\ and $($script:DirContent)\ exist under ${Root}; nothing was written or downloaded.") -Manual @("Move any file in isos\ that $($script:DirContent)\ does not already have into $($script:DirContent)\ by hand, remove isos\, then re-run; the next run verifies the files in place.")
             return (Write-Summary)
         }
         Initialize-ElevationState -Elevate:$Elevate

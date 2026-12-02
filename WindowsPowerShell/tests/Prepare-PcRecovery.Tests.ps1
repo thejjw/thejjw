@@ -2819,6 +2819,21 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath (Join-Path $root 'content') | Should -BeFalse
         }
 
+        It 'records a failed legacy rename as a failure and still prints the summary' {
+            Reset-State
+            $root = Join-Path $TestDrive 'layout-locked-run'
+            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
+            Mock Move-Item { throw 'The process cannot access the file' }
+            Mock Install-Ventoy { throw 'must not be reached' }
+            Invoke-PreparePcRecovery -Root $root | Should -Be 1
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[0].Name | Should -Be 'Folder layout'
+            $script:Failures[0].Detail | Should -Match 'Could not rename isos\\'
+            $script:Failures[0].Manual | Should -Match 'then re-run'
+            Test-Path -LiteralPath (Join-Path $root $script:DirTools) | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
+        }
+
         It 'writes the early copyparty sheet before its download step' {
             Reset-State
             $root = Join-Path $TestDrive 'interrupted-before-copyparty'
@@ -3169,6 +3184,23 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lines = $script:planLines -join "`n"
             $lines | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
             $lines | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
+        }
+
+        It 'plan table announces a legacy isos\ rename or a layout conflict under -WhatIf' {
+            $root = Join-Path $TestDrive 'plan-layout'
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
+            Write-PlanTable -Root $root
+            $lines = $script:planLines -join "`n"
+            $lines | Should -Match 'Would rename the legacy isos\\ folder'
+            New-Item -ItemType Directory -Path (Join-Path $root 'content') -Force | Out-Null
+            $script:planLines = @()
+            Write-PlanTable -Root $root
+            $lines = $script:planLines -join "`n"
+            $lines | Should -Match 'Would stop before writing anything'
+            $lines | Should -Not -Match 'Would rename'
+            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
         }
     }
 
