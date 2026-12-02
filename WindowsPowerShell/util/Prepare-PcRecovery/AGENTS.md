@@ -91,8 +91,12 @@ network or disk.
 
 For a real run use `C:\Temp\pc-recovery-test` (non-elevated, with
 `$env:GH_TOKEN = gh auth token` first, so GitHub lookups and CI artifacts are not
-rate-limited), then a second run: both exit 0 with `Failed: 0`, and the second
-must be all verified skips. If you capture the Pester result object, do not pipe
+rate-limited), then a second run: both must report `Failed: 0`, and the second
+must be all verified skips. On a tree with no
+`content\03-Installers\tiny11\tiny11.iso`, a non-elevated run records the
+expected `Tiny11 ISO` skip-failure and exits 1, so pass `-SkipTiny11` when the
+build is out of scope, or `-Elevate` from a non-elevated shell with inline sudo
+enabled to include it. If you capture the Pester result object, do not pipe
 `Invoke-Pester` into a redirection (`$r` comes back empty): use
 `-Output None -PassThru`, optionally `6>$null` to quiet the information stream.
 
