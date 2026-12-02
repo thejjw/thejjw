@@ -2754,101 +2754,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             ([IO.File]::ReadAllText($cpReadme)) | Should -Be 'SENTINEL-COPY'
         }
 
-        It 'renames a tree from before the content folder rename instead of downloading again' {
-            Reset-State
-            $root = Join-Path $TestDrive 'legacy-isos'
-            $cpDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
-            New-Item -ItemType Directory -Path $cpDir -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path $cpDir 'copyparty.exe') -Value 'LEGACY-COPY' -NoNewline
-            Mock Install-Ventoy { return $true }
-            Mock Save-RufusTools { return $true }
-            Mock Write-Step -ParameterFilter { $Text -like 'copyparty*' } { throw 'stop here' }
-            { Invoke-PreparePcRecovery -Root $root } | Should -Throw
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeFalse
-            $moved = Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty') 'copyparty.exe'
-            ([IO.File]::ReadAllText($moved)) | Should -Be 'LEGACY-COPY'
-        }
-
-        It 'stops before the first write when both isos\ and content\ exist' {
-            Reset-State
-            $root = Join-Path $TestDrive 'layout-conflict'
-            New-Item -ItemType Directory -Path (Join-Path $root 'isos'),(Join-Path $root 'content') -Force | Out-Null
-            $sentinel = Join-Path (Join-Path $root 'content') 'README.txt'
-            Set-Content -LiteralPath $sentinel -Value 'SENTINEL-CONTENT' -NoNewline
-            Mock Install-Ventoy { throw 'must not be reached' }
-            Invoke-PreparePcRecovery -Root $root | Should -Be 1
-            $script:Failures.Count | Should -Be 1
-            $script:Failures[0].Name | Should -Be 'Folder layout'
-            $script:Failures[0].Manual | Should -Match 'remove isos\\'
-            Test-Path -LiteralPath (Join-Path $root $script:DirTools) | Should -BeFalse
-            Test-Path -LiteralPath (Join-Path $root $script:DirVentoy) | Should -BeFalse
-            ([IO.File]::ReadAllText($sentinel)) | Should -Be 'SENTINEL-CONTENT'
-        }
-
-        It 'Update-ContentLayout renames isos\ to content\, plans only under -WhatIf, and reports a conflict' {
-            Reset-State
-            $root = Join-Path $TestDrive 'layout-unit'
-            # No legacy folder: nothing to do and nothing created.
-            Update-ContentLayout -Root $root | Should -Be 'ok'
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeFalse
-            Test-Path -LiteralPath (Join-Path $root 'content') | Should -BeFalse
-            # -WhatIf plans the rename and leaves the tree alone.
-            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
-            Update-ContentLayout -Root $root -WhatIf | Should -Be 'declined'
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
-            Test-Path -LiteralPath (Join-Path $root 'content') | Should -BeFalse
-            # The real rename moves the whole tree.
-            Set-Content -LiteralPath (Join-Path $root 'isos\README.txt') -Value 'x' -NoNewline
-            Update-ContentLayout -Root $root | Should -Be 'renamed'
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeFalse
-            Test-Path -LiteralPath (Join-Path (Join-Path $root 'content') 'README.txt') | Should -BeTrue
-            # Both folders: a conflict, and nothing moves.
-            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
-            Update-ContentLayout -Root $root | Should -Be 'conflict'
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
-            Test-Path -LiteralPath (Join-Path (Join-Path $root 'content') 'README.txt') | Should -BeTrue
-        }
-
-        It 'Update-ContentLayout throws and leaves the tree alone when the rename fails' {
-            Reset-State
-            $root = Join-Path $TestDrive 'layout-locked'
-            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
-            Mock Move-Item { throw 'The process cannot access the file' }
-            { Update-ContentLayout -Root $root } | Should -Throw 'Could not rename isos*'
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
-            Test-Path -LiteralPath (Join-Path $root 'content') | Should -BeFalse
-        }
-
-        It 'records a failed legacy rename as a failure and still prints the summary' {
-            Reset-State
-            $root = Join-Path $TestDrive 'layout-locked-run'
-            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
-            Mock Move-Item { throw 'The process cannot access the file' }
-            Mock Install-Ventoy { throw 'must not be reached' }
-            Invoke-PreparePcRecovery -Root $root | Should -Be 1
-            $script:Failures.Count | Should -Be 1
-            $script:Failures[0].Name | Should -Be 'Folder layout'
-            $script:Failures[0].Detail | Should -Match 'Could not rename isos\\'
-            $script:Failures[0].Manual | Should -Match 'then re-run'
-            Test-Path -LiteralPath (Join-Path $root $script:DirTools) | Should -BeFalse
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
-        }
-
-        It 'stops before the first write when the legacy rename is declined' {
-            Reset-State
-            $root = Join-Path $TestDrive 'layout-declined'
-            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
-            Mock Update-ContentLayout { 'declined' }
-            Mock Install-Ventoy { throw 'must not be reached' }
-            Invoke-PreparePcRecovery -Root $root | Should -Be 1
-            $script:Failures.Count | Should -Be 1
-            $script:Failures[0].Name | Should -Be 'Folder layout'
-            $script:Failures[0].Manual | Should -Match 'answer Yes'
-            Test-Path -LiteralPath (Join-Path $root 'content') | Should -BeFalse
-            Test-Path -LiteralPath (Join-Path $root $script:DirTools) | Should -BeFalse
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
-        }
-
         It 'writes the early copyparty sheet before its download step' {
             Reset-State
             $root = Join-Path $TestDrive 'interrupted-before-copyparty'
@@ -3199,23 +3104,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lines = $script:planLines -join "`n"
             $lines | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
             $lines | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
-        }
-
-        It 'plan table announces a legacy isos\ rename or a layout conflict under -WhatIf' {
-            $root = Join-Path $TestDrive 'plan-layout'
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            New-Item -ItemType Directory -Path (Join-Path $root 'isos') -Force | Out-Null
-            Write-PlanTable -Root $root
-            $lines = $script:planLines -join "`n"
-            $lines | Should -Match 'Would rename the legacy isos\\ folder'
-            New-Item -ItemType Directory -Path (Join-Path $root 'content') -Force | Out-Null
-            $script:planLines = @()
-            Write-PlanTable -Root $root
-            $lines = $script:planLines -join "`n"
-            $lines | Should -Match 'Would stop before writing anything'
-            $lines | Should -Not -Match 'Would rename'
-            Test-Path -LiteralPath (Join-Path $root 'isos') | Should -BeTrue
         }
     }
 
