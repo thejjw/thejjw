@@ -6,22 +6,22 @@
     Builds the download tree for a Ventoy-based recovery USB under a single
     root folder. Ventoy itself goes to ventoy\, Rufus portable plus the Fido
     download script go to tools\, and the ISO catalog (netboot.xyz, rescue
-    images, installer images) goes to isos\. An official Windows 11 ISO is
+    images, installer images) goes to content\. An official Windows 11 ISO is
     resolved through Fido and downloaded like any other entry, and a Tiny11
     build can run on top of it when elevation is available. Firefox ESR
     (en-US, x64) is resolved live for Tiny11/Windows 11 where Edge is removed;
     a pinned release is the fallback when the live lookup fails.
 
-    isos\04-etc\llamafile\ carries an offline local LLM: the standalone
+    content\04-etc\llamafile\ carries an offline local LLM: the standalone
     llamafile engine, a small default model bundle (Bonsai-8B), a mid-size
     one (Gemma 4 E4B), a large one (Qwen3.8-27B), and the standalone GPU
     backends.
-    isos\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
+    content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
     Windows, built by the libarchive project's own CI.
-    isos\04-etc\curl\ carries static cURL for Windows (x64, ARM64) and
-    Linux (x64, arm64) as .tar.xz archives; isos\04-etc\busybox\ carries a
+    content\04-etc\curl\ carries static cURL for Windows (x64, ARM64) and
+    Linux (x64, arm64) as .tar.xz archives; content\04-etc\busybox\ carries a
     static BusyBox for Linux x64 whose tar reads .tar.xz without a system xz.
-    isos\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
+    content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
     Every step is independent: a failed download or build records a failure
@@ -108,10 +108,10 @@
     publishes no separate checksum file. Nothing is extracted on the prep
     host: the built-in tar.exe opens .tar.xz only where "tar --version"
     lists liblzma (Windows 11 22H2 and later); Windows 10 and Windows 11
-    21H2 use 7za from isos\04-etc\7zip\ (7zr unpacks the extra package,
+    21H2 use 7za from content\04-etc\7zip\ (7zr unpacks the extra package,
     then 7za runs twice; both are 32-bit, so a 64-bit Windows PE without
     32-bit support cannot start them), Linux live images use tar with xz,
-    and the static BusyBox in isos\04-etc\busybox\ covers a Linux x86_64
+    and the static BusyBox in content\04-etc\busybox\ covers a Linux x86_64
     system without xz.
     BusyBox row: the official prebuilt static x86_64 Linux binary from
     busybox.net, where 1.35.0 (build dated 2022-01-17) is the newest x86_64
@@ -123,7 +123,7 @@
     and verifies the release SHA256SUMS (publisher checksum). The pinned
     153.7.0esr release is the fallback ONLY when the metadata or checksum
     lookup fails; refresh that pin when ESR 153 leaves support. The EXE is
-    about 86 MB; old installers stay in isos\04-etc\firefox\ and are deleted
+    about 86 MB; old installers stay in content\04-etc\firefox\ and are deleted
     by hand after a newer one verifies.
     llamafile rows: one Hugging Face repo (mozilla-ai/llamafile_0.10) pinned
     to a commit. No publisher checksum file exists, so Hash is the platform
@@ -163,7 +163,7 @@ $script:OscdimgUrl = 'https://msdl.microsoft.com/download/symbols/oscdimg.exe/3D
 # changes. Folder names are bare (no slashes); file names are exact leaves.
 $script:DirTools = 'tools'
 $script:DirVentoy = 'ventoy'
-$script:DirIsos = 'isos'
+$script:DirContent = 'content'
 $script:DirInstallers = '03-Installers'
 $script:DirTiny11 = 'tiny11'
 $script:DirBuilder = 'tiny11builder'
@@ -390,9 +390,9 @@ $script:CopypartyReleasesUrl = 'https://github.com/9001/copyparty/releases/lates
 $script:CopypartyTagUrlBase = 'https://github.com/9001/copyparty/releases/tag/'
 # Manual-retry text for the Tiny11 build. MakerHintManual takes the official
 # ISO file name (or a placeholder) through -f.
-$script:MakerHintAdmin = 'Run Enable-WindowsSudo in an elevated shell, then re-run with -Elevate; or mount the official ISO, save ' + $script:Tiny11AnswerUrl + ' as autounattend.xml next to tiny11maker.ps1, run it with -ISO <letter> -SCRATCH <letter> from an elevated shell, then move tiny11.iso into isos\03-Installers\tiny11\.'
+$script:MakerHintAdmin = 'Run Enable-WindowsSudo in an elevated shell, then re-run with -Elevate; or mount the official ISO, save ' + $script:Tiny11AnswerUrl + ' as autounattend.xml next to tiny11maker.ps1, run it with -ISO <letter> -SCRATCH <letter> from an elevated shell, then move tiny11.iso into content\03-Installers\tiny11\.'
 $script:MakerHintSudo = 'Re-run with -Elevate from a normal shell after running Enable-WindowsSudo in an elevated one.'
-$script:MakerHintManual = 'Save ' + $script:Tiny11MakerUrl + ' as tools\tiny11builder\tiny11maker.ps1 (skip if already there), mount {0}, save ' + $script:Tiny11AnswerUrl + ' as autounattend.xml next to it, run it with -ISO <letter> -SCRATCH <letter> from an elevated shell, then move tiny11.iso into isos\03-Installers\tiny11\.'
+$script:MakerHintManual = 'Save ' + $script:Tiny11MakerUrl + ' as tools\tiny11builder\tiny11maker.ps1 (skip if already there), mount {0}, save ' + $script:Tiny11AnswerUrl + ' as autounattend.xml next to it, run it with -ISO <letter> -SCRATCH <letter> from an elevated shell, then move tiny11.iso into content\03-Installers\tiny11\.'
 $script:Failures = @()
 $script:Results = @()
 $script:UseSudo = $false
@@ -402,7 +402,7 @@ $script:LibarchiveBuild = $null
 
 # -----------------------------------------------------------------------------
 # Maintained text blocks. These readmes are written into the download tree
-# (root README.txt, isos\README.txt, isos\04-etc\<topic>\README.txt) on every
+# (root README.txt, content\README.txt, content\04-etc\<topic>\README.txt) on every
 # run; edit the text inside these functions, not in the tree, so a re-run never
 # loses the update. Functions are the loadable unit (tests dot-source functions
 # only), so the text lives here instead of in top-level assignments. Keep ASCII,
@@ -625,86 +625,87 @@ that already match their expected hash are skipped, interrupted downloads
 resume from their .partial file.
 
 STRUCTURE
-  ventoy\            Ventoy media tool (Ventoy2Disk.exe lives here).
-                     Run Ventoy2Disk.exe, pick the USB stick, Install, then
-                     copy the ISO files below onto the USB drive.
-  tools\             Rufus portable, Fido.ps1, and tiny11builder\.
-  isos\01-Network\   netboot.xyz network-boot image (needs internet to use).
-  isos\02-Rescue\    Hiren's BootCD PE, SystemRescue, Clonezilla.
-  isos\03-Installers\ Ubuntu Server, Rocky, Debian netinst, Mint, antiX,
-                     Fedora, the Windows 11 ISO (Fido's Win11_*.iso name or
-                     the official en-us_windows_11_*.iso name), tiny11\.
-  isos\04-etc\       Post-boot utilities by topic: copyparty\ (portable file
-                     server), imgburn\ (portable optical media burner and
-                     imager), firefox\ (offline ESR browser for Tiny11),
-                     fonts\ (one CJK display font for Linux/Windows),
-                     cyberduck\ (cloud/SFTP GUI and duck CLI),
-                     python\ (Windows x64), golang\ (Go), nodejs\
-                     (Node.js LTS), tigervnc\ (VNC), ultravnc\ (VNC),
-                     7zip\ (extractor), putty\, tabby\,
-                     winscp\ (terminals and transfer clients),
-                     llamafile\ (offline local LLM: Bonsai-8B default,
-                     Gemma 4 E4B mid-size, Qwen3.8-27B large, engine,
-                     GPU backends),
-                     libarchive\ (bsdtar, bsdcpio, bsdunzip, bsdcat for
-                     Windows), vcredist\ (Microsoft Visual C++
-                     Redistributable x64 and x86), curl\ (static cURL for
-                     Windows and Linux), busybox\ (static BusyBox for Linux
-                     x64; its tar reads .tar.xz without a system xz).
-  isos\README.txt    Per-folder contents, sizes, and re-verify notes.
+  ventoy\               Ventoy media tool (Ventoy2Disk.exe lives here).
+                        Run Ventoy2Disk.exe, pick the USB stick, Install, then
+                        copy content\ below onto the USB drive.
+  tools\                Rufus portable, Fido.ps1, and tiny11builder\.
+  content\01-Network\   netboot.xyz network-boot image (needs internet
+                        to use).
+  content\02-Rescue\    Hiren's BootCD PE, SystemRescue, Clonezilla.
+  content\03-Installers\ Ubuntu Server, Rocky, Debian netinst, Mint, antiX,
+                        Fedora, the Windows 11 ISO (Fido's Win11_*.iso name or
+                        the official en-us_windows_11_*.iso name), tiny11\.
+  content\04-etc\       Post-boot utilities by topic: copyparty\ (portable file
+                        server), imgburn\ (portable optical media burner and
+                        imager), firefox\ (offline ESR browser for Tiny11),
+                        fonts\ (one CJK display font for Linux/Windows),
+                        cyberduck\ (cloud/SFTP GUI and duck CLI),
+                        python\ (Windows x64), golang\ (Go), nodejs\
+                        (Node.js LTS), tigervnc\ (VNC), ultravnc\ (VNC),
+                        7zip\ (extractor), putty\, tabby\,
+                        winscp\ (terminals and transfer clients),
+                        llamafile\ (offline local LLM: Bonsai-8B default,
+                        Gemma 4 E4B mid-size, Qwen3.8-27B large, engine,
+                        GPU backends),
+                        libarchive\ (bsdtar, bsdcpio, bsdunzip, bsdcat for
+                        Windows), vcredist\ (Microsoft Visual C++
+                        Redistributable x64 and x86), curl\ (static cURL for
+                        Windows and Linux), busybox\ (static BusyBox for Linux
+                        x64; its tar reads .tar.xz without a system xz).
+  content\README.txt    Per-folder contents, sizes, and re-verify notes.
 
 WINDOWS 11 ISO
   Resolved in English (en-US) through Fido headless. Microsoft links expire,
   so it is kept without hash verification. If Fido is blocked, download from
   https://www.microsoft.com/en-US/software-download/Windows11 by hand and
   place the file (Win11_*.iso or en-us_windows_11_*.iso) into
-  isos\03-Installers\.
+  content\03-Installers\.
   TIP: visit https://massgrave.dev/ for third party download
 
 TINY11 BUILD
-  Produces isos\03-Installers\tiny11\tiny11.iso from the official ISO.
+  Produces content\03-Installers\tiny11\tiny11.iso from the official ISO.
   (iso filename is always tiny11.iso. the base image comes from Windows iso in ..\)
   Needs -Elevate (inline sudo pre-enabled) or an elevated shell.
   See tools\tiny11builder\ for the builder files used.
 
 IMGBURN (OPTICAL MEDIA)
-  isos\04-etc\imgburn\bin\ImgBurn.exe burns ISO images to CD/DVD/BD and
+  content\04-etc\imgburn\bin\ImgBurn.exe burns ISO images to CD/DVD/BD and
   creates images from discs. Start it through "ImgBurn Portable.cmd": that
   keeps settings in bin\ImgBurn.ini and writes nothing to the PC. The vendor
   installer is not shipped; its OpenCandy offer never runs.
 
 FIREFOX ESR (OFFLINE)
-  isos\04-etc\firefox\Firefox Setup <version>.exe is the en-US x64 ESR
+  content\04-etc\firefox\Firefox Setup <version>.exe is the en-US x64 ESR
   installer. Tiny11 removes Edge and WebView2; Firefox ESR supplies the
   browser (but not WebView2). The script resolves the current ESR live and
   verifies Mozilla's SHA256SUMS; a pinned ESR release is the fallback when
   that metadata or checksum lookup fails. Re-run online for a newer ESR.
 
 PROGRAMMING ENVIRONMENTS
-  isos\04-etc\golang\ and nodejs\ carry portable x64 Go and Node.js LTS
+  content\04-etc\golang\ and nodejs\ carry portable x64 Go and Node.js LTS
   toolchains for Windows and Linux. Extract the archive and add its bin
   folder to PATH; each README has the exact commands.
 
 CURL (STATIC BUILDS) AND BUSYBOX
-  isos\04-etc\curl\ carries static cURL 8.23.0 for Windows x64/ARM64 and
+  content\04-etc\curl\ carries static cURL 8.23.0 for Windows x64/ARM64 and
   Linux x64/arm64 as .tar.xz archives (scp/sftp, HTTP/2, HTTP/3, an
   embedded CA bundle). Windows 11 22H2 and later open them with the
   built-in tar.exe (tar --version lists liblzma); Windows 10 and Windows 11
-  21H2 use 7za from isos\04-etc\7zip\ (32-bit tools: not on a 64-bit Windows PE
-  without 32-bit support; see isos\04-etc\curl\README.txt).
+  21H2 use 7za from content\04-etc\7zip\ (32-bit tools: not on a 64-bit Windows PE
+  without 32-bit support; see content\04-etc\curl\README.txt).
   Linux uses tar with xz; where xz is missing, the static x86_64 BusyBox
-  in isos\04-etc\busybox\ extracts the x64 archives. Each README has the
+  in content\04-etc\busybox\ extracts the x64 archives. Each README has the
   exact commands.
 
 REMOTE DESKTOP (VNC)
-  isos\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
-  isos\04-etc\ultravnc\ has the Windows server and viewer, portable ZIP plus
+  content\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
+  content\04-etc\ultravnc\ has the Windows server and viewer, portable ZIP plus
   x64 installer. Use the UltraVNC viewer for UltraVNC/DSM/Repeater; use
   TigerVNC viewer for Linux/TLS. VNC is unencrypted unless TLS, DSM, or a
   tunnel is used. Prefer built-in RDP (mstsc) when the target edition supports it.
 
 LOCAL LLM (OFFLINE)
-  isos\04-etc\llamafile\ runs a language model on the PC with no install and
+  content\04-etc\llamafile\ runs a language model on the PC with no install and
   no network: llamafile.exe -m Bonsai-8B.llamafile is the default (about
   1.2 GB, any AVX x86-64 PC with 4 GB of RAM); Gemma 4 E4B is the mid-size
   option (about 6.7 GB, about 8 GB of RAM or VRAM); Qwen3.8-27B is the large
@@ -712,32 +713,32 @@ LOCAL LLM (OFFLINE)
   the Windows and Linux commands, the GPU notes, and the antivirus caveat.
 
 ARCHIVE TOOL (BSDTAR)
-  isos\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
+  content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
   Windows, built by the libarchive project's own CI. bsdtar reads tar, zip,
   cpio, rar, iso, cab, lha, and more, and writes tar, zip, cpio, and plain
   iso. Windows 10 1803+ also ships bsdtar as C:\Windows\System32\tar.exe.
   The topic README has the commands and the Visual C++ runtime caveat.
 
 VISUAL C++ RUNTIME (OFFLINE)
-  isos\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
+  content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
   Redistributable for x64 and x86: the runtime (vcruntime140.dll,
-  msvcp140.dll) that MSVC-built tools need, isos\04-etc\libarchive\ included. Each
+  msvcp140.dll) that MSVC-built tools need, content\04-etc\libarchive\ included. Each
   file is verified against the SHA-256 in Microsoft's own permalink redirect
   and its Microsoft signature. Install with the sheet's /install /quiet
   /norestart command (needs admin).
 "@
 }
 
-# Per-folder contents of isos\. {0} is replaced with one block per ISO:
+# Contents of content\. {0} is replaced with one block per catalog row:
 # project blurb, release, size, the SHA-256 known at write time, and how
 # to re-verify. Hashes recorded here are a cheap local integrity check:
 # compare with Get-FileHash before trusting a file, and re-check against
 # the upstream source (the Re-verify line) when freshness matters.
-function Get-IsosReadmeTemplate {
+function Get-ContentReadmeTemplate {
     param([string]$WrittenUtc, [string]$RunStartedUtc = '')
     @"
-RECOVERY ISO SET
-================
+RECOVERY CONTENT SET
+=====================
 Run started: $RunStartedUtc
 Grouped for a Ventoy USB: copy these files onto the Ventoy drive and boot.
 This file was written $WrittenUtc.
@@ -768,7 +769,7 @@ NOTES
 "@
 }
 
-# Usage sheet for isos\04-etc\copyparty\. Commands show the safe form: account,
+# Usage sheet for content\04-etc\copyparty\. Commands show the safe form: account,
 # explicit bind address, read-only source, separate writable folder, and the
 # index moved off read-only media.
 function Get-CopypartyReadmeText {
@@ -810,7 +811,7 @@ SAFE START (replace the address, paths, and password)
   tkinter.
 
 INTEGRITY
-  SHA-256 comes from the GitHub release asset digest; the isos README records
+  SHA-256 comes from the GitHub release asset digest; the content README records
   the verified hash. Check a file with:
     Get-FileHash .\copyparty.exe -Algorithm SHA256
     Get-FileHash .\copyparty-sfx.py -Algorithm SHA256
@@ -831,7 +832,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('PYEMBED', $script:FilePythonEmbed) -Meta (Get-CopypartyReadmeMeta) -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline Python sheet for isos\04-etc\python\. Filenames come from the shared
+# Offline Python sheet for content\04-etc\python\. Filenames come from the shared
 # constants so a version bump is one edit point; the commands are the safe
 # per-user form (no Store alias, no file associations, no shortcuts).
 function Get-PythonReadmeText {
@@ -891,7 +892,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('PYINST', $script:FilePythonInstaller).Replace('PYEMBED', $script:FilePythonEmbed).Replace('PYVER', $script:PyVersion) -Meta (Get-TopicReadmeMeta -Topic 'python') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline 7-Zip sheet for isos\04-etc\7zip\. Filenames come from the shared
+# Offline 7-Zip sheet for content\04-etc\7zip\. Filenames come from the shared
 # constants so a version bump is one edit point; the install form needs admin,
 # so the portable 7za path is documented next to it.
 function Get-SevenZipReadmeText {
@@ -950,7 +951,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('7ZINST', $script:FileSevenZipInstaller).Replace('7ZEXTRA', $script:FileSevenZipExtra).Replace('7ZR', $script:FileSevenZipBootstrap).Replace('7ZVER', $script:SevenZipVersion) -Meta (Get-TopicReadmeMeta -Topic '7zip') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline PuTTY sheet for isos\04-etc\putty\. One portable zip keeps the tools
+# Offline PuTTY sheet for content\04-etc\putty\. One portable zip keeps the tools
 # together with no install, PATH, or Start-menu changes; PuTTY still writes its
 # own HKCU settings and seed file, and -cleanup removes them.
 function Get-PuttyReadmeText {
@@ -1011,7 +1012,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('PUTTYSUMS', $script:FilePuttySums).Replace('PUTTYZIP', $script:FilePuttyZip) -Meta (Get-TopicReadmeMeta -Topic 'putty') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline WinSCP sheet for isos\04-etc\winscp\. Portable GUI plus scripting for
+# Offline WinSCP sheet for content\04-etc\winscp\. Portable GUI plus scripting for
 # SFTP/SCP/FTP/FTPS/WebDAV/S3; no install, and the INI keeps settings on the
 # stick instead of the host registry.
 function Get-WinScpReadmeText {
@@ -1087,7 +1088,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('WINSZIP', $script:FileWinScpPortable).Replace('WINSVER', $script:WinScpVersion) -Meta (Get-TopicReadmeMeta -Topic 'winscp') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline Cyberduck sheet for isos\04-etc\cyberduck\. Windows needs an installer
+# Offline Cyberduck sheet for content\04-etc\cyberduck\. Windows needs an installer
 # (no portable build); macOS builds and the Windows/macOS duck CLI exist
 # upstream but are not stored here; the Linux x86_64 deb/rpm packages are.
 function Get-CyberduckReadmeText {
@@ -1151,7 +1152,7 @@ INTEGRITY
     Get-AuthenticodeSignature .\CYBERINSTALLER
   and compare with CYBERPAGE.
   The two duck packages are pinned from the GitHub release asset digests,
-  which are also recorded in isos\README.txt. Check them on Linux with
+  which are also recorded in content\README.txt. Check them on Linux with
     sha256sum CYBERDEB CYBERRPM
 
 NOTES
@@ -1165,7 +1166,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('CYBERINSTALLER', $script:FileCyberduckInstaller).Replace('CYBERDEB', $script:FileCyberduckDuck).Replace('CYBERRPM', $script:FileCyberduckDuckRpm).Replace('CYBERPAGE', $script:CyberduckDownloadPage) -Meta (Get-TopicReadmeMeta -Topic 'cyberduck') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline Tabby sheet for isos\04-etc\tabby\. Windows portable zip plus Linux
+# Offline Tabby sheet for content\04-etc\tabby\. Windows portable zip plus Linux
 # deb/rpm; the Linux tarball and AppImage are deliberately not stored.
 function Get-TabbyReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -1227,7 +1228,7 @@ SCOPE
 
 INTEGRITY
   SHA-256 values come from the GitHub release asset digests and are also
-  recorded in isos\README.txt. Check on Windows:
+  recorded in content\README.txt. Check on Windows:
     Get-FileHash .\TABBYZIP -Algorithm SHA256
     Get-AuthenticodeSignature .\bin\Tabby.exe
   and on Linux:
@@ -1248,7 +1249,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('TABBYZIP', $script:FileTabbyZip).Replace('TABBYDEB', $script:FileTabbyDeb).Replace('TABBYRPM', $script:FileTabbyRpm) -Meta (Get-TopicReadmeMeta -Topic 'tabby') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline Go sheet for isos\04-etc\golang\. Windows and Linux x64 archives;
+# Offline Go sheet for content\04-etc\golang\. Windows and Linux x64 archives;
 # extraction is user-local and the offline toolchain switches are explicit.
 function Get-GoReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -1310,7 +1311,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('GOZIP', $script:FileGoWindows).Replace('GOTAR', $script:FileGoLinux).Replace('GOWINHASH', $script:GoWindowsSha256).Replace('GOLINHASH', $script:GoLinuxSha256) -Meta (Get-TopicReadmeMeta -Topic 'golang') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline Node.js LTS sheet for isos\04-etc\nodejs\. Windows and Linux x64
+# Offline Node.js LTS sheet for content\04-etc\nodejs\. Windows and Linux x64
 # archives; the Linux archive is tar.gz so no xz decompressor is needed.
 function Get-NodeReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -1380,7 +1381,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('NODEZIP', $script:FileNodeWindows).Replace('NODETAR', $script:FileNodeLinux).Replace('NODESUMS', $script:FileNodeSums).Replace('NODEVER', $script:NodeVersion).Replace('NODELTS', $script:NodeLtsName).Replace('NODEWINHASH', $script:NodeWindowsSha256).Replace('NODELINHASH', $script:NodeLinuxSha256) -Meta (Get-TopicReadmeMeta -Topic 'nodejs') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline static cURL sheet for isos\04-etc\curl\. Tokens keep the archive
+# Offline static cURL sheet for content\04-etc\curl\. Tokens keep the archive
 # names, hashes, tag, and dates in one edit point. The extraction guides
 # name the tools this kit carries: tar.exe and 7za on Windows, tar with xz
 # or the BusyBox in ..\busybox\ on Linux.
@@ -1545,7 +1546,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('{FILES}', $curlFiles).Replace('{HASHES}', $curlHashes).Replace('WINX64TAR', ($script:FileCurlWinX64 -replace '\.xz$', '')).Replace('WINX64FILE', $script:FileCurlWinX64).Replace('WINARM64TAR', ($script:FileCurlWinArm64 -replace '\.xz$', '')).Replace('WINARM64FILE', $script:FileCurlWinArm64).Replace('LINX64FILE', $script:FileCurlLinuxX64).Replace('LINARM64FILE', $script:FileCurlLinuxArm64).Replace('CABUNDLEHASH', $script:StaticCurlCaBundleSha256).Replace('CURLSRC', $script:StaticCurlReleasesUrl).Replace('CURLTAG', $script:StaticCurlTag).Replace('CURLVER', $script:StaticCurlVersion).Replace('CURLREL', $script:StaticCurlReleased).Replace('SEVENZR', $script:FileSevenZipBootstrap).Replace('SEVENZEXTRA', $script:FileSevenZipExtra).Replace('BBFILE', $script:FileBusyboxLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'curl') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline static BusyBox sheet for isos\04-etc\busybox\. Tokens keep the
+# Offline static BusyBox sheet for content\04-etc\busybox\. Tokens keep the
 # file name, hash, version, and build date in one edit point.
 function Get-BusyboxReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -1608,7 +1609,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('BBHASH', $script:BusyboxLinuxX64Sha256).Replace('BBSOURCE', $script:BusyboxSourceUrl).Replace('BBFILE', $script:FileBusyboxLinuxX64).Replace('BBREL', $script:BusyboxReleased).Replace('BBVER', $script:BusyboxVersion).Replace('LINX64FILE', $script:FileCurlLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'busybox') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline TigerVNC sheet for isos\04-etc\tigervnc\.
+# Offline TigerVNC sheet for content\04-etc\tigervnc\.
 function Get-TigerVncReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
     $text = @'
@@ -1706,7 +1707,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('TVWINHASH', $script:TigerVncViewerSha256).Replace('TVLINHASH', $script:TigerVncLinuxSha256).Replace('TVWIN', $script:FileTigerVncWindows).Replace('TVTAR', $script:FileTigerVncLinux).Replace('TVVER', $script:TigerVncVersion) -Meta (Get-TopicReadmeMeta -Topic 'tigervnc') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline UltraVNC sheet for isos\04-etc\ultravnc\. Windows server and viewer;
+# Offline UltraVNC sheet for content\04-etc\ultravnc\. Windows server and viewer;
 # the ZIP is the portable/WinPE path, the x64 installer the service path.
 function Get-UltraVncReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -1797,7 +1798,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('UVZIPHASH', $script:UltraVncZipSha256).Replace('UVINSTHASH', $script:UltraVncInstallerSha256).Replace('UVZIP', $script:FileUltraVncZip).Replace('UVINST', $script:FileUltraVncInstaller) -Meta (Get-TopicReadmeMeta -Topic 'ultravnc') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# CJK display font sheet for isos\04-etc\fonts\. One Regular OTF plus its
+# CJK display font sheet for content\04-etc\fonts\. One Regular OTF plus its
 # OFL license; install steps stay general and display-only.
 function Get-FontsReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -1858,7 +1859,7 @@ LICENSE
     return Add-TopicReadmeHeader -Text $body -Meta (Get-TopicReadmeMeta -Topic 'fonts') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Portable ImgBurn sheet for isos\04-etc\imgburn\. Placeholders keep the
+# Portable ImgBurn sheet for content\04-etc\imgburn\. Placeholders keep the
 # version, payload file names, and hash in one edit point.
 function Get-ImgBurnReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -1920,7 +1921,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('{IBVER}', $script:ImgBurnVersion).Replace('{IBEXE}', $script:FileImgBurnExe).Replace('{IBINST}', $script:FileImgBurnInstaller).Replace('{IBLAUNCH}', $script:FileImgBurnLauncher).Replace('{IBINI}', $script:FileImgBurnIni).Replace('{IBHASH}', $script:ImgBurnPayload[$script:FileImgBurnExe]) -Meta (Get-TopicReadmeMeta -Topic 'imgburn') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline Firefox ESR sheet for isos\04-etc\firefox\. The live flow resolves
+# Offline Firefox ESR sheet for content\04-etc\firefox\. The live flow resolves
 # the version; FBVER is only the fallback pinned in the script.
 function Get-FirefoxReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -1976,7 +1977,7 @@ INTEGRITY
   installer should be Authenticode-valid with Mozilla Corporation as signer;
   verify it with:
     Get-AuthenticodeSignature '.\Firefox Setup <version>.exe'
-  The isos README records the exact version, hash, and whether it was
+  The content README records the exact version, hash, and whether it was
   resolved live or from the pinned fallback.
 
 NOTES
@@ -1991,7 +1992,7 @@ NOTES
     return Add-TopicReadmeHeader -Text $text.Replace('FBVER', $script:FirefoxFallbackVersion) -Meta (Get-FirefoxReadmeMeta) -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline llamafile sheet for isos\04-etc\llamafile\. Tokens keep the engine
+# Offline llamafile sheet for content\04-etc\llamafile\. Tokens keep the engine
 # name, the model file names, and the pinned commit in one edit point.
 function Get-LlamaFileReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -2242,12 +2243,12 @@ function Get-LibarchiveReadmeMeta {
     }
 }
 
-# Builds the isos readme blocks for the libarchive tools: a verified entry
+# Builds the content readme blocks for the libarchive tools: a verified entry
 # per file verified this run, an on-disk-only entry for a file left by
 # another run, and a not-present line when nothing is there. Never throws.
-function Get-LibarchiveIsosBlocks([string]$Root) {
+function Get-LibarchiveContentBlocks([string]$Root) {
     $blocks = @()
-    $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive
+    $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLibarchive
     $folder = Join-Path '04-etc' $script:DirLibarchive
     $build = $script:LibarchiveBuild
     $present = $false
@@ -2280,7 +2281,7 @@ function Get-LibarchiveIsosBlocks([string]$Root) {
     return ($blocks -join "`r`n`r`n")
 }
 
-# Offline sheet for isos\04-etc\libarchive\. {HEADER} carries the verified
+# Offline sheet for content\04-etc\libarchive\. {HEADER} carries the verified
 # build (or the not-verified state); the commands are plain bsdtar usage.
 function Get-LibarchiveReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -2778,7 +2779,7 @@ function Save-VerifiedFile {
                 $mismatchManual = @(
                     "Download $Url by hand into $OutFile and compare its SHA-256 with $ExpectedHash; the next run verifies it and skips.",
                     "The alternate $downloadedFrom served different bytes (a latest/current URL may point at a newer release); verify its version before changing the pin.",
-                    "If $Url returns 404 on every run, upstream has archived this release; download the archived copy by hand or re-pin from the Re-verify line for this entry in isos\README.txt."
+                    "If $Url returns 404 on every run, upstream has archived this release; download the archived copy by hand or re-pin from the Re-verify line for this entry in content\README.txt."
                 )
             } else {
                 $cause = if ($downloadedFrom -match 'sourceforge\.net') {
@@ -2789,7 +2790,7 @@ function Save-VerifiedFile {
                 $mismatchManual = @(
                     "Download $Url by hand into $OutFile and compare its SHA-256 with $ExpectedHash.",
                     $cause,
-                    'If it repeats on every run, the source no longer serves the expected file; verify the source before trusting or re-pinning it. For catalog rows, see the Re-verify line for this entry in isos\README.txt.'
+                    'If it repeats on every run, the source no longer serves the expected file; verify the source before trusting or re-pinning it. For catalog rows, see the Re-verify line for this entry in content\README.txt.'
                 )
             }
         }
@@ -2862,13 +2863,13 @@ function Get-RecoveryCatalog {
     # file, so the next run verifies it and skips it.
     $lfTrust = 'No publisher checksum file exists: the pin is the Hugging Face LFS SHA-256 (lfs.oid) of the file at commit ' + $script:LlamaFileRevision + ', a platform-computed digest of the Mozilla upload (not a publisher-signed checksum). Read it from ' + $script:LlamaFileTreeUrl + ' (lfs.oid for the path) and re-pin all ten llamafile rows together; never point a row at main.'
     $lfHand = ' Download ' + $script:LlamaFileUrlBase
-    $lfDir = ' into isos\04-etc\' + $script:DirLlamaFile + '\ by hand'
+    $lfDir = ' into content\04-etc\' + $script:DirLlamaFile + '\ by hand'
     $lfKeep = ' under the same file name; the next run verifies it against the pinned hash and skips it.'
     # Shared text for the static cURL rows: the archive hash is the GitHub
     # asset digest (the release publishes no separate checksum file), a -N
     # tag is a rebuild, and nothing is extracted on the prep host.
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag like 8.23.0-1 is a rebuild that supersedes 8.23.0: re-pin to the newest -N tag. Download '
-    $scHand = ' into isos\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
+    $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
         [pscustomobject]@{ Name = 'netboot.xyz'; Category = '01-Network'; FileName = 'netboot.xyz.iso'; Url = 'https://boot.netboot.xyz/ipxe/netboot.xyz.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; NetbootVariant = 'x64'; SidecarUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; SidecarName = 'netboot.xyz-sha256-checksums.txt'; MintHwe = ''; About = 'Network-boot menu that loads installer and utility images over the internet (needs a working network connection).'; Released = 'Rolling release, re-resolved every run (checksum file dated 2026-11-13).'; SizeNote = 'About 3 MB.'; Check = 'Re-download netboot.xyz-sha256-checksums.txt and match the ISO filename.' },
         [pscustomobject]@{ Name = 'netboot.xyz multi-arch'; Category = '01-Network'; FileName = 'netboot.xyz-multiarch.iso'; Url = 'https://boot.netboot.xyz/ipxe/netboot.xyz-multiarch.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; NetbootVariant = 'multi'; SidecarUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; SidecarName = 'netboot.xyz-sha256-checksums.txt'; MintHwe = ''; About = 'netboot.xyz combined image for x86_64 and ARM64 machines.'; Released = 'Rolling release, re-resolved every run (checksum file dated 2026-11-13).'; SizeNote = 'Combined x86_64 + ARM64 network-boot ISO.'; Check = 'Re-download netboot.xyz-sha256-checksums.txt and match the ISO filename.' },
@@ -2885,12 +2886,12 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'Linux Mint Xfce HWE 7.0'; Category = '03-Installers'; FileName = 'linuxmint-22.3-xfce-64bit-hwe-7.0.iso'; Url = 'https://mirrors.kernel.org/linuxmint/hwe/linuxmint-22.3-xfce-64bit-hwe-7.0.iso'; AlternateUrl = 'https://mirror.math.princeton.edu/pub/linuxmint/hwe/linuxmint-22.3-xfce-64bit-hwe-7.0.iso'; Hash = '17475774172776978f24677a847a62d7595c5bee34cb1f96ee3d26eedeca33c8'; SidecarUrl = 'https://mirrors.kernel.org/linuxmint/hwe/sha256sum.txt'; SidecarName = 'sha256sum-mint-hwe.txt'; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = '7.0'; About = 'Mint Xfce with the newer HWE 7.0 kernel for hardware the regular ISO does not support.'; Released = 'Version 22.3 with HWE kernel 7.0 (hwe sha256sum.txt dated 2026-08-08).'; SizeNote = 'Fetch only with -MintHwe 7.0 (HWE kernel 7.0 for newer hardware).'; Check = 'mirrors.kernel.org/linuxmint hwe/sha256sum.txt (Princeton mirror is a byte-identical fallback); the shared sidecar moves with the next HWE release.' },
         [pscustomobject]@{ Name = 'antiX full'; Category = '03-Installers'; FileName = 'antiX-26.1_x64-full.iso'; Url = 'https://sourceforge.net/projects/antix-linux/files/Final/antiX-26.1/antiX-26.1_x64-full.iso/download'; AlternateUrl = ''; Hash = '293381af0b7c48399abe015da8f67d41fd34372b73c4aafcf53747fbaed22371'; SidecarUrl = 'https://sourceforge.net/projects/antix-linux/files/Final/antiX-26.1/antiX-26.1_x64-full.iso.sha256/download'; SidecarName = 'antiX-26.1_x64-full.iso.sha256'; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Debian 13-based, systemd-free live/installer with a desktop; suits modern and older PCs alike.'; Released = 'Version 26.1, September 2026 (SourceForge files dated 2026-09-28).'; SizeNote = 'About 2.5 GB.'; Check = 'SourceForge Final/antiX-26.1 file list plus the .sha256 sidecar.' },
         [pscustomobject]@{ Name = 'Fedora Workstation Live'; Category = '03-Installers'; FileName = 'Fedora-Workstation-Live-45-1.4.x86_64.iso'; Url = 'https://download.fedoraproject.org/pub/fedora/linux/releases/45/Workstation/x86_64/iso/Fedora-Workstation-Live-45-1.4.x86_64.iso'; AlternateUrl = ''; Hash = '68338c6bfe4f0d64151f2e47efe9f44a8855ad05b460e56b844fb3fa2c9a3beb'; SidecarUrl = 'https://download.fedoraproject.org/pub/fedora/linux/releases/45/Workstation/x86_64/iso/Fedora-Workstation-45-1.4-x86_64-CHECKSUM'; SidecarName = 'Fedora-Workstation-45-1.4-x86_64-CHECKSUM'; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Live desktop installer with GNOME.'; Released = 'Version 45-1.4, October 2026.'; SizeNote = 'About 2.72 GB.'; Check = 'Fedora-Workstation-45-1.4-x86_64-CHECKSUM in the same directory.' },
-        [pscustomobject]@{ Name = 'Python 3.15 Windows installer'; Category = '04-etc\python'; FileName = $script:FilePythonInstaller; Url = ($script:PyUrlBase + $script:FilePythonInstaller); AlternateUrl = ''; Hash = '06e225a228191b0f4d1dcf6905fbb21bf9f6970d13a2ec63137ab9bee76f15aa'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Full offline CPython for Windows 10/11 x64: pip, venv, tkinter, and a normal per-user or all-users install.'; Released = 'Version 3.15.2, October 2026 (last line to ship the traditional Windows installer; 3.16+ use the Python install manager).'; SizeNote = 'About 36 MB.'; Check = 'python.org SPDX sidecar (CPython package SHA-256) matches the pinned hash; Authenticode signer is the Python Software Foundation. Download ' + $script:PyUrlBase + $script:FilePythonInstaller + ' into isos\04-etc\python\ by hand; the next run verifies it against the pinned hash and skips it.' },
-        [pscustomobject]@{ Name = 'Python 3.15 Windows embeddable'; Category = '04-etc\python'; FileName = $script:FilePythonEmbed; Url = ($script:PyUrlBase + $script:FilePythonEmbed); AlternateUrl = ''; Hash = 'd012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Extract-and-run CPython for Windows 10/11 x64: sqlite3 and ssl, no pip/venv/tkinter; runs copyparty-sfx.py without installation.'; Released = 'Version 3.15.2, October 2026.'; SizeNote = 'About 13 MB.'; Check = 'python.org SPDX sidecar (CPython package SHA-256) matches the pinned hash; python.exe inside the zip is signed by the Python Software Foundation. Download ' + $script:PyUrlBase + $script:FilePythonEmbed + ' into isos\04-etc\python\ by hand; the next run verifies it against the pinned hash and skips it.' },
-        [pscustomobject]@{ Name = 'Go 1.27.4 Windows x64'; Category = '04-etc\golang'; FileName = $script:FileGoWindows; Url = ($script:GoUrlBase + $script:FileGoWindows); AlternateUrl = ''; Hash = $script:GoWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Go toolchain for Windows 10/11 x64; unzip and add go\bin to PATH, no installer or admin.'; Released = ('Version ' + $script:GoVersion + ', ' + $script:GoReleased + ' (go.dev/dl; 79,077,744 bytes).'); SizeNote = 'About 75 MB.'; Check = ('go.dev/dl SHA-256 for ' + $script:GoVersion + ' matches the pinned hash. Download ' + $script:GoUrlBase + $script:FileGoWindows + ' into isos\04-etc\golang\ by hand; the next run verifies it and skips.') }
-        [pscustomobject]@{ Name = 'Go 1.27.4 Linux x64'; Category = '04-etc\golang'; FileName = $script:FileGoLinux; Url = ($script:GoUrlBase + $script:FileGoLinux); AlternateUrl = ''; Hash = $script:GoLinuxSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Go toolchain for Linux x64; extract with tar/gzip, no package manager or admin for a user-local tree.'; Released = ('Version ' + $script:GoVersion + ', ' + $script:GoReleased + ' (go.dev/dl; 70,680,823 bytes).'); SizeNote = 'About 67 MB.'; Check = ('go.dev/dl SHA-256 for ' + $script:GoVersion + ' matches the pinned hash. Download ' + $script:GoUrlBase + $script:FileGoLinux + ' into isos\04-etc\golang\ by hand; the next run verifies it and skips.') }
-        [pscustomobject]@{ Name = 'Node.js LTS 26.13.1 Windows x64'; Category = '04-etc\nodejs'; FileName = $script:FileNodeWindows; Url = ($script:NodeUrlBase + $script:FileNodeWindows); AlternateUrl = ''; Hash = $script:NodeWindowsSha256; SidecarUrl = $script:NodeSumsUrl; SidecarName = $script:FileNodeSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Node.js LTS runtime with npm for Windows 10/11 x64; unzip and add the extracted folder to PATH, no installer or admin.'; Released = ('Version ' + $script:NodeVersion + ' (' + $script:NodeLtsName + '), ' + $script:NodeReleased + ' (nodejs.org; 41,166,246 bytes).'); SizeNote = 'About 39 MB.'; Check = ('nodejs.org SHASUMS256.txt matches the pinned hash; the sidecar is kept as ' + $script:FileNodeSums + '. Download ' + $script:NodeUrlBase + $script:FileNodeWindows + ' into isos\04-etc\nodejs\ by hand; the next run verifies it and skips.') }
-        [pscustomobject]@{ Name = 'Node.js LTS 26.13.1 Linux x64'; Category = '04-etc\nodejs'; FileName = $script:FileNodeLinux; Url = ($script:NodeUrlBase + $script:FileNodeLinux); AlternateUrl = ''; Hash = $script:NodeLinuxSha256; SidecarUrl = $script:NodeSumsUrl; SidecarName = $script:FileNodeSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Node.js LTS runtime with npm for Linux x64; tar.gz avoids an xz extractor, and the official build needs glibc 2.28 or newer.'; Released = ('Version ' + $script:NodeVersion + ' (' + $script:NodeLtsName + '), ' + $script:NodeReleased + ' (nodejs.org; 62,904,977 bytes).'); SizeNote = 'About 60 MB.'; Check = ('nodejs.org SHASUMS256.txt matches the pinned hash; the sidecar is kept as ' + $script:FileNodeSums + '. Download ' + $script:NodeUrlBase + $script:FileNodeLinux + ' into isos\04-etc\nodejs\ by hand; the next run verifies it and skips.') }
+        [pscustomobject]@{ Name = 'Python 3.15 Windows installer'; Category = '04-etc\python'; FileName = $script:FilePythonInstaller; Url = ($script:PyUrlBase + $script:FilePythonInstaller); AlternateUrl = ''; Hash = '06e225a228191b0f4d1dcf6905fbb21bf9f6970d13a2ec63137ab9bee76f15aa'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Full offline CPython for Windows 10/11 x64: pip, venv, tkinter, and a normal per-user or all-users install.'; Released = 'Version 3.15.2, October 2026 (last line to ship the traditional Windows installer; 3.16+ use the Python install manager).'; SizeNote = 'About 36 MB.'; Check = 'python.org SPDX sidecar (CPython package SHA-256) matches the pinned hash; Authenticode signer is the Python Software Foundation. Download ' + $script:PyUrlBase + $script:FilePythonInstaller + ' into content\04-etc\python\ by hand; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = 'Python 3.15 Windows embeddable'; Category = '04-etc\python'; FileName = $script:FilePythonEmbed; Url = ($script:PyUrlBase + $script:FilePythonEmbed); AlternateUrl = ''; Hash = 'd012f3aa29cf07436dae8aea1fec0fd195c2612a0b059b1f915ae0afb9ad1f62'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Extract-and-run CPython for Windows 10/11 x64: sqlite3 and ssl, no pip/venv/tkinter; runs copyparty-sfx.py without installation.'; Released = 'Version 3.15.2, October 2026.'; SizeNote = 'About 13 MB.'; Check = 'python.org SPDX sidecar (CPython package SHA-256) matches the pinned hash; python.exe inside the zip is signed by the Python Software Foundation. Download ' + $script:PyUrlBase + $script:FilePythonEmbed + ' into content\04-etc\python\ by hand; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = 'Go 1.27.4 Windows x64'; Category = '04-etc\golang'; FileName = $script:FileGoWindows; Url = ($script:GoUrlBase + $script:FileGoWindows); AlternateUrl = ''; Hash = $script:GoWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Go toolchain for Windows 10/11 x64; unzip and add go\bin to PATH, no installer or admin.'; Released = ('Version ' + $script:GoVersion + ', ' + $script:GoReleased + ' (go.dev/dl; 79,077,744 bytes).'); SizeNote = 'About 75 MB.'; Check = ('go.dev/dl SHA-256 for ' + $script:GoVersion + ' matches the pinned hash. Download ' + $script:GoUrlBase + $script:FileGoWindows + ' into content\04-etc\golang\ by hand; the next run verifies it and skips.') }
+        [pscustomobject]@{ Name = 'Go 1.27.4 Linux x64'; Category = '04-etc\golang'; FileName = $script:FileGoLinux; Url = ($script:GoUrlBase + $script:FileGoLinux); AlternateUrl = ''; Hash = $script:GoLinuxSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Go toolchain for Linux x64; extract with tar/gzip, no package manager or admin for a user-local tree.'; Released = ('Version ' + $script:GoVersion + ', ' + $script:GoReleased + ' (go.dev/dl; 70,680,823 bytes).'); SizeNote = 'About 67 MB.'; Check = ('go.dev/dl SHA-256 for ' + $script:GoVersion + ' matches the pinned hash. Download ' + $script:GoUrlBase + $script:FileGoLinux + ' into content\04-etc\golang\ by hand; the next run verifies it and skips.') }
+        [pscustomobject]@{ Name = 'Node.js LTS 26.13.1 Windows x64'; Category = '04-etc\nodejs'; FileName = $script:FileNodeWindows; Url = ($script:NodeUrlBase + $script:FileNodeWindows); AlternateUrl = ''; Hash = $script:NodeWindowsSha256; SidecarUrl = $script:NodeSumsUrl; SidecarName = $script:FileNodeSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Node.js LTS runtime with npm for Windows 10/11 x64; unzip and add the extracted folder to PATH, no installer or admin.'; Released = ('Version ' + $script:NodeVersion + ' (' + $script:NodeLtsName + '), ' + $script:NodeReleased + ' (nodejs.org; 41,166,246 bytes).'); SizeNote = 'About 39 MB.'; Check = ('nodejs.org SHASUMS256.txt matches the pinned hash; the sidecar is kept as ' + $script:FileNodeSums + '. Download ' + $script:NodeUrlBase + $script:FileNodeWindows + ' into content\04-etc\nodejs\ by hand; the next run verifies it and skips.') }
+        [pscustomobject]@{ Name = 'Node.js LTS 26.13.1 Linux x64'; Category = '04-etc\nodejs'; FileName = $script:FileNodeLinux; Url = ($script:NodeUrlBase + $script:FileNodeLinux); AlternateUrl = ''; Hash = $script:NodeLinuxSha256; SidecarUrl = $script:NodeSumsUrl; SidecarName = $script:FileNodeSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Node.js LTS runtime with npm for Linux x64; tar.gz avoids an xz extractor, and the official build needs glibc 2.28 or newer.'; Released = ('Version ' + $script:NodeVersion + ' (' + $script:NodeLtsName + '), ' + $script:NodeReleased + ' (nodejs.org; 62,904,977 bytes).'); SizeNote = 'About 60 MB.'; Check = ('nodejs.org SHASUMS256.txt matches the pinned hash; the sidecar is kept as ' + $script:FileNodeSums + '. Download ' + $script:NodeUrlBase + $script:FileNodeLinux + ' into content\04-etc\nodejs\ by hand; the next run verifies it and skips.') }
         # static cURL kit: one stunnel/static-curl tag for Windows and Linux.
         # Names share the "static cURL " prefix so the rows sort together.
         # Nothing is extracted on the prep host; see Get-CurlReadmeText.
@@ -2900,24 +2901,24 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Linux arm64 (musl)'); Category = '04-etc\curl'; FileName = $script:FileCurlLinuxArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlLinuxArm64); AlternateUrl = ''; Hash = $script:StaticCurlLinuxArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.23.0 for Linux aarch64, fully static (musl): a .tar.xz archive holding curl and trurl, opened by tar with the xz the system provides (the BusyBox in 04-etc\busybox\ is x86_64 only).'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 4,333,584 bytes; unsigned).'); SizeNote = 'About 4.1 MB (curl is about 9.6 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlLinuxArm64 + $scHand) }
         # BusyBox: the official prebuilt static x86_64 Linux binary; its tar
         # reads .tar.xz without a system xz (the fallback for ..\curl\).
-        [pscustomobject]@{ Name = ('BusyBox ' + $script:BusyboxVersion + ' Linux x64'); Category = '04-etc\busybox'; FileName = $script:FileBusyboxLinuxX64; Url = ($script:BusyboxSourceUrl + 'busybox'); AlternateUrl = ''; Hash = $script:BusyboxLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static BusyBox for Linux x86_64 (musl): 402 applets in one file, tar and unxz included, so it opens the x64 .tar.xz archives in 04-etc\curl\ where the system has no xz; no install and no libraries.'; Released = ('Version ' + $script:BusyboxVersion + ', build dated ' + $script:BusyboxReleased + ' (the binary banner; 1,131,168 bytes; the newest x86_64 prebuilt busybox.net publishes).'); SizeNote = 'About 1.1 MB.'; Check = ('busybox.net publishes no checksum for its prebuilt binaries, so this is a first-download pin; the banner (run it without arguments) prints the version and build date. Download ' + $script:BusyboxSourceUrl + 'busybox into isos\04-etc\' + $script:DirBusybox + '\ by hand as ' + $script:FileBusyboxLinuxX64 + '; the next run verifies it against the pinned hash and skips it.') }
-        [pscustomobject]@{ Name = '7-Zip 26.06 Windows installer'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipInstaller; Url = ($script:SevenZipUrlBase + $script:FileSevenZipInstaller); AlternateUrl = ('https://www.7-zip.org/a/' + $script:FileSevenZipInstaller); Hash = '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'x64 Windows installer for the 7z/zip/iso extractor; installs to Program Files and elevates itself.'; Released = 'Version 26.06, November 2026 (1,659,704 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 1.6 MB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06) equals the winget 7zip.7zip InstallerSha256 and the 7-zip.org copy; unsigned, so NotSigned is expected. Download ' + $script:SevenZipUrlBase + $script:FileSevenZipInstaller + ' into isos\04-etc\7zip\ by hand; the next run verifies it against the pinned hash and skips it.' },
-        [pscustomobject]@{ Name = '7-Zip 26.06 portable extras'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipExtra; Url = ($script:SevenZipUrlBase + $script:FileSevenZipExtra); AlternateUrl = ''; Hash = '396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = ('Portable archive with a standalone 7za.exe (zip/gz/tar/xz/bz2) that needs no admin install; unpack with ' + $script:FileSevenZipBootstrap + '.'); Released = 'Version 26.06, November 2026 (1,758,340 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 1.7 MB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06); unsigned, so NotSigned is expected; GitHub-only (7-zip.org has no copy). Download ' + $script:SevenZipUrlBase + $script:FileSevenZipExtra + ' into isos\04-etc\7zip\ by hand; the next run verifies it against the pinned hash and skips it.' },
-        [pscustomobject]@{ Name = '7-Zip 26.06 bootstrap extractor'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipBootstrap; Url = ($script:SevenZipUrlBase + '7zr.exe'); AlternateUrl = ''; Hash = 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = '7zr.exe: .7z-only extractor used to unpack the extra package without installing 7-Zip.'; Released = 'Version 26.06, November 2026 (600,064 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 600 KB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06); unsigned, so NotSigned is expected; GitHub-only (the 7-zip.org 7zr.exe is a different build). Download ' + $script:SevenZipUrlBase + '7zr.exe' + ' into isos\04-etc\7zip\ by hand and save it as ' + $script:FileSevenZipBootstrap + '; the next run verifies it against the pinned hash and skips it.' },
-        [pscustomobject]@{ Name = 'PuTTY 0.85 portable bundle'; Category = '04-etc\putty'; FileName = $script:FilePuttyZip; Url = ($script:PuttyUrlBase + 'putty.zip'); AlternateUrl = ''; Hash = 'e0b36e5381ecc78dd06a291bab25fb9d95bc991d0d864cf2741a5bde82816668'; SidecarUrl = ('https://the.earth.li/~sgtatham/putty/' + $script:PuttyVersion + '/sha256sums'); SidecarName = $script:FilePuttySums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable SSH/telnet/serial bundle: putty, plink, pscp, psftp, puttygen, pageant.'; Released = 'Version 0.85, August 2026 (4,096,601 bytes; binaries signed by Simon Tatham).'; SizeNote = 'About 3.9 MB.'; Check = 'Official sha256sums (GPG-signed) matches; binaries Authenticode-valid, signer Simon Tatham. Download ' + $script:PuttyUrlBase + 'putty.zip' + ' into isos\04-etc\putty\ by hand and save it as ' + $script:FilePuttyZip + '; the next run verifies it against the pinned hash and skips it.' },
-        [pscustomobject]@{ Name = 'WinSCP 6.7.1 portable'; Category = '04-etc\winscp'; FileName = $script:FileWinScpPortable; Url = ($script:WinScpUrlBase + $script:FileWinScpPortable + '/download'); AlternateUrl = ''; Hash = 'e6d2f8e1249e41f3bf8638319bb9bd15a541a64720df0805cb0bebdedb5eda83'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'GUI SFTP/SCP/FTP/FTPS/WebDAV/S3 client with synchronize, a resumable transfer queue, remote editing, and WinSCP.com scripting.'; Released = 'Version 6.7.1, November 2026 (8,833,106 bytes; WinSCP.exe and WinSCP.com signed by Martin Prikryl).'; SizeNote = 'About 8.4 MB (extracts to about 20 MB).'; Check = 'SHA-256 matches WinSCP-6.7.1-ReadMe.txt (winscp.net); the zip is unsigned, and the executables inside are Authenticode-valid with Martin Prikryl as signer. Download ' + $script:WinScpUrlBase + $script:FileWinScpPortable + '/download' + ' into isos\04-etc\winscp\ by hand; the next run verifies it against the pinned hash and skips it.' },
-        [pscustomobject]@{ Name = 'Cyberduck 9.6.0 Windows installer'; Category = '04-etc\cyberduck'; FileName = $script:FileCyberduckInstaller; Url = ($script:CyberduckUrlBase + $script:FileCyberduckInstaller); AlternateUrl = ($script:CyberduckGitHubUrlBase + $script:FileCyberduckInstaller); Hash = '9a66f8fb400feaa5f7f390f9e4100e873f6be06cbf7c61f1651fca8b1f31c930'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'GUI browser for SFTP, FTP/FTPS, WebDAV, S3, Azure, Backblaze B2, Google Drive, Dropbox, OneDrive, and SharePoint; Windows installer, no portable build.'; Released = 'Version 9.6.0 (build 46406), November 2026 (92,009,848 bytes; Authenticode-valid, signed by iterate GmbH).'; SizeNote = 'About 88 MB.'; Check = 'SHA-256 matches the official cyberduck.io download page and the GitHub asset digest; the installer is Authenticode-valid with iterate GmbH as signer. Download ' + $script:CyberduckUrlBase + $script:FileCyberduckInstaller + ' into isos\04-etc\cyberduck\ by hand; the next run verifies it against the pinned hash and skips it.' }
-        [pscustomobject]@{ Name = 'Cyberduck CLI (duck) 9.6.0 Linux x64'; Category = '04-etc\cyberduck'; FileName = $script:FileCyberduckDuck; Url = ($script:CyberduckGitHubUrlBase + $script:FileCyberduckDuck); AlternateUrl = ''; Hash = 'b76f3fefdd0756b08e7e3015f46273a73f5cf78bc9f0d83c7d0d6e7e90ea6ca6'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'duck command-line client for the same protocols; Debian/Ubuntu amd64 package that bundles its own Java runtime and declares no dependencies. Extracts and runs without installation.'; Released = 'Version 9.6.0 (build 46406), November 2026 (110,921,096 bytes; installs to about 226 MB).'; SizeNote = 'About 106 MB.'; Check = 'SHA-256 matches the GitHub release asset digest. Download ' + $script:CyberduckGitHubUrlBase + $script:FileCyberduckDuck + ' into isos\04-etc\cyberduck\ by hand; the next run verifies it against the pinned hash and skips it.' }
-        [pscustomobject]@{ Name = 'Cyberduck CLI (duck) 9.6.0 Linux x64 RPM'; Category = '04-etc\cyberduck'; FileName = $script:FileCyberduckDuckRpm; Url = ($script:CyberduckGitHubUrlBase + $script:FileCyberduckDuckRpm); AlternateUrl = ''; Hash = '7731551675755846ec1a502ca2a2cf2a697e30026afe80c29f43ec9e8e090c6d'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'duck command-line client for Fedora/RHEL/Rocky; x86_64 RPM that bundles its own Java runtime and requires only glibc.'; Released = 'Version 9.6.0 (build 46406), November 2026 (113,352,754 bytes; installs to about 230 MB).'; SizeNote = 'About 108 MB.'; Check = 'SHA-256 matches the GitHub release asset digest. Download ' + $script:CyberduckGitHubUrlBase + $script:FileCyberduckDuckRpm + ' into isos\04-etc\cyberduck\ by hand; the next run verifies it against the pinned hash and skips it.' }
-        [pscustomobject]@{ Name = 'Tabby 1.0.238 Windows portable'; Category = '04-etc\tabby'; FileName = $script:FileTabbyZip; Url = ($script:TabbyUrlBase + $script:FileTabbyZip); AlternateUrl = ''; Hash = '56de045fbb5a74d586903367d3f7227276d538281b0068d8132de3318cdd5019'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Electron terminal with built-in SSH, telnet, serial, and local shells, an SSH SFTP panel, and Zmodem transfers; portable-mode zip that keeps configuration and host lists in a data folder beside Tabby.exe.'; Released = 'Version 1.0.238, October 2026 (185,884,613 bytes; Tabby.exe signed by Eugen Pankov Softwareentwicklung).'; SizeNote = 'About 177 MB (extracts to about 481 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the zip is unsigned, and Tabby.exe inside is Authenticode-valid with Eugen Pankov Softwareentwicklung as signer. Download ' + $script:TabbyUrlBase + $script:FileTabbyZip + ' into isos\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
-        [pscustomobject]@{ Name = 'Tabby 1.0.238 Linux x64 deb'; Category = '04-etc\tabby'; FileName = $script:FileTabbyDeb; Url = ($script:TabbyUrlBase + $script:FileTabbyDeb); AlternateUrl = ''; Hash = '5ea2b9aa84f2b5cdcb98cb7e94bd3d92de48c96254a98b52bf2d1f30a52d1d1c'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Debian/Ubuntu x64 package for the same terminal; installs /opt/Tabby and a /usr/bin/tabby wrapper that adds --no-sandbox.'; Released = 'Version 1.0.238, October 2026 (130,349,456 bytes; unsigned; needs gnome-keyring and GUI libraries).'; SizeNote = 'About 124 MB (installs to about 431 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the package is unsigned. Download ' + $script:TabbyUrlBase + $script:FileTabbyDeb + ' into isos\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
-        [pscustomobject]@{ Name = 'Tabby 1.0.238 Linux x64 rpm'; Category = '04-etc\tabby'; FileName = $script:FileTabbyRpm; Url = ($script:TabbyUrlBase + $script:FileTabbyRpm); AlternateUrl = ''; Hash = 'd5027a5f905edf40aaf1fd42ef5015abfaffbd96f5825b3622ef352dfc3136b3'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Fedora/RHEL/Rocky x64 package for the same terminal; requires gnome-keyring and links /usr/bin/tabby to /opt/Tabby/tabby.'; Released = 'Version 1.0.238, October 2026 (113,337,069 bytes; unsigned; requires gnome-keyring).'; SizeNote = 'About 108 MB (installs to about 431 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the package is unsigned. Download ' + $script:TabbyUrlBase + $script:FileTabbyRpm + ' into isos\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
-        [pscustomobject]@{ Name = 'TigerVNC 1.16.2 Windows viewer'; Category = '04-etc\tigervnc'; FileName = $script:FileTigerVncWindows; Url = ($script:TigerVncUrlBase + $script:FileTigerVncWindows + '/download'); AlternateUrl = ''; Hash = $script:TigerVncViewerSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone TigerVNC viewer for Windows x64; no installer or service, and TLS/VeNCrypt support when the server offers it.'; Released = ('Version ' + $script:TigerVncVersion + ', ' + $script:TigerVncReleased + ' (TigerVNC release page; 24,072,224 bytes; Authenticode-valid, signer Brian Hinz).'); SizeNote = 'About 23 MB.'; Check = ('TigerVNC publishes no checksum for this EXE; the SHA-256 is a first-download pin; the EXE is also Authenticode-valid, signer Brian Hinz. If it still mismatches on later runs with no proxy, captive portal, or SourceForge interstitial page involved, upstream re-uploaded or the file was tampered with; do not use it until the pin is re-checked independently (Authenticode signer, release-page size, or a second source; a second mirror of the same upload is not enough). Download ' + $script:TigerVncUrlBase + $script:FileTigerVncWindows + '/download into isos\04-etc\tigervnc\ by hand; the next run verifies it and skips.') }
-        [pscustomobject]@{ Name = 'TigerVNC 1.16.2 Linux x64'; Category = '04-etc\tigervnc'; FileName = $script:FileTigerVncLinux; Url = ($script:TigerVncUrlBase + $script:FileTigerVncLinux + '/download'); AlternateUrl = ''; Hash = $script:TigerVncLinuxSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Generic Linux x86_64 TigerVNC archive: vncviewer, Xvnc, x0vncserver, vncpasswd, and the X11 server pieces; no w0vncserver.'; Released = ('Version ' + $script:TigerVncVersion + ', ' + $script:TigerVncReleased + ' (TigerVNC release page; 15,042,988 bytes; no publisher checksum).'); SizeNote = 'About 14 MB.'; Check = ('TigerVNC publishes no checksum for this generic archive, so the first-download SHA-256 is pinned. If it still mismatches on later runs with no proxy, captive portal, or SourceForge interstitial page involved, upstream re-uploaded or the file was tampered with; do not use it until the pin is re-checked independently (release-page size or a second source; a second mirror of the same upload is not enough). Download ' + $script:TigerVncUrlBase + $script:FileTigerVncLinux + '/download into isos\04-etc\tigervnc\ by hand; the next run verifies it and skips.') }
-        [pscustomobject]@{ Name = 'UltraVNC 1.8.3.2 Windows portable'; Category = '04-etc\ultravnc'; FileName = $script:FileUltraVncZip; Url = ($script:UltraVncUrlBase + $script:FileUltraVncZip); AlternateUrl = ''; Hash = $script:UltraVncZipSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable x86/x64 UltraVNC ZIP with server, viewer, SecureVNC DSM plugin, and virtual display driver; the WinPE-friendly path.'; Released = ('Version ' + $script:UltraVncVersion + ', ' + $script:UltraVncReleased + ' (release announcement; 17,283,281 bytes; page size field is stale; hash matches).'); SizeNote = 'About 16 MB.'; Check = ('Official UltraVNC 1.8.3.2 SHA-256 matches the served bytes; the page size field is stale. Authenticode signer is Rudi De Vos. Download ' + $script:UltraVncUrlBase + $script:FileUltraVncZip + ' into isos\04-etc\ultravnc\ by hand; the next run verifies it and skips.') }
-        [pscustomobject]@{ Name = 'UltraVNC 1.8.3.2 Windows x64 installer'; Category = '04-etc\ultravnc'; FileName = $script:FileUltraVncInstaller; Url = ($script:UltraVncUrlBase + $script:FileUltraVncInstaller); AlternateUrl = ''; Hash = $script:UltraVncInstallerSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'x64 UltraVNC installer for normal Windows service mode, logon-screen access, and unattended support; includes server and viewer.'; Released = ('Version ' + $script:UltraVncVersion + ', ' + $script:UltraVncReleased + ' (release announcement; 6,256,464 bytes; page size field is stale; hash matches).'); SizeNote = 'About 6 MB.'; Check = ('Official UltraVNC 1.8.3.2 SHA-256 matches the served bytes; the page size field is stale. Authenticode signer is Rudi De Vos. Download ' + $script:UltraVncUrlBase + $script:FileUltraVncInstaller + ' into isos\04-etc\ultravnc\ by hand; the next run verifies it and skips.') }
-        [pscustomobject]@{ Name = 'Noto Sans Mono CJK KR'; Category = '04-etc\fonts'; FileName = $script:FileFont; Url = $script:FontRawUrl; AlternateUrl = ''; Hash = $script:FontSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Single Regular-weight OFL font for CJK display on Linux and Windows; covers Han, Kana, Hangul, and Bopomofo with KR-default glyph forms.'; Released = ('Version ' + $script:FontVersion + ', April 2021 (file date ' + $script:FontReleased + ' at commit ' + $script:FontCommit.Substring(0, 7) + '; 16,389,532 bytes).'); SizeNote = 'About 15.6 MB.'; Check = ('Download ' + $script:FontRawUrl + ' into isos\04-etc\fonts\ by hand (commit-pinned source; no upstream checksum); the next run verifies SHA-256 and skips it.') }
-        [pscustomobject]@{ Name = 'Noto CJK OFL license'; Category = '04-etc\fonts'; FileName = $script:FileFontLicense; Url = $script:FontLicenseUrl; AlternateUrl = ''; Hash = $script:FontLicenseSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'OFL 1.1 text for the bundled Noto CJK font; upstream LICENSE renamed byte-for-byte.'; Released = ('OFL 1.1, file date ' + $script:FontReleased + ' at commit ' + $script:FontCommit.Substring(0, 7) + '.'); SizeNote = 'About 4 KB.'; Check = ('Download ' + $script:FontLicenseUrl + ' into isos\04-etc\fonts\ by hand and save it as ' + $script:FileFontLicense + '; the next run verifies it against the pinned hash and skips it (commit-pinned source; no upstream checksum).') }
+        [pscustomobject]@{ Name = ('BusyBox ' + $script:BusyboxVersion + ' Linux x64'); Category = '04-etc\busybox'; FileName = $script:FileBusyboxLinuxX64; Url = ($script:BusyboxSourceUrl + 'busybox'); AlternateUrl = ''; Hash = $script:BusyboxLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static BusyBox for Linux x86_64 (musl): 402 applets in one file, tar and unxz included, so it opens the x64 .tar.xz archives in 04-etc\curl\ where the system has no xz; no install and no libraries.'; Released = ('Version ' + $script:BusyboxVersion + ', build dated ' + $script:BusyboxReleased + ' (the binary banner; 1,131,168 bytes; the newest x86_64 prebuilt busybox.net publishes).'); SizeNote = 'About 1.1 MB.'; Check = ('busybox.net publishes no checksum for its prebuilt binaries, so this is a first-download pin; the banner (run it without arguments) prints the version and build date. Download ' + $script:BusyboxSourceUrl + 'busybox into content\04-etc\' + $script:DirBusybox + '\ by hand as ' + $script:FileBusyboxLinuxX64 + '; the next run verifies it against the pinned hash and skips it.') }
+        [pscustomobject]@{ Name = '7-Zip 26.06 Windows installer'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipInstaller; Url = ($script:SevenZipUrlBase + $script:FileSevenZipInstaller); AlternateUrl = ('https://www.7-zip.org/a/' + $script:FileSevenZipInstaller); Hash = '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'x64 Windows installer for the 7z/zip/iso extractor; installs to Program Files and elevates itself.'; Released = 'Version 26.06, November 2026 (1,659,704 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 1.6 MB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06) equals the winget 7zip.7zip InstallerSha256 and the 7-zip.org copy; unsigned, so NotSigned is expected. Download ' + $script:SevenZipUrlBase + $script:FileSevenZipInstaller + ' into content\04-etc\7zip\ by hand; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = '7-Zip 26.06 portable extras'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipExtra; Url = ($script:SevenZipUrlBase + $script:FileSevenZipExtra); AlternateUrl = ''; Hash = '396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = ('Portable archive with a standalone 7za.exe (zip/gz/tar/xz/bz2) that needs no admin install; unpack with ' + $script:FileSevenZipBootstrap + '.'); Released = 'Version 26.06, November 2026 (1,758,340 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 1.7 MB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06); unsigned, so NotSigned is expected; GitHub-only (7-zip.org has no copy). Download ' + $script:SevenZipUrlBase + $script:FileSevenZipExtra + ' into content\04-etc\7zip\ by hand; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = '7-Zip 26.06 bootstrap extractor'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipBootstrap; Url = ($script:SevenZipUrlBase + '7zr.exe'); AlternateUrl = ''; Hash = 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = '7zr.exe: .7z-only extractor used to unpack the extra package without installing 7-Zip.'; Released = 'Version 26.06, November 2026 (600,064 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 600 KB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06); unsigned, so NotSigned is expected; GitHub-only (the 7-zip.org 7zr.exe is a different build). Download ' + $script:SevenZipUrlBase + '7zr.exe' + ' into content\04-etc\7zip\ by hand and save it as ' + $script:FileSevenZipBootstrap + '; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = 'PuTTY 0.85 portable bundle'; Category = '04-etc\putty'; FileName = $script:FilePuttyZip; Url = ($script:PuttyUrlBase + 'putty.zip'); AlternateUrl = ''; Hash = 'e0b36e5381ecc78dd06a291bab25fb9d95bc991d0d864cf2741a5bde82816668'; SidecarUrl = ('https://the.earth.li/~sgtatham/putty/' + $script:PuttyVersion + '/sha256sums'); SidecarName = $script:FilePuttySums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable SSH/telnet/serial bundle: putty, plink, pscp, psftp, puttygen, pageant.'; Released = 'Version 0.85, August 2026 (4,096,601 bytes; binaries signed by Simon Tatham).'; SizeNote = 'About 3.9 MB.'; Check = 'Official sha256sums (GPG-signed) matches; binaries Authenticode-valid, signer Simon Tatham. Download ' + $script:PuttyUrlBase + 'putty.zip' + ' into content\04-etc\putty\ by hand and save it as ' + $script:FilePuttyZip + '; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = 'WinSCP 6.7.1 portable'; Category = '04-etc\winscp'; FileName = $script:FileWinScpPortable; Url = ($script:WinScpUrlBase + $script:FileWinScpPortable + '/download'); AlternateUrl = ''; Hash = 'e6d2f8e1249e41f3bf8638319bb9bd15a541a64720df0805cb0bebdedb5eda83'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'GUI SFTP/SCP/FTP/FTPS/WebDAV/S3 client with synchronize, a resumable transfer queue, remote editing, and WinSCP.com scripting.'; Released = 'Version 6.7.1, November 2026 (8,833,106 bytes; WinSCP.exe and WinSCP.com signed by Martin Prikryl).'; SizeNote = 'About 8.4 MB (extracts to about 20 MB).'; Check = 'SHA-256 matches WinSCP-6.7.1-ReadMe.txt (winscp.net); the zip is unsigned, and the executables inside are Authenticode-valid with Martin Prikryl as signer. Download ' + $script:WinScpUrlBase + $script:FileWinScpPortable + '/download' + ' into content\04-etc\winscp\ by hand; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = 'Cyberduck 9.6.0 Windows installer'; Category = '04-etc\cyberduck'; FileName = $script:FileCyberduckInstaller; Url = ($script:CyberduckUrlBase + $script:FileCyberduckInstaller); AlternateUrl = ($script:CyberduckGitHubUrlBase + $script:FileCyberduckInstaller); Hash = '9a66f8fb400feaa5f7f390f9e4100e873f6be06cbf7c61f1651fca8b1f31c930'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'GUI browser for SFTP, FTP/FTPS, WebDAV, S3, Azure, Backblaze B2, Google Drive, Dropbox, OneDrive, and SharePoint; Windows installer, no portable build.'; Released = 'Version 9.6.0 (build 46406), November 2026 (92,009,848 bytes; Authenticode-valid, signed by iterate GmbH).'; SizeNote = 'About 88 MB.'; Check = 'SHA-256 matches the official cyberduck.io download page and the GitHub asset digest; the installer is Authenticode-valid with iterate GmbH as signer. Download ' + $script:CyberduckUrlBase + $script:FileCyberduckInstaller + ' into content\04-etc\cyberduck\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'Cyberduck CLI (duck) 9.6.0 Linux x64'; Category = '04-etc\cyberduck'; FileName = $script:FileCyberduckDuck; Url = ($script:CyberduckGitHubUrlBase + $script:FileCyberduckDuck); AlternateUrl = ''; Hash = 'b76f3fefdd0756b08e7e3015f46273a73f5cf78bc9f0d83c7d0d6e7e90ea6ca6'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'duck command-line client for the same protocols; Debian/Ubuntu amd64 package that bundles its own Java runtime and declares no dependencies. Extracts and runs without installation.'; Released = 'Version 9.6.0 (build 46406), November 2026 (110,921,096 bytes; installs to about 226 MB).'; SizeNote = 'About 106 MB.'; Check = 'SHA-256 matches the GitHub release asset digest. Download ' + $script:CyberduckGitHubUrlBase + $script:FileCyberduckDuck + ' into content\04-etc\cyberduck\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'Cyberduck CLI (duck) 9.6.0 Linux x64 RPM'; Category = '04-etc\cyberduck'; FileName = $script:FileCyberduckDuckRpm; Url = ($script:CyberduckGitHubUrlBase + $script:FileCyberduckDuckRpm); AlternateUrl = ''; Hash = '7731551675755846ec1a502ca2a2cf2a697e30026afe80c29f43ec9e8e090c6d'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'duck command-line client for Fedora/RHEL/Rocky; x86_64 RPM that bundles its own Java runtime and requires only glibc.'; Released = 'Version 9.6.0 (build 46406), November 2026 (113,352,754 bytes; installs to about 230 MB).'; SizeNote = 'About 108 MB.'; Check = 'SHA-256 matches the GitHub release asset digest. Download ' + $script:CyberduckGitHubUrlBase + $script:FileCyberduckDuckRpm + ' into content\04-etc\cyberduck\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'Tabby 1.0.238 Windows portable'; Category = '04-etc\tabby'; FileName = $script:FileTabbyZip; Url = ($script:TabbyUrlBase + $script:FileTabbyZip); AlternateUrl = ''; Hash = '56de045fbb5a74d586903367d3f7227276d538281b0068d8132de3318cdd5019'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Electron terminal with built-in SSH, telnet, serial, and local shells, an SSH SFTP panel, and Zmodem transfers; portable-mode zip that keeps configuration and host lists in a data folder beside Tabby.exe.'; Released = 'Version 1.0.238, October 2026 (185,884,613 bytes; Tabby.exe signed by Eugen Pankov Softwareentwicklung).'; SizeNote = 'About 177 MB (extracts to about 481 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the zip is unsigned, and Tabby.exe inside is Authenticode-valid with Eugen Pankov Softwareentwicklung as signer. Download ' + $script:TabbyUrlBase + $script:FileTabbyZip + ' into content\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'Tabby 1.0.238 Linux x64 deb'; Category = '04-etc\tabby'; FileName = $script:FileTabbyDeb; Url = ($script:TabbyUrlBase + $script:FileTabbyDeb); AlternateUrl = ''; Hash = '5ea2b9aa84f2b5cdcb98cb7e94bd3d92de48c96254a98b52bf2d1f30a52d1d1c'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Debian/Ubuntu x64 package for the same terminal; installs /opt/Tabby and a /usr/bin/tabby wrapper that adds --no-sandbox.'; Released = 'Version 1.0.238, October 2026 (130,349,456 bytes; unsigned; needs gnome-keyring and GUI libraries).'; SizeNote = 'About 124 MB (installs to about 431 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the package is unsigned. Download ' + $script:TabbyUrlBase + $script:FileTabbyDeb + ' into content\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'Tabby 1.0.238 Linux x64 rpm'; Category = '04-etc\tabby'; FileName = $script:FileTabbyRpm; Url = ($script:TabbyUrlBase + $script:FileTabbyRpm); AlternateUrl = ''; Hash = 'd5027a5f905edf40aaf1fd42ef5015abfaffbd96f5825b3622ef352dfc3136b3'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Fedora/RHEL/Rocky x64 package for the same terminal; requires gnome-keyring and links /usr/bin/tabby to /opt/Tabby/tabby.'; Released = 'Version 1.0.238, October 2026 (113,337,069 bytes; unsigned; requires gnome-keyring).'; SizeNote = 'About 108 MB (installs to about 431 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the package is unsigned. Download ' + $script:TabbyUrlBase + $script:FileTabbyRpm + ' into content\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'TigerVNC 1.16.2 Windows viewer'; Category = '04-etc\tigervnc'; FileName = $script:FileTigerVncWindows; Url = ($script:TigerVncUrlBase + $script:FileTigerVncWindows + '/download'); AlternateUrl = ''; Hash = $script:TigerVncViewerSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone TigerVNC viewer for Windows x64; no installer or service, and TLS/VeNCrypt support when the server offers it.'; Released = ('Version ' + $script:TigerVncVersion + ', ' + $script:TigerVncReleased + ' (TigerVNC release page; 24,072,224 bytes; Authenticode-valid, signer Brian Hinz).'); SizeNote = 'About 23 MB.'; Check = ('TigerVNC publishes no checksum for this EXE; the SHA-256 is a first-download pin; the EXE is also Authenticode-valid, signer Brian Hinz. If it still mismatches on later runs with no proxy, captive portal, or SourceForge interstitial page involved, upstream re-uploaded or the file was tampered with; do not use it until the pin is re-checked independently (Authenticode signer, release-page size, or a second source; a second mirror of the same upload is not enough). Download ' + $script:TigerVncUrlBase + $script:FileTigerVncWindows + '/download into content\04-etc\tigervnc\ by hand; the next run verifies it and skips.') }
+        [pscustomobject]@{ Name = 'TigerVNC 1.16.2 Linux x64'; Category = '04-etc\tigervnc'; FileName = $script:FileTigerVncLinux; Url = ($script:TigerVncUrlBase + $script:FileTigerVncLinux + '/download'); AlternateUrl = ''; Hash = $script:TigerVncLinuxSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Generic Linux x86_64 TigerVNC archive: vncviewer, Xvnc, x0vncserver, vncpasswd, and the X11 server pieces; no w0vncserver.'; Released = ('Version ' + $script:TigerVncVersion + ', ' + $script:TigerVncReleased + ' (TigerVNC release page; 15,042,988 bytes; no publisher checksum).'); SizeNote = 'About 14 MB.'; Check = ('TigerVNC publishes no checksum for this generic archive, so the first-download SHA-256 is pinned. If it still mismatches on later runs with no proxy, captive portal, or SourceForge interstitial page involved, upstream re-uploaded or the file was tampered with; do not use it until the pin is re-checked independently (release-page size or a second source; a second mirror of the same upload is not enough). Download ' + $script:TigerVncUrlBase + $script:FileTigerVncLinux + '/download into content\04-etc\tigervnc\ by hand; the next run verifies it and skips.') }
+        [pscustomobject]@{ Name = 'UltraVNC 1.8.3.2 Windows portable'; Category = '04-etc\ultravnc'; FileName = $script:FileUltraVncZip; Url = ($script:UltraVncUrlBase + $script:FileUltraVncZip); AlternateUrl = ''; Hash = $script:UltraVncZipSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable x86/x64 UltraVNC ZIP with server, viewer, SecureVNC DSM plugin, and virtual display driver; the WinPE-friendly path.'; Released = ('Version ' + $script:UltraVncVersion + ', ' + $script:UltraVncReleased + ' (release announcement; 17,283,281 bytes; page size field is stale; hash matches).'); SizeNote = 'About 16 MB.'; Check = ('Official UltraVNC 1.8.3.2 SHA-256 matches the served bytes; the page size field is stale. Authenticode signer is Rudi De Vos. Download ' + $script:UltraVncUrlBase + $script:FileUltraVncZip + ' into content\04-etc\ultravnc\ by hand; the next run verifies it and skips.') }
+        [pscustomobject]@{ Name = 'UltraVNC 1.8.3.2 Windows x64 installer'; Category = '04-etc\ultravnc'; FileName = $script:FileUltraVncInstaller; Url = ($script:UltraVncUrlBase + $script:FileUltraVncInstaller); AlternateUrl = ''; Hash = $script:UltraVncInstallerSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'x64 UltraVNC installer for normal Windows service mode, logon-screen access, and unattended support; includes server and viewer.'; Released = ('Version ' + $script:UltraVncVersion + ', ' + $script:UltraVncReleased + ' (release announcement; 6,256,464 bytes; page size field is stale; hash matches).'); SizeNote = 'About 6 MB.'; Check = ('Official UltraVNC 1.8.3.2 SHA-256 matches the served bytes; the page size field is stale. Authenticode signer is Rudi De Vos. Download ' + $script:UltraVncUrlBase + $script:FileUltraVncInstaller + ' into content\04-etc\ultravnc\ by hand; the next run verifies it and skips.') }
+        [pscustomobject]@{ Name = 'Noto Sans Mono CJK KR'; Category = '04-etc\fonts'; FileName = $script:FileFont; Url = $script:FontRawUrl; AlternateUrl = ''; Hash = $script:FontSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Single Regular-weight OFL font for CJK display on Linux and Windows; covers Han, Kana, Hangul, and Bopomofo with KR-default glyph forms.'; Released = ('Version ' + $script:FontVersion + ', April 2021 (file date ' + $script:FontReleased + ' at commit ' + $script:FontCommit.Substring(0, 7) + '; 16,389,532 bytes).'); SizeNote = 'About 15.6 MB.'; Check = ('Download ' + $script:FontRawUrl + ' into content\04-etc\fonts\ by hand (commit-pinned source; no upstream checksum); the next run verifies SHA-256 and skips it.') }
+        [pscustomobject]@{ Name = 'Noto CJK OFL license'; Category = '04-etc\fonts'; FileName = $script:FileFontLicense; Url = $script:FontLicenseUrl; AlternateUrl = ''; Hash = $script:FontLicenseSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'OFL 1.1 text for the bundled Noto CJK font; upstream LICENSE renamed byte-for-byte.'; Released = ('OFL 1.1, file date ' + $script:FontReleased + ' at commit ' + $script:FontCommit.Substring(0, 7) + '.'); SizeNote = 'About 4 KB.'; Check = ('Download ' + $script:FontLicenseUrl + ' into content\04-etc\fonts\ by hand and save it as ' + $script:FileFontLicense + '; the next run verifies it against the pinned hash and skips it (commit-pinned source; no upstream checksum).') }
         # llamafile kit: one Hugging Face repo pinned to LlamaFileRevision.
         # Names share the "llamafile " prefix so the rows sort together and
         # the 6.7 GB and 19 GB bundles download after the small parts, smallest
@@ -2956,7 +2957,7 @@ function Format-IsoReadmeEntry($Row, [string]$Root) {
     $lines += "== $($Row.Name) ($($Row.Category)\$($Row.FileName)) =="
     $lines += $Row.About
     $lines += "Release: $($Row.Released)  Size: $($Row.SizeNote)"
-    $path = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) $Row.Category) $Row.FileName
+    $path = Join-Path (Join-Path (Join-Path $Root $script:DirContent) $Row.Category) $Row.FileName
     if ($script:VerifiedHashes.ContainsKey($path)) {
         $lines += "SHA-256 (verified this run): $($script:VerifiedHashes[$path])"
     } elseif ($Row.Hash) {
@@ -3140,7 +3141,7 @@ function Set-ResolvedMarker([string]$OutFile, [string]$Hash = '') {
 function Save-CatalogRow {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param($Row, [string]$Root)
-    $dir = Join-Path (Join-Path $Root $script:DirIsos) $Row.Category
+    $dir = Join-Path (Join-Path $Root $script:DirContent) $Row.Category
     Initialize-Directory -Path $dir
     $outFile = Join-Path $dir $Row.FileName
     $expected = $Row.Hash
@@ -3432,7 +3433,7 @@ function Save-CatalogRow {
                 if ($isHtml) {
                     Write-Warning "Sidecar $($Row.SidecarName) is an HTML page, not a checksum file; retry later."
                 } elseif ($Row.HashKind -eq 'Pinned') {
-                    Write-Warning "Sidecar $($Row.SidecarName) does not list the pinned SHA-256. Re-run once; if it repeats, check the Re-verify line for this entry in isos\README.txt and compare this row's Hash and SidecarUrl in Get-RecoveryCatalog (Prepare-PcRecovery.ps1) with that source (only a moving sidecar URL can mean upstream moved past this pin)."
+                    Write-Warning "Sidecar $($Row.SidecarName) does not list the pinned SHA-256. Re-run once; if it repeats, check the Re-verify line for this entry in content\README.txt and compare this row's Hash and SidecarUrl in Get-RecoveryCatalog (Prepare-PcRecovery.ps1) with that source (only a moving sidecar URL can mean upstream moved past this pin)."
                 } else {
                     Write-Warning "Sidecar $($Row.SidecarName) does not list the resolved checksum; re-run later."
                 }
@@ -3446,7 +3447,7 @@ function Save-CatalogRow {
 
 # Downloads every selected catalog row, netboot first so network rescue is
 # usable even when a later multi-GB file fails. Never throws.
-function Save-CatalogIsos {
+function Save-CatalogContent {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root, [string]$NetbootArch = 'x64', [string]$MintHwe = 'None')
     $order = @{ '01-Network' = 0; '02-Rescue' = 1; '03-Installers' = 2; '04-etc' = 3 }
@@ -3598,13 +3599,13 @@ function Restore-PreviousCopyparty([string]$PrevFile, [string]$Target) {
 }
 
 # Downloads the copyparty sfx and Windows exe from ONE GitHub release into
-# isos\04-etc\copyparty, verified against GitHub's per-asset sha256 digest.
-# Records the resolved rows for the isos readme. Never throws.
+# content\04-etc\copyparty, verified against GitHub's per-asset sha256 digest.
+# Records the resolved rows for the content readme. Never throws.
 function Save-CopypartyTools {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root)
     $script:CopypartyRows = @()
-    $dir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCopyparty
+    $dir = Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCopyparty
     Initialize-Directory -Path $dir
     # An interrupted update can leave only <name>.prev. Put it back before the
     # release lookup so a failing API never leaves no runnable file.
@@ -3767,7 +3768,7 @@ function Save-CopypartyTools {
             continue
         }
         if ($backedUp) { Remove-Item -LiteralPath $prevFile -Force -ErrorAction SilentlyContinue }
-        # The row drives the isos readme, so it must describe only a file that
+        # The row drives the content readme, so it must describe only a file that
         # verified this run; a restored old build gets the fallback entry.
         if (-not $WhatIfPreference) {
             $script:VerifiedHashes[$outFile] = $hash
@@ -3817,7 +3818,7 @@ function Find-SevenZipExe {
     $bootstrapDir = Join-Path (Join-Path (Join-Path $Root $script:DirTools) 'imgburn') '7z'
     $bootExe = Join-Path $bootstrapDir '7z.exe'
     if (Test-Path -LiteralPath $bootExe -PathType Leaf) { return $bootExe }
-    $zipDir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirSevenZip
+    $zipDir = Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip
     $zipr = Join-Path $zipDir $script:FileSevenZipBootstrap
     $zipInstaller = Join-Path $zipDir $script:FileSevenZipInstaller
     if ((Test-Path -LiteralPath $zipr -PathType Leaf) -and (Test-Path -LiteralPath $zipInstaller -PathType Leaf)) {
@@ -3877,7 +3878,7 @@ function Write-ImgBurnPortableFiles([string]$TopicDir, [string]$BinDir) {
     }
 }
 
-# Installs the portable ImgBurn payload into isos\04-etc\imgburn\bin by
+# Installs the portable ImgBurn payload into content\04-etc\imgburn\bin by
 # extracting the official installer with 7-Zip. The installer is never
 # executed, so its OpenCandy offer never runs, and it is deleted after a
 # verified extraction. Never throws.
@@ -3888,7 +3889,7 @@ function Install-ImgBurnPortable {
         [System.Collections.IDictionary]$Payload = $script:ImgBurnPayload,
         [string]$InstallerHash = $script:ImgBurnInstallerSha256
     )
-    $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn
+    $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirImgBurn
     $binDir = Join-Path $topicDir 'bin'
     $hostDir = Join-Path (Join-Path $Root $script:DirTools) 'imgburn'
     $stageDir = Join-Path $hostDir '_stage'
@@ -3922,7 +3923,7 @@ function Install-ImgBurnPortable {
     $sevenZip = Find-SevenZipExe -Root $Root
     if (-not $sevenZip) {
         Write-Failure -Name 'ImgBurn' -Detail 'No 7-Zip extractor was available (bootstrap and host lookup failed).' -Manual (@(
-            'Re-run after the 7-Zip files exist under isos\04-etc\7zip\, or install 7-Zip on this PC.'
+            'Re-run after the 7-Zip files exist under content\04-etc\7zip\, or install 7-Zip on this PC.'
         ) + $manual)
         return $false
     }
@@ -4113,7 +4114,7 @@ function Set-LibarchiveRecord([string]$Path) {
 }
 
 # Installs bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows into
-# isos\04-etc\libarchive from the libarchive project's own CI. Policy: the
+# content\04-etc\libarchive from the libarchive project's own CI. Policy: the
 # installed build stays while it is the latest release; a newer release's
 # live artifact replaces it; the latest green master run is used only when
 # nothing usable is installed and the release artifact is gone. The
@@ -4125,7 +4126,7 @@ function Install-LibarchiveTools {
     # .NET file calls resolve a relative path against the process working
     # directory, not $PWD: make the root absolute before any path is built.
     $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
-    $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive
+    $topicDir = Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLibarchive
     $markerPath = Join-Path $topicDir $script:FileLibarchiveBuild
     if (-not $PSCmdlet.ShouldProcess($topicDir, 'Install libarchive tools (bsdtar) for Windows')) { return $true }
     $manual = @(
@@ -4524,7 +4525,7 @@ function Get-FirefoxEsrHash([string]$ChecksumUrl, [string]$ChecksumPath) {
 function Save-FirefoxEsr {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root)
-    $dir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFirefox
+    $dir = Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirFirefox
     if (-not $PSCmdlet.ShouldProcess($dir, 'Resolve and download Firefox ESR')) { return $true }
     Initialize-Directory -Path $dir
     $release = Get-FirefoxEsrRelease
@@ -4573,12 +4574,12 @@ function Save-FirefoxEsr {
     return $true
 }
 
-# Builds the isos readme block for Firefox ESR. A release verified this run is
+# Builds the content readme block for Firefox ESR. A release verified this run is
 # documented as verified; an installer left by an earlier run is listed with
 # its on-disk hash and an explicit "not verified this run" label; an empty
 # folder says so. Never claims a stale file is current.
-function Get-FirefoxIsosBlock([string]$Root) {
-    $dir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFirefox
+function Get-FirefoxContentBlock([string]$Root) {
+    $dir = Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirFirefox
     if ($script:FirefoxRelease -and $script:VerifiedHashes.ContainsKey($script:FirefoxRelease.OutFile)) {
         if ($script:FirefoxRelease.Source -eq 'fallback') {
             $source = 'pinned fallback; live lookup failed'
@@ -4625,12 +4626,12 @@ function Find-WindowsIso([string]$InstallersDir) {
 }
 
 # Resolves an official Windows 11 ISO URL through Fido headless and downloads
-# it into isos\03-Installers\. Microsoft links expire, so no hash is pinned:
+# it into content\03-Installers\. Microsoft links expire, so no hash is pinned:
 # only a failed step records a failure. Never throws.
 function Get-WindowsIsoViaFido {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root)
-    $installersDir = Join-Path (Join-Path $Root $script:DirIsos) '03-Installers'
+    $installersDir = Join-Path (Join-Path $Root $script:DirContent) '03-Installers'
     Initialize-Directory -Path $installersDir
     $existing = Find-WindowsIso -InstallersDir $installersDir
     if ($existing.Count -gt 0) {
@@ -4682,7 +4683,7 @@ function Get-WindowsIsoViaFido {
 
 # Downloads the tiny11builder release zip (verified) plus the legacy
 # tiny11maker.ps1 build script, then runs the privileged build: mount the
-# official ISO, run the maker, move tiny11.iso into isos\03-Installers\tiny11.
+# official ISO, run the maker, move tiny11.iso into content\03-Installers\tiny11.
 # Retry hints: MakerHintAdmin (maker download, normal shell), MakerHintSudo
 # (no elevation, normal shell), MakerHintManual (full manual build steps, also
 # the Invoke-SafeStep fallback; ISO name via -f). Never throws.
@@ -4694,7 +4695,7 @@ function Invoke-Tiny11Build {
     $release = Get-GitHubLatestAsset -Repo 'ntdevlabs/tiny11builder' -AssetPattern '^Tiny11Builder-.*-win-x64\.zip$' -HashSuffix '.sha256'
     if (-not $release) { return $false }
     $builderManual = @(
-        'Download the builder by hand from ' + $script:Tiny11BuilderReleasesUrl + ', run its app from an elevated shell, and save the resulting ISO as isos\03-Installers\tiny11\tiny11.iso.'
+        'Download the builder by hand from ' + $script:Tiny11BuilderReleasesUrl + ', run its app from an elevated shell, and save the resulting ISO as content\03-Installers\tiny11\tiny11.iso.'
     )
     if (-not $release.HashUrl) {
         Write-Failure -Name 'Tiny11 builder' -Detail 'Release has no published .sha256 sidecar.' -Manual $builderManual
@@ -4747,7 +4748,7 @@ function Invoke-Tiny11Build {
             return $false
         }
     }
-    $installersDir = Join-Path (Join-Path $Root $script:DirIsos) $script:DirInstallers
+    $installersDir = Join-Path (Join-Path $Root $script:DirContent) $script:DirInstallers
     $tiny11Dir = Join-Path $installersDir $script:DirTiny11
     Initialize-Directory -Path $tiny11Dir
     $finalIso = Join-Path $tiny11Dir $script:FileTiny11Iso
@@ -4867,14 +4868,14 @@ function Write-PlanTable {
     param([string]$NetbootArch = 'x64', [string]$MintHwe = 'None')
     Write-Section 'Planned recovery file set (WhatIf: nothing downloaded)'
     Write-Detail 'Tools: latest Ventoy Windows zip, latest Rufus portable, Fido.ps1, tiny11builder x64 zip + tiny11maker.ps1'
-    Write-Detail 'copyparty: latest GitHub release, sfx.py + exe under isos\04-etc\copyparty\.'
-    Write-Detail 'ImgBurn: official 2.5.8.0 installer, extracted into isos\04-etc\imgburn\bin\.'
+    Write-Detail 'copyparty: latest GitHub release, sfx.py + exe under content\04-etc\copyparty\.'
+    Write-Detail 'ImgBurn: official 2.5.8.0 installer, extracted into content\04-etc\imgburn\bin\.'
     Write-Detail 'Go 1.27.4 and Node.js LTS 26.13.1: Windows ZIP plus Linux tar.gz under 04-etc.'
     Write-Detail "static cURL $($script:StaticCurlTag): Windows x64/ARM64 and Linux x64/arm64 .tar.xz archives under 04-etc; nothing is extracted here (Windows tar.exe or 7za, Linux tar with xz or BusyBox, open them)."
     Write-Detail "BusyBox $($script:BusyboxVersion): official static x86_64 Linux binary under 04-etc; its tar reads .tar.xz without a system xz."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
-    Write-Detail ("llamafile {0}: engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), and Qwen3.8-27B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under isos\04-etc\{1}\ (Hugging Face commit {2})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7))
+    Write-Detail ("llamafile {0}: engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), and Qwen3.8-27B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commit {2})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7))
     Write-Detail "libarchive: bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows from the project's own CI (latest release commit; the latest green master run only when that artifact has expired and nothing is installed); needs GH_TOKEN."
     Write-Detail "VC++ Redistributable: latest v14 x64 and x86 installers from Microsoft's permalinks (SHA-256 read from the redirect, Authenticode-checked)."
     Write-Detail 'Windows 11 ISO resolved live through Fido; Tiny11 built from it with -Elevate.'
@@ -4962,62 +4963,62 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path $Root
         Initialize-Directory -Path (Join-Path $Root $script:DirTools)
         Initialize-Directory -Path (Join-Path $Root $script:DirVentoy)
-        Initialize-Directory -Path (Join-Path (Join-Path $Root $script:DirIsos) '01-Network')
-        Initialize-Directory -Path (Join-Path (Join-Path $Root $script:DirIsos) '02-Rescue')
-        Initialize-Directory -Path (Join-Path (Join-Path $Root $script:DirIsos) '03-Installers')
-        Initialize-Directory -Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc')
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCopyparty)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirPython)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirSevenZip)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirPutty)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirWinScp)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCyberduck)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirTabby)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirGolang)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirNodeJs)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirTigerVnc)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirUltraVnc)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn) 'bin')
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFirefox)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFonts)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLlamaFile)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirVcRedist)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCurl)
-        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirBusybox)
+        Initialize-Directory -Path (Join-Path (Join-Path $Root $script:DirContent) '01-Network')
+        Initialize-Directory -Path (Join-Path (Join-Path $Root $script:DirContent) '02-Rescue')
+        Initialize-Directory -Path (Join-Path (Join-Path $Root $script:DirContent) '03-Installers')
+        Initialize-Directory -Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc')
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCopyparty)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPutty)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirWinScp)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCyberduck)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTabby)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirGolang)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirNodeJs)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTigerVnc)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirUltraVnc)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirImgBurn)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirImgBurn) 'bin')
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirFirefox)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirFonts)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLlamaFile)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLibarchive)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirVcRedist)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCurl)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBusybox)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirPutty) $script:FileReadme) -Text (Get-PuttyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirWinScp) $script:FileReadme) -Text (Get-WinScpReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCyberduck) $script:FileReadme) -Text (Get-CyberduckReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirTabby) $script:FileReadme) -Text (Get-TabbyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirGolang) $script:FileReadme) -Text (Get-GoReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirNodeJs) $script:FileReadme) -Text (Get-NodeReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCurl) $script:FileReadme) -Text (Get-CurlReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirBusybox) $script:FileReadme) -Text (Get-BusyboxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirTigerVnc) $script:FileReadme) -Text (Get-TigerVncReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirUltraVnc) $script:FileReadme) -Text (Get-UltraVncReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn) $script:FileReadme) -Text (Get-ImgBurnReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFonts) $script:FileReadme) -Text (Get-FontsReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLlamaFile) $script:FileReadme) -Text (Get-LlamaFileReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPutty) $script:FileReadme) -Text (Get-PuttyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirWinScp) $script:FileReadme) -Text (Get-WinScpReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCyberduck) $script:FileReadme) -Text (Get-CyberduckReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTabby) $script:FileReadme) -Text (Get-TabbyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirGolang) $script:FileReadme) -Text (Get-GoReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirNodeJs) $script:FileReadme) -Text (Get-NodeReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCurl) $script:FileReadme) -Text (Get-CurlReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBusybox) $script:FileReadme) -Text (Get-BusyboxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTigerVnc) $script:FileReadme) -Text (Get-TigerVncReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirUltraVnc) $script:FileReadme) -Text (Get-UltraVncReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirImgBurn) $script:FileReadme) -Text (Get-ImgBurnReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirFonts) $script:FileReadme) -Text (Get-FontsReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLlamaFile) $script:FileReadme) -Text (Get-LlamaFileReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.
-        $cpReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCopyparty) $script:FileReadme
-        $ffReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFirefox) $script:FileReadme
+        $cpReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCopyparty) $script:FileReadme
+        $ffReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirFirefox) $script:FileReadme
         if (-not (Test-Path -LiteralPath $cpReadmePath)) {
             Write-ReadmeFile -Path $cpReadmePath -Text (Get-CopypartyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         }
         if (-not (Test-Path -LiteralPath $ffReadmePath)) {
             Write-ReadmeFile -Path $ffReadmePath -Text (Get-FirefoxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         }
-        $laReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive) $script:FileReadme
+        $laReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLibarchive) $script:FileReadme
         if (-not (Test-Path -LiteralPath $laReadmePath)) {
             Write-ReadmeFile -Path $laReadmePath -Text (Get-LibarchiveReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         }
-        $vrReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirVcRedist) $script:FileReadme
+        $vrReadmePath = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirVcRedist) $script:FileReadme
         if (-not (Test-Path -LiteralPath $vrReadmePath)) {
             Write-ReadmeFile -Path $vrReadmePath -Text (Get-VcRedistReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         }
@@ -5030,31 +5031,31 @@ function Invoke-PreparePcRecovery {
             Save-RufusTools -Root $Root | Out-Null
         }
         Write-Step 'copyparty tools (04-etc)'
-        Invoke-SafeStep -Name 'copyparty' -Manual @("Open $($script:CopypartyReleasesUrl) and place $($script:FileCopypartySfx) and $($script:FileCopypartyExe) into isos\04-etc\copyparty\.") -Body {
+        Invoke-SafeStep -Name 'copyparty' -Manual @("Open $($script:CopypartyReleasesUrl) and place $($script:FileCopypartySfx) and $($script:FileCopypartyExe) into content\04-etc\copyparty\.") -Body {
             Save-CopypartyTools -Root $Root | Out-Null
         }
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCopyparty) $script:FileReadme) -Text (Get-CopypartyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCopyparty) $script:FileReadme) -Text (Get-CopypartyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
         Write-Step 'Catalog ISOs (netboot first)'
-        Save-CatalogIsos -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe
+        Save-CatalogContent -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe
         Write-ReadmeFile -Path $vrReadmePath -Text (Get-VcRedistReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
         Write-Step 'ImgBurn portable (04-etc)'
-        Invoke-SafeStep -Name 'ImgBurn' -Manual @('Place the ImgBurn payload files in isos\04-etc\imgburn\bin\ by hand; the next run verifies them.') -Body {
+        Invoke-SafeStep -Name 'ImgBurn' -Manual @('Place the ImgBurn payload files in content\04-etc\imgburn\bin\ by hand; the next run verifies them.') -Body {
             Install-ImgBurnPortable -Root $Root | Out-Null
         }
         Write-Step 'libarchive tools (04-etc)'
         Invoke-SafeStep -Name 'libarchive' -Manual @('Set GH_TOKEN (in PowerShell: $env:GH_TOKEN = gh auth token) and re-run; CI artifacts need a GitHub token. Windows 10 1803+ ships bsdtar as tar.exe meanwhile.') -Body {
             Install-LibarchiveTools -Root $Root | Out-Null
         }
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirLibarchive) $script:FileReadme) -Text (Get-LibarchiveReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLibarchive) $script:FileReadme) -Text (Get-LibarchiveReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
         Write-Step 'Firefox ESR (04-etc)'
         $firefoxFallback = New-FirefoxFallbackRelease
-        $firefoxHint = 'Download the Firefox ESR en-US win64 installer from ' + $script:FirefoxReleasesUrl + '<version>/win64/en-US/ into isos\04-etc\firefox\ and compare it with that release SHA256SUMS. Pinned fallback: ' + $firefoxFallback.Url + ' (SHA-256 ' + $script:FirefoxFallbackSha256 + ').'
+        $firefoxHint = 'Download the Firefox ESR en-US win64 installer from ' + $script:FirefoxReleasesUrl + '<version>/win64/en-US/ into content\04-etc\firefox\ and compare it with that release SHA256SUMS. Pinned fallback: ' + $firefoxFallback.Url + ' (SHA-256 ' + $script:FirefoxFallbackSha256 + ').'
         Invoke-SafeStep -Name 'Firefox ESR' -Manual @($firefoxHint) -Body {
             Save-FirefoxEsr -Root $Root | Out-Null
         }
-        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirFirefox) $script:FileReadme) -Text (Get-FirefoxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirFirefox) $script:FileReadme) -Text (Get-FirefoxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc (Get-UtcStamp))
         Write-Step 'Windows 11 ISO via Fido'
-        Invoke-SafeStep -Name 'Windows 11 ISO' -Manual @('Open ' + $script:MsDownloadPage + ' and place the Windows ISO (' + $script:WinIsoNaming + ') into isos\03-Installers\.') -Body {
+        Invoke-SafeStep -Name 'Windows 11 ISO' -Manual @('Open ' + $script:MsDownloadPage + ' and place the Windows ISO (' + $script:WinIsoNaming + ') into content\03-Installers\.') -Body {
             Get-WindowsIsoViaFido -Root $Root | Out-Null
         }
         if (-not $SkipTiny11) {
@@ -5065,7 +5066,7 @@ function Invoke-PreparePcRecovery {
         } else {
             Write-Detail 'Tiny11 build skipped by -SkipTiny11.'
         }
-        # Refresh the isos readme: one block per selected catalog row (with
+        # Refresh the content readme: one block per selected catalog row (with
         # the on-disk hash when present), then the non-catalog entries
         # (copyparty, ImgBurn, Firefox ESR, Windows ISO, Tiny11) hashed the
         # same way, so the file is a self-contained verification sheet for the
@@ -5074,7 +5075,7 @@ function Invoke-PreparePcRecovery {
             (($_.NetbootVariant -eq '') -or ($_.NetbootVariant -eq $NetbootArch)) -and
             (($_.MintHwe -eq '') -or ($_.MintHwe -eq $MintHwe))
         } | ForEach-Object { Format-IsoReadmeEntry -Row $_ -Root $Root }
-        $copypartyDir = Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirCopyparty
+        $copypartyDir = Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCopyparty
         foreach ($cpName in @($script:FileCopypartySfx, $script:FileCopypartyExe)) {
             $cpRow = @($script:CopypartyRows | Where-Object { $_.FileName -eq $cpName }) | Select-Object -First 1
             $cpPath = Join-Path $copypartyDir $cpName
@@ -5084,8 +5085,8 @@ function Invoke-PreparePcRecovery {
                 $isoBlocks += (Format-ManualIsoReadmeEntry -Title "copyparty ($cpName, not verified this run)" -Path $cpPath -Folder (Join-Path '04-etc' $script:DirCopyparty) -Note 'Not verified against a GitHub asset digest this run; on-disk hash only.' -Root $Root)
             }
         }
-        $isoBlocks += (Get-LibarchiveIsosBlocks -Root $Root)
-        $imgBurnBin = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirIsos) '04-etc') $script:DirImgBurn) 'bin'
+        $isoBlocks += (Get-LibarchiveContentBlocks -Root $Root)
+        $imgBurnBin = Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirImgBurn) 'bin'
         $imgBurnExe = Join-Path $imgBurnBin $script:FileImgBurnExe
         if ($script:VerifiedHashes.ContainsKey($imgBurnExe)) {
             $imgBurnRow = [pscustomobject]@{
@@ -5104,8 +5105,8 @@ function Invoke-PreparePcRecovery {
         } else {
             $isoBlocks += '== ImgBurn portable (not present) ==' + "`r`n" + 'Run the prep script again; the payload is extracted from the official installer.'
         }
-        $isoBlocks += (Get-FirefoxIsosBlock -Root $Root)
-        $installersDir = Join-Path (Join-Path $Root $script:DirIsos) '03-Installers'
+        $isoBlocks += (Get-FirefoxContentBlock -Root $Root)
+        $installersDir = Join-Path (Join-Path $Root $script:DirContent) '03-Installers'
         $winIso = Find-WindowsIso -InstallersDir $installersDir | Select-Object -First 1
         if ($winIso) {
             $isoBlocks += (Format-ManualIsoReadmeEntry -Title 'Official Windows 11 ISO' -Path $winIso.FullName -Folder '03-Installers' -Note 'Kept as downloaded; Microsoft links expire, so no hash is pinned in the catalog.' -Root $Root)
@@ -5119,8 +5120,8 @@ function Invoke-PreparePcRecovery {
         } else {
             $isoBlocks += '== Tiny11 ISO (not present) ==' + "`r`n" + 'Build with -Elevate once the official ISO is present.'
         }
-        $isosWrittenUtc = Get-UtcStamp
-        Write-ReadmeFile -Path (Join-Path (Join-Path $Root $script:DirIsos) $script:FileReadme) -Text ((Get-IsosReadmeTemplate -WrittenUtc $isosWrittenUtc -RunStartedUtc $runStartedUtc) -f ($isoBlocks -join "`r`n`r`n"))
+        $contentWrittenUtc = Get-UtcStamp
+        Write-ReadmeFile -Path (Join-Path (Join-Path $Root $script:DirContent) $script:FileReadme) -Text ((Get-ContentReadmeTemplate -WrittenUtc $contentWrittenUtc -RunStartedUtc $runStartedUtc) -f ($isoBlocks -join "`r`n`r`n"))
         return (Write-Summary)
     } finally {
         [Console]::OutputEncoding = $savedEncoding

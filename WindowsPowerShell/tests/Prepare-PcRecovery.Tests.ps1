@@ -39,7 +39,7 @@ Describe 'Prepare-PcRecovery.ps1' {
     Context 'shared constants' {
         It 'defines every shared name with a real value (no self-assignment)' {
             $expected = @{
-                DirTools = 'tools'; DirVentoy = 'ventoy'; DirIsos = 'isos'
+                DirTools = 'tools'; DirVentoy = 'ventoy'; DirContent = 'content'
                 DirInstallers = '03-Installers'; DirTiny11 = 'tiny11'; DirBuilder = 'tiny11builder'; DirCopyparty = 'copyparty'; DirPython = 'python'
                 FileVentoyExe = 'Ventoy2Disk.exe'; FileFido = 'Fido.ps1'; FileTiny11Iso = 'tiny11.iso'
                 FileMaker = 'tiny11maker.ps1'; FileAnswer = 'autounattend.xml'; FileOscdimg = 'oscdimg.exe'
@@ -139,7 +139,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'never prints a relative parent path in a catalog About' {
-            # About is printed into isos\README.txt, where ".." would mean the kit root.
+            # About is printed into content\README.txt, where ".." would mean the kit root.
             foreach ($row in (Get-RecoveryCatalog)) {
                 $row.About | Should -Not -Match '\.\.\\'
             }
@@ -378,8 +378,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:sawDownloads.Count | Should -Be 2
             $script:sawDownloads[0].Url | Should -Match '/download/v1\.20\.26/copyparty-sfx\.py$'
             $script:sawDownloads[0].Hash | Should -Be $sha
-            $script:sawDownloads[0].OutFile | Should -Match 'isos\\04-etc\\copyparty\\copyparty-sfx\.py$'
-            $script:sawDownloads[1].OutFile | Should -Match 'isos\\04-etc\\copyparty\\copyparty\.exe$'
+            $script:sawDownloads[0].OutFile | Should -Match 'content\\04-etc\\copyparty\\copyparty-sfx\.py$'
+            $script:sawDownloads[1].OutFile | Should -Match 'content\\04-etc\\copyparty\\copyparty\.exe$'
             $script:CopypartyRows.Count | Should -Be 2
             $script:CopypartyRows[0].PublishedAt | Should -Be '2026-10-01'
             (Get-CopypartyReadmeMeta).Released | Should -Be '2026-10-01'
@@ -427,7 +427,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'clears stale partials when the release tag changes' {
             Reset-State
             $root = Join-Path $TestDrive 'cppart'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $dir '.release') -Value 'v1.20.25' -NoNewline
             $partial = Join-Path $dir 'copyparty.exe.partial'
@@ -447,7 +447,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'keeps the partial when the release tag is unchanged' {
             Reset-State
             $root = Join-Path $TestDrive 'cpsame'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $dir '.release') -Value 'v1.20.26' -NoNewline
             $partial = Join-Path $dir 'copyparty.exe.partial'
@@ -466,7 +466,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'restores the previous file when an update download fails' {
             Reset-State
             $root = Join-Path $TestDrive 'cpupdate'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'old-build' -NoNewline
@@ -484,7 +484,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'restores a leftover .prev when its target is missing' {
             Reset-State
             $root = Join-Path $TestDrive 'cpprevonly'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath "$exe.prev" -Value 'old-build' -NoNewline
@@ -502,7 +502,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'drops a stale .prev once the target verifies' {
             Reset-State
             $root = Join-Path $TestDrive 'cpprevstale'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'current-build' -NoNewline
@@ -524,7 +524,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'leaves the old build untouched when it cannot be moved aside' {
             Reset-State
             $root = Join-Path $TestDrive 'cpmovefail'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'old-build' -NoNewline
@@ -545,7 +545,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'keeps .prev when the restore move fails' {
             Reset-State
             $root = Join-Path $TestDrive 'cprestorefail'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'old-build' -NoNewline
@@ -564,7 +564,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'restores an orphaned .prev before the release lookup' {
             Reset-State
             $root = Join-Path $TestDrive 'cporphan'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath "$exe.prev" -Value 'old-build' -NoNewline
@@ -586,7 +586,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'restores the previous build when the download throws' {
             Reset-State
             $root = Join-Path $TestDrive 'cpthrow'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'old-build' -NoNewline
@@ -604,7 +604,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'does not document a file that did not verify' {
             Reset-State
             $root = Join-Path $TestDrive 'cpunverified'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'old-build' -NoNewline
@@ -623,7 +623,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'skips the update when the backup is declined' {
             Reset-State
             $root = Join-Path $TestDrive 'cpnobackup'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'old-build' -NoNewline
@@ -641,7 +641,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'continues with the other asset when the existing file cannot be hashed' {
             Reset-State
             $root = Join-Path $TestDrive 'cphashfail'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'old-build' -NoNewline
@@ -664,7 +664,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'replaces a stale build and clears its .prev' {
             Reset-State
             $root = Join-Path $TestDrive 'cpupdateok'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $exe = Join-Path $dir 'copyparty.exe'
             Set-Content -LiteralPath $exe -Value 'old-build' -NoNewline
@@ -690,7 +690,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'records a failure when a downloaded file fails verification' {
             Reset-State
             $root = Join-Path $TestDrive 'cpverifyfail'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $sample = Join-Path $TestDrive 'cpverifyfail-sample.bin'
             Set-Content -LiteralPath $sample -Value 'x' -NoNewline
@@ -714,7 +714,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'records one failure when the release marker cannot be written' {
             Reset-State
             $root = Join-Path $TestDrive 'cpmarker'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path (Join-Path $dir '.release') -Force | Out-Null
             $sample = Join-Path $TestDrive 'cpmarker-sample.bin'
             Set-Content -LiteralPath $sample -Value 'x' -NoNewline
@@ -780,7 +780,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Reset-State
             $script:order = @()
             Mock Save-CatalogRow { $script:order += $Row.FileName }
-            Save-CatalogIsos -Root (Join-Path $TestDrive 'pyorder') -NetbootArch 'x64' -MintHwe 'None'
+            Save-CatalogContent -Root (Join-Path $TestDrive 'pyorder') -NetbootArch 'x64' -MintHwe 'None'
             $script:order[0] | Should -Be 'netboot.xyz.iso'
             $script:order[-1] | Should -Be $script:FileWinScpPortable
             $fedora = [array]::IndexOf($script:order, 'Fedora-Workstation-Live-45-1.4.x86_64.iso')
@@ -932,7 +932,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $row.Check | Should -Match 'not a publisher-signed checksum'
                 $row.Check | Should -Match 'no separate checksum file'
                 $row.Check.Contains($row.Url) | Should -BeTrue
-                $row.Check.Contains('isos\04-etc\curl\ by hand') | Should -BeTrue
+                $row.Check.Contains('content\04-etc\curl\ by hand') | Should -BeTrue
             }
             $rows.FileName | Should -Contain $script:FileCurlWinX64
             $rows.FileName | Should -Contain $script:FileCurlWinArm64
@@ -1027,7 +1027,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $row.Check | Should -Match 'first-download pin'
             $row.Check.Contains($row.Url) | Should -BeTrue
             $row.Check.Contains($row.FileName) | Should -BeTrue
-            $row.Check.Contains('isos\04-etc\busybox\ by hand') | Should -BeTrue
+            $row.Check.Contains('content\04-etc\busybox\ by hand') | Should -BeTrue
         }
 
         It 'builds the BusyBox sheet with the hash and the no-xz extraction guide' {
@@ -1377,7 +1377,7 @@ Describe 'Prepare-PcRecovery.ps1' {
 
             # Returns the ImgBurn bin folder under a test root.
             function Get-ImgBurnBin([string]$Root) {
-                return (Join-Path (Join-Path (Join-Path (Join-Path $Root 'isos') '04-etc') $script:DirImgBurn) 'bin')
+                return (Join-Path (Join-Path (Join-Path (Join-Path $Root 'content') '04-etc') $script:DirImgBurn) 'bin')
             }
         }
 
@@ -1400,7 +1400,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Install-ImgBurnPortable -Root $root -Payload $payload | Should -BeTrue
             $script:Results[-1].Status | Should -Be 'Skipped'
             $script:VerifiedHashes[(Join-Path $bin 'ImgBurn.exe')] | Should -Be $payload['ImgBurn.exe']
-            Test-Path -LiteralPath (Join-Path $root 'isos\04-etc\imgburn\ImgBurn Portable.cmd') | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $root 'content\04-etc\imgburn\ImgBurn Portable.cmd') | Should -BeTrue
             Test-Path -LiteralPath (Join-Path $bin 'ImgBurn.ini') | Should -BeTrue
         }
 
@@ -1448,7 +1448,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Test-Path -LiteralPath (Join-Path $bin 'uninstall.exe') | Should -BeFalse
             Test-Path -LiteralPath (Join-Path $bin '$PLUGINSDIR') | Should -BeFalse
             Test-Path -LiteralPath (Join-Path $root 'tools\imgburn\SetupImgBurn_2.5.8.0.exe') | Should -BeFalse
-            $launcher = Join-Path $root 'isos\04-etc\imgburn\ImgBurn Portable.cmd'
+            $launcher = Join-Path $root 'content\04-etc\imgburn\ImgBurn Portable.cmd'
             Test-Path -LiteralPath $launcher | Should -BeTrue
             $launcherText = [IO.File]::ReadAllText($launcher)
             $launcherText | Should -Match '/PORTABLE /SETTINGS'
@@ -1523,7 +1523,7 @@ Describe 'Prepare-PcRecovery.ps1' {
 
         It 'bootstraps 7z.exe from the pinned 7-Zip files' {
             $root = Join-Path $TestDrive 'ib-bootstrap'
-            $zipDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirSevenZip
+            $zipDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirSevenZip
             New-Item -ItemType Directory -Path $zipDir -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $zipDir $script:FileSevenZipBootstrap) -Value 'zr' -NoNewline
             Set-Content -LiteralPath (Join-Path $zipDir $script:FileSevenZipInstaller) -Value 'zi' -NoNewline
@@ -1692,7 +1692,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Save-FirefoxEsr -Root $root | Should -BeFalse
             $script:FirefoxRelease | Should -BeNullOrEmpty
             $script:VerifiedHashes.Count | Should -Be 0
-            (Get-FirefoxIsosBlock -Root $root) | Should -Match 'not present'
+            (Get-FirefoxContentBlock -Root $root) | Should -Match 'not present'
         }
 
         It 'uses the exact retry text when the download engine fails' {
@@ -1703,7 +1703,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Save-FirefoxEsr -Root $root | Should -BeFalse
             $script:Failures | Should -HaveCount 1
             $ff = New-FirefoxFallbackRelease
-            $ffOut = Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox') $ff.FileName
+            $ffOut = Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox') $ff.FileName
             $script:Failures[0].Manual | Should -Match ([regex]::Escape($script:FirefoxFallbackSha256))
             $script:Failures[0].Manual | Should -Match ([regex]::Escape($ff.Url))
             $script:Failures[0].Manual | Should -Match ([regex]::Escape($ffOut))
@@ -1723,7 +1723,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Invoke-FileDownload { Set-Content -LiteralPath $OutFile -Value 'not-firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeFalse
             $ff = New-FirefoxFallbackRelease
-            $ffOut = Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox') $ff.FileName
+            $ffOut = Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox') $ff.FileName
             Test-Path -LiteralPath $ffOut | Should -BeFalse
             $script:Failures | Should -HaveCount 1
             $script:Failures[0].Detail | Should -Match 'Hash mismatch after retry'
@@ -1828,7 +1828,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'labels a live verified release as resolved live' {
             Reset-State
             $root = Join-Path $TestDrive 'ff-block-live'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $file = Join-Path $dir 'Firefox Setup 153.8.0esr.exe'
             Set-Content -LiteralPath $file -Value 'firefox' -NoNewline
@@ -1842,7 +1842,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 OutFile = $file
             }
             $script:VerifiedHashes[$file] = $hash
-            $block = Get-FirefoxIsosBlock -Root $root
+            $block = Get-FirefoxContentBlock -Root $root
             $block | Should -Match 'resolved live'
             $block | Should -Not -Match 'pinned fallback'
             $block | Should -Match 'SHA-256 \(verified this run\)'
@@ -1851,7 +1851,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'lists a leftover installer next to the verified one' {
             Reset-State
             $root = Join-Path $TestDrive 'ff-block-leftover'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $verifiedFile = Join-Path $dir 'Firefox Setup 153.7.0esr.exe'
             Set-Content -LiteralPath $verifiedFile -Value 'verified' -NoNewline
@@ -1866,7 +1866,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 OutFile = $verifiedFile
             }
             $script:VerifiedHashes[$verifiedFile] = $hash
-            $block = Get-FirefoxIsosBlock -Root $root
+            $block = Get-FirefoxContentBlock -Root $root
             $block | Should -Match 'Firefox Setup 153\.7\.0esr\.exe'
             $block | Should -Match 'Firefox Setup 153\.8\.0esr\.exe'
             $block | Should -Match 'other installer, not verified this run'
@@ -1876,7 +1876,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'labels a fallback release as pinned fallback' {
             Reset-State
             $root = Join-Path $TestDrive 'ff-block-fallback'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $file = Join-Path $dir 'Firefox Setup 153.7.0esr.exe'
             Set-Content -LiteralPath $file -Value 'firefox' -NoNewline
@@ -1890,7 +1890,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 OutFile = $file
             }
             $script:VerifiedHashes[$file] = $hash
-            $block = Get-FirefoxIsosBlock -Root $root
+            $block = Get-FirefoxContentBlock -Root $root
             $block | Should -Match 'pinned fallback; live lookup failed'
             $block | Should -Not -Match 'resolved live'
         }
@@ -1900,7 +1900,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Push-Location $TestDrive
             try {
                 $root = 'ff-rel'
-                $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox'
+                $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
                 New-Item -ItemType Directory -Path $dir -Force | Out-Null
                 $verified = Join-Path $dir 'Firefox Setup 153.7.0esr.exe'
                 Set-Content -LiteralPath $verified -Value 'verified' -NoNewline
@@ -1914,7 +1914,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                     OutFile = $verified
                 }
                 $script:VerifiedHashes[$verified] = $hash
-                $block = Get-FirefoxIsosBlock -Root $root
+                $block = Get-FirefoxContentBlock -Root $root
                 ([regex]::Matches($block, [regex]::Escape('Firefox Setup 153.7.0esr.exe'))).Count | Should -Be 1
                 $block | Should -Not -Match 'other installer'
             } finally {
@@ -1925,10 +1925,10 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'lists an unverified installer instead of saying not present' {
             Reset-State
             $root = Join-Path $TestDrive 'ff-block-unverified'
-            $dir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox'
+            $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $dir 'Firefox Setup 153.8.0esr.exe') -Value 'firefox' -NoNewline
-            $block = Get-FirefoxIsosBlock -Root $root
+            $block = Get-FirefoxContentBlock -Root $root
             $block | Should -Match 'present, not verified this run'
             $block | Should -Match 'Bytes on disk'
             $block | Should -Not -Match '\(not present\)'
@@ -1937,8 +1937,8 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'says not present when the folder has no installer' {
             Reset-State
             $root = Join-Path $TestDrive 'ff-block-empty'
-            New-Item -ItemType Directory -Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox') -Force | Out-Null
-            (Get-FirefoxIsosBlock -Root $root) | Should -Match 'Firefox ESR \(not present\)'
+            New-Item -ItemType Directory -Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox') -Force | Out-Null
+            (Get-FirefoxContentBlock -Root $root) | Should -Match 'Firefox ESR \(not present\)'
         }
     }
 
@@ -2149,7 +2149,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'records a skip-failure for the Tiny11 build without elevation' {
             Reset-State
             $root = Join-Path $TestDrive 'noelev'
-            $installers = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $installers = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $installers -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $installers 'Win11.iso') -Value 'x' -NoNewline
             Mock Get-GitHubLatestAsset { [pscustomobject]@{ Tag = 'v9'; Name = 'b.zip'; ZipUrl = 'https://example.invalid/b.zip'; HashUrl = 'https://example.invalid/b.zip.sha256' } }
@@ -2337,17 +2337,17 @@ Describe 'Prepare-PcRecovery.ps1' {
             [Environment]::GetEnvironmentVariable('Path', 'User') | Should -Be $before
         }
 
-        It 'writes the root and isos readmes from the top-of-script blocks' {
+        It 'writes the root and content readmes from the top-of-script blocks' {
             Reset-State
             $root = Join-Path $TestDrive 'readme'
-            $hbcdDir = Join-Path (Join-Path $root 'isos') '02-Rescue'
+            $hbcdDir = Join-Path (Join-Path $root 'content') '02-Rescue'
             New-Item -ItemType Directory -Path $hbcdDir -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $hbcdDir 'HBCD_PE_x64.iso') -Value 'bytes' -NoNewline
             Mock Invoke-WebText { 'ab' * 32 + '  b.zip' }
             Mock Install-Ventoy { return $true }
             Mock Save-RufusTools { return $true }
             Mock Save-CopypartyTools {
-                $cpDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+                $cpDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
                 New-Item -ItemType Directory -Path $cpDir -Force | Out-Null
                 $cpFile = Join-Path $cpDir 'copyparty.exe'
                 Set-Content -LiteralPath $cpFile -Value 'x' -NoNewline
@@ -2368,10 +2368,10 @@ Describe 'Prepare-PcRecovery.ps1' {
                 })
                 return $true
             }
-            Mock Save-CatalogIsos {
-                $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'isos') '02-Rescue') 'HBCD_PE_x64.iso')] = ('ab' * 32)
-                $script:SignedFiles[(Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirVcRedist) $script:FileVcRedistX64)] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation'; FileVersion = '14.52.37029.0'; SignedBy = $true }
-                $fontDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'fonts'
+            Mock Save-CatalogContent {
+                $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'content') '02-Rescue') 'HBCD_PE_x64.iso')] = ('ab' * 32)
+                $script:SignedFiles[(Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirVcRedist) $script:FileVcRedistX64)] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation'; FileVersion = '14.52.37029.0'; SignedBy = $true }
+                $fontDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'fonts'
                 New-Item -ItemType Directory -Path $fontDir -Force | Out-Null
                 $fontFile = Join-Path $fontDir $script:FileFont
                 $licenseFile = Join-Path $fontDir $script:FileFontLicense
@@ -2394,7 +2394,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirCurl; Name = $script:FileCurlLinuxArm64; Hash = $script:StaticCurlLinuxArm64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirBusybox; Name = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256; Sidecar = '' }
                 )) {
-                    $artifactDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $artifact.Dir
+                    $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
                     $artifactFile = Join-Path $artifactDir $artifact.Name
                     Set-Content -LiteralPath $artifactFile -Value $artifact.Name -NoNewline
@@ -2404,7 +2404,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                         $script:Sidecars[$artifactFile] = $artifact.Sidecar
                     }
                 }
-                $lfDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLlamaFile
+                $lfDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirLlamaFile
                 New-Item -ItemType Directory -Path $lfDir -Force | Out-Null
                 foreach ($row in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })) {
                     $lfFile = Join-Path $lfDir $row.FileName
@@ -2413,7 +2413,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 }
             }
             Mock Install-ImgBurnPortable {
-                $ibDir = Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'imgburn') 'bin'
+                $ibDir = Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'imgburn') 'bin'
                 New-Item -ItemType Directory -Path $ibDir -Force | Out-Null
                 $ibFile = Join-Path $ibDir $script:FileImgBurnExe
                 Set-Content -LiteralPath $ibFile -Value 'imgburn' -NoNewline
@@ -2421,7 +2421,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 return $true
             }
             Mock Save-FirefoxEsr {
-                $ffDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox'
+                $ffDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
                 New-Item -ItemType Directory -Path $ffDir -Force | Out-Null
                 $ffName = 'Firefox Setup ' + $script:FirefoxFallbackVersion + '.exe'
                 $ffFile = Join-Path $ffDir $ffName
@@ -2443,7 +2443,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Get-WindowsIsoViaFido { return $true }
             Mock Invoke-Tiny11Build { return $true }
             Mock Install-LibarchiveTools {
-                $laDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLibarchive
+                $laDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirLibarchive
                 New-Item -ItemType Directory -Path $laDir -Force | Out-Null
                 foreach ($laName in $script:LibarchiveTools) {
                     $laFile = Join-Path $laDir $laName
@@ -2467,27 +2467,27 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
             $rootText | Should -Match 'static x86_64 BusyBox'
-            $rootText | Should -Match '7za from isos\\04-etc\\7zip\\'
-            $rootText | Should -Match 'see isos\\04-etc\\curl\\README\.txt'
-            $vcrDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirVcRedist
+            $rootText | Should -Match '7za from content\\04-etc\\7zip\\'
+            $rootText | Should -Match 'see content\\04-etc\\curl\\README\.txt'
+            $vcrDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirVcRedist
             $vcrText = [IO.File]::ReadAllText((Join-Path $vcrDir 'README.txt'))
             $vcrText | Should -Match 'Version:\s+14\.52\.37029\.0'
             $vcrText | Should -Match 'vc_redist\.x64\.exe: Authenticode Valid, CN=Microsoft Corporation, O=Microsoft Corporation, issued by CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation, file version 14\.52\.37029\.0'
             $vcrText | Should -Match '1638 means a'
             $rootText | Should -Match 'VISUAL C\+\+ RUNTIME \(OFFLINE\)'
-            $rootText.Contains('isos\04-etc\libarchive\ included') | Should -BeTrue
-            $imgburnDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'imgburn'
+            $rootText.Contains('content\04-etc\libarchive\ included') | Should -BeTrue
+            $imgburnDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'imgburn'
             $imgburnText = [IO.File]::ReadAllText((Join-Path $imgburnDir 'README.txt'))
             $imgburnText | Should -Match '/PORTABLE /SETTINGS'
             $imgburnText.Contains($script:ImgBurnPayload[$script:FileImgBurnExe]) | Should -BeTrue
             $imgburnText | Should -Match 'OpenCandy'
-            $firefoxDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox'
+            $firefoxDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             $firefoxText = [IO.File]::ReadAllText((Join-Path $firefoxDir 'README.txt'))
             $firefoxText | Should -Match '/S'
             $firefoxText | Should -Match 'SHA256SUMS'
             $firefoxText.Contains($script:FirefoxFallbackVersion) | Should -BeTrue
             $rootText | Should -Match 'python\\'
-            $topicDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $topicDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             $topicText = [IO.File]::ReadAllText((Join-Path $topicDir 'README.txt'))
             $topicText | Should -Match 'copyparty-sfx\.py'
             $topicText | Should -Match 'no arguments'
@@ -2499,20 +2499,20 @@ Describe 'Prepare-PcRecovery.ps1' {
             $topicText.Contains('$env:TEMP\pyembed\python.exe') | Should -BeTrue
             $topicText.Contains('-i 192.168.1.10') | Should -BeTrue
             $topicText.Contains('--hist "$env:TEMP\copyparty"') | Should -BeTrue
-            $pythonDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'python'
+            $pythonDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'python'
             $pythonText = [IO.File]::ReadAllText((Join-Path $pythonDir 'README.txt'))
             $pythonText.Contains($script:FilePythonInstaller) | Should -BeTrue
             $pythonText.Contains($script:FilePythonEmbed) | Should -BeTrue
             $pythonText | Should -Match 'start "" /wait'
             $rootText | Should -Match '7zip'
             $rootText | Should -Match 'putty'
-            $sevenDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') '7zip'
+            $sevenDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') '7zip'
             $sevenText = [IO.File]::ReadAllText((Join-Path $sevenDir 'README.txt'))
             $sevenText.Contains($script:FileSevenZipInstaller) | Should -BeTrue
             $sevenText.Contains($script:FileSevenZipExtra) | Should -BeTrue
             $sevenText.Contains($script:FileSevenZipBootstrap) | Should -BeTrue
             $sevenText | Should -Match '/S'
-            $puttyDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'putty'
+            $puttyDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'putty'
             $puttyText = [IO.File]::ReadAllText((Join-Path $puttyDir 'README.txt'))
             $puttyText.Contains($script:FilePuttyZip) | Should -BeTrue
             $puttyText.Contains($script:FilePuttySums) | Should -BeTrue
@@ -2520,7 +2520,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'winscp'
             $rootText | Should -Match 'cyberduck'
             $rootText | Should -Match 'tabby'
-            $tabbyDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'tabby'
+            $tabbyDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'tabby'
             $tabbyText = [IO.File]::ReadAllText((Join-Path $tabbyDir 'README.txt'))
             $tabbyText.Contains($script:FileTabbyZip) | Should -BeTrue
             $tabbyText.Contains($script:FileTabbyDeb) | Should -BeTrue
@@ -2530,7 +2530,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'golang'
             $rootText | Should -Match 'nodejs'
             $rootText | Should -Match 'PROGRAMMING ENVIRONMENTS'
-            $goDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'golang'
+            $goDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'golang'
             $goText = [IO.File]::ReadAllText((Join-Path $goDir 'README.txt'))
             $goText.Contains($script:FileGoWindows) | Should -BeTrue
             $goText.Contains($script:FileGoLinux) | Should -BeTrue
@@ -2538,7 +2538,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $goText.Contains($script:GoLinuxSha256) | Should -BeTrue
             $goText | Should -Match 'GOTOOLCHAIN=local'
             $goText | Should -Match 'tar -xzf'
-            $nodeDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'nodejs'
+            $nodeDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'nodejs'
             $nodeText = [IO.File]::ReadAllText((Join-Path $nodeDir 'README.txt'))
             $nodeText.Contains($script:FileNodeWindows) | Should -BeTrue
             $nodeText.Contains($script:FileNodeLinux) | Should -BeTrue
@@ -2552,7 +2552,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'tigervnc'
             $rootText | Should -Match 'ultravnc'
             $rootText | Should -Match 'REMOTE DESKTOP'
-            $tigerDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'tigervnc'
+            $tigerDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'tigervnc'
             $tigerText = [IO.File]::ReadAllText((Join-Path $tigerDir 'README.txt'))
             $tigerText.Contains($script:FileTigerVncWindows) | Should -BeTrue
             $tigerText.Contains($script:FileTigerVncLinux) | Should -BeTrue
@@ -2560,7 +2560,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $tigerText.Contains($script:TigerVncLinuxSha256) | Should -BeTrue
             $tigerText | Should -Match 'x0vncserver'
             $tigerText | Should -Match 'X509Vnc'
-            $ultraDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'ultravnc'
+            $ultraDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'ultravnc'
             $ultraText = [IO.File]::ReadAllText((Join-Path $ultraDir 'README.txt'))
             $ultraText.Contains($script:FileUltraVncZip) | Should -BeTrue
             $ultraText.Contains($script:FileUltraVncInstaller) | Should -BeTrue
@@ -2568,72 +2568,72 @@ Describe 'Prepare-PcRecovery.ps1' {
             $ultraText.Contains($script:UltraVncInstallerSha256) | Should -BeTrue
             $ultraText | Should -Match 'SecureVNCPlugin64\.dsm'
             $ultraText | Should -Match 'MS-Logon II'
-            $cyberduckDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'cyberduck'
+            $cyberduckDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'cyberduck'
             $cyberduckText = [IO.File]::ReadAllText((Join-Path $cyberduckDir 'README.txt'))
             $cyberduckText.Contains($script:FileCyberduckInstaller) | Should -BeTrue
             $cyberduckText | Should -Match 'no portable Windows build'
             $cyberduckText | Should -Match 'Get-AuthenticodeSignature'
-            $winScpDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'winscp'
+            $winScpDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'winscp'
             $winScpText = [IO.File]::ReadAllText((Join-Path $winScpDir 'README.txt'))
             $winScpText.Contains($script:FileWinScpPortable) | Should -BeTrue
             $winScpText | Should -Match '/script=job\.txt'
             $winScpText | Should -Match 'Tools > Clean Up'
-            $isosText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'isos') 'README.txt'))
-            $isosText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\\.'
-            $isosText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
-            $isosText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
-            $isosText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
-            $curlText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirCurl) $script:FileReadme))
+            $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
+            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\\.'
+            $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
+            $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
+            $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
+            $curlText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirCurl) $script:FileReadme))
             $curlText | Should -Match 'Package:\s+static cURL for Windows and Linux'
             $curlText.Contains($script:FileCurlWinX64) | Should -BeTrue
-            $busyboxText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirBusybox) $script:FileReadme))
+            $busyboxText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirBusybox) $script:FileReadme))
             $busyboxText | Should -Match 'Package:\s+BusyBox \(static, Linux x64\)'
             $busyboxText.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
-                $isosText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
-                $isosText.Contains('04-etc\libarchive\ included') | Should -BeTrue
+                $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
+                $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue
             }
-            $isosText | Should -Match 'HBCD_PE_x64.iso'
-            $isosText | Should -Match 'Windows PE rescue environment'
-            $isosText | Should -Match 'Unversioned URL'
-            $isosText | Should -Match 'SHA-256 \(verified this run\)'
-            $isosText | Should -Match 'Official Windows 11 ISO \(not present\)'
-            $isosText | Should -Match 'Tiny11 ISO \(not present\)'
-            $isosText | Should -Match '04-etc\\copyparty\\copyparty\.exe'
-            $isosText | Should -Match '04-etc\\imgburn\\bin\\ImgBurn\.exe'
-            $isosText | Should -Match '04-etc\\firefox\\Firefox Setup 153\.7\.0esr\.exe'
-            $isosText | Should -Match '04-etc\\fonts\\NotoSansMonoCJKkr-Regular\.otf'
-            $isosText | Should -Match '04-etc\\fonts\\OFL\.txt'
-            $fontsDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'fonts'
+            $contentText | Should -Match 'HBCD_PE_x64.iso'
+            $contentText | Should -Match 'Windows PE rescue environment'
+            $contentText | Should -Match 'Unversioned URL'
+            $contentText | Should -Match 'SHA-256 \(verified this run\)'
+            $contentText | Should -Match 'Official Windows 11 ISO \(not present\)'
+            $contentText | Should -Match 'Tiny11 ISO \(not present\)'
+            $contentText | Should -Match '04-etc\\copyparty\\copyparty\.exe'
+            $contentText | Should -Match '04-etc\\imgburn\\bin\\ImgBurn\.exe'
+            $contentText | Should -Match '04-etc\\firefox\\Firefox Setup 153\.7\.0esr\.exe'
+            $contentText | Should -Match '04-etc\\fonts\\NotoSansMonoCJKkr-Regular\.otf'
+            $contentText | Should -Match '04-etc\\fonts\\OFL\.txt'
+            $fontsDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'fonts'
             $fontsText = [IO.File]::ReadAllText((Join-Path $fontsDir 'README.txt'))
             $fontsText.Contains($script:FileFont) | Should -BeTrue
             $fontsText | Should -Match 'Package:\s+Noto Sans Mono CJK KR'
             $fontsText.Contains($script:FontSha256) | Should -BeTrue
-            $isosText.Contains('SHA-256 (verified this run): ' + $script:FontSha256) | Should -BeTrue
-            $isosText.Contains('SHA-256 (verified this run): ' + $script:FontLicenseSha256) | Should -BeTrue
-            $isosText | Should -Match 'pinned fallback; live lookup failed'
-            $isosText | Should -Match '04-etc\\python\\python-3\.15\.2-amd64\.exe'
-            $isosText | Should -Match '04-etc\\python\\python-3\.15\.2-embed-amd64\.zip'
-            $isosText | Should -Match '04-etc\\golang\\go1\.27\.4\.windows-amd64\.zip'
-            $isosText | Should -Match '04-etc\\golang\\go1\.27\.4\.linux-amd64\.tar\.gz'
-            $isosText | Should -Match '04-etc\\nodejs\\node-v26\.13\.1-win-x64\.zip'
-            $isosText | Should -Match '04-etc\\nodejs\\node-v26\.13\.1-linux-x64\.tar\.gz'
-            $isosText | Should -Match 'Checksum file \(shipped alongside\): SHASUMS256-node-v26\.13\.1\.txt'
-            $isosText | Should -Match '04-etc\\tigervnc\\vncviewer64-1\.16\.2\.exe'
-            $isosText | Should -Match '04-etc\\tigervnc\\tigervnc-1\.16\.2\.x86_64\.tar\.gz'
-            $isosText | Should -Match '04-etc\\ultravnc\\UltraVNC_1832\.zip'
-            $isosText | Should -Match '04-etc\\ultravnc\\UltraVNC_1832_x64_Setup\.exe'
-            $isosText | Should -Match '04-etc\\7zip\\7z2606-x64\.exe'
-            $isosText | Should -Match '04-etc\\7zip\\7z2606-extra\.7z'
-            $isosText | Should -Match '04-etc\\7zip\\7zr-2606\.exe'
-            $isosText | Should -Match '04-etc\\putty\\putty-0\.85\.zip'
-            $isosText | Should -Match '04-etc\\winscp\\WinSCP-6\.7\.1-Portable\.zip'
+            $contentText.Contains('SHA-256 (verified this run): ' + $script:FontSha256) | Should -BeTrue
+            $contentText.Contains('SHA-256 (verified this run): ' + $script:FontLicenseSha256) | Should -BeTrue
+            $contentText | Should -Match 'pinned fallback; live lookup failed'
+            $contentText | Should -Match '04-etc\\python\\python-3\.15\.2-amd64\.exe'
+            $contentText | Should -Match '04-etc\\python\\python-3\.15\.2-embed-amd64\.zip'
+            $contentText | Should -Match '04-etc\\golang\\go1\.27\.4\.windows-amd64\.zip'
+            $contentText | Should -Match '04-etc\\golang\\go1\.27\.4\.linux-amd64\.tar\.gz'
+            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.13\.1-win-x64\.zip'
+            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.13\.1-linux-x64\.tar\.gz'
+            $contentText | Should -Match 'Checksum file \(shipped alongside\): SHASUMS256-node-v26\.13\.1\.txt'
+            $contentText | Should -Match '04-etc\\tigervnc\\vncviewer64-1\.16\.2\.exe'
+            $contentText | Should -Match '04-etc\\tigervnc\\tigervnc-1\.16\.2\.x86_64\.tar\.gz'
+            $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1832\.zip'
+            $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1832_x64_Setup\.exe'
+            $contentText | Should -Match '04-etc\\7zip\\7z2606-x64\.exe'
+            $contentText | Should -Match '04-etc\\7zip\\7z2606-extra\.7z'
+            $contentText | Should -Match '04-etc\\7zip\\7zr-2606\.exe'
+            $contentText | Should -Match '04-etc\\putty\\putty-0\.85\.zip'
+            $contentText | Should -Match '04-etc\\winscp\\WinSCP-6\.7\.1-Portable\.zip'
             $rootText | Should -Match 'llamafile'
             $rootText | Should -Match 'LOCAL LLM'
-            $isosText | Should -Match 'llamafile'
-            $isosText | Should -Match '(?m)^  04-etc\\ {8}Post-boot'
-            $isosText | Should -Match '(?m)^ {17}firefox\\'
-            $lfDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLlamaFile
+            $contentText | Should -Match 'llamafile'
+            $contentText | Should -Match '(?m)^  04-etc\\ {8}Post-boot'
+            $contentText | Should -Match '(?m)^ {17}firefox\\'
+            $lfDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirLlamaFile
             $lfText = [IO.File]::ReadAllText((Join-Path $lfDir 'README.txt'))
             $lfText.Contains($script:FileLlamaFileExe) | Should -BeTrue
             $lfText.Contains($script:FileLlamaFileEngine) | Should -BeTrue
@@ -2644,39 +2644,39 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lfText | Should -Match ('Version:\s+' + [regex]::Escape($script:LlamaFileVersion))
             $lfText | Should -Match ('Released:\s+' + $script:LlamaFileReleased)
             foreach ($lfRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })) {
-                $isosText.Contains('04-etc\' + $script:DirLlamaFile + '\' + $lfRow.FileName) | Should -BeTrue
-                $isosText.Contains('SHA-256 (verified this run): ' + $lfRow.Hash) | Should -BeTrue
+                $contentText.Contains('04-etc\' + $script:DirLlamaFile + '\' + $lfRow.FileName) | Should -BeTrue
+                $contentText.Contains('SHA-256 (verified this run): ' + $lfRow.Hash) | Should -BeTrue
             }
             $rootText | Should -Match 'ARCHIVE TOOL \(BSDTAR\)'
-            $laDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') $script:DirLibarchive
+            $laDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirLibarchive
             $laText = [IO.File]::ReadAllText((Join-Path $laDir 'README.txt'))
             $laText | Should -Match 'Package:\s+libarchive tools'
             $laText | Should -Match 'Version:\s+3\.8\.11'
             $laText | Should -Match 'release CI build, unsigned'
             $laText.Contains($script:FileBsdtarExe) | Should -BeTrue
             foreach ($laName in $script:LibarchiveTools) {
-                $isosText.Contains('04-etc\libarchive\' + $laName) | Should -BeTrue
-                $isosText.Contains('SHA-256 (verified this run): ' + ('cd' * 32)) | Should -BeTrue
+                $contentText.Contains('04-etc\libarchive\' + $laName) | Should -BeTrue
+                $contentText.Contains('SHA-256 (verified this run): ' + ('cd' * 32)) | Should -BeTrue
             }
-            $isosText | Should -Match 'Re-verify: GitHub publishes the CI artifact digest'
-            $isosText | Should -Match '04-etc\\cyberduck\\Cyberduck-Installer-9\.6\.0\.46406\.exe'
-            $isosText | Should -Match '04-etc\\cyberduck\\duck_9\.6\.0\.46406_amd64\.deb'
-            $isosText | Should -Match '04-etc\\cyberduck\\duck-9\.6\.0\.46406-1\.x86_64\.rpm'
-            $isosText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-portable-x64\.zip'
-            $isosText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-linux-x64\.deb'
-            $isosText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-linux-x64\.rpm'
-            $isosText | Should -Match 'v1\.20\.26'
-            $isosText | Should -Match 'copyparty \(copyparty-sfx\.py, not verified this run\)'
-            $isosText | Should -Match 'SHA-256 \(on disk at write time\)'
+            $contentText | Should -Match 'Re-verify: GitHub publishes the CI artifact digest'
+            $contentText | Should -Match '04-etc\\cyberduck\\Cyberduck-Installer-9\.6\.0\.46406\.exe'
+            $contentText | Should -Match '04-etc\\cyberduck\\duck_9\.6\.0\.46406_amd64\.deb'
+            $contentText | Should -Match '04-etc\\cyberduck\\duck-9\.6\.0\.46406-1\.x86_64\.rpm'
+            $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-portable-x64\.zip'
+            $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-linux-x64\.deb'
+            $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-linux-x64\.rpm'
+            $contentText | Should -Match 'v1\.20\.26'
+            $contentText | Should -Match 'copyparty \(copyparty-sfx\.py, not verified this run\)'
+            $contentText | Should -Match 'SHA-256 \(on disk at write time\)'
             $rootRun = [regex]::Match($rootText, 'Run started: (.+)').Groups[1].Value
-            $isosRun = [regex]::Match($isosText, 'Run started: (.+)').Groups[1].Value
+            $contentRun = [regex]::Match($contentText, 'Run started: (.+)').Groups[1].Value
             $rootRun | Should -Not -BeNullOrEmpty
-            $isosRun | Should -Be $rootRun
+            $contentRun | Should -Be $rootRun
             $baseReadmes = @(
                 (Join-Path $root 'README.txt'),
-                (Join-Path (Join-Path $root 'isos') 'README.txt')
+                (Join-Path (Join-Path $root 'content') 'README.txt')
             )
-            $topicReadmes = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $root 'isos') '04-etc') -Directory | ForEach-Object { Join-Path $_.FullName 'README.txt' })
+            $topicReadmes = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $root 'content') '04-etc') -Directory | ForEach-Object { Join-Path $_.FullName 'README.txt' })
             foreach ($path in @($baseReadmes + $topicReadmes)) {
                 $text = [IO.File]::ReadAllText($path)
                 $text | Should -Match 'Run started:'
@@ -2694,11 +2694,11 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $text | Should -Match 'Trust:'
                 $text | Should -Match 'Hashes:'
             }
-            $cpText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty') 'README.txt'))
+            $cpText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty') 'README.txt'))
             $cpText | Should -Match 'Version:\s+v1\.20\.26'
             $cpText | Should -Match 'Released:\s+2026-10-01'
             $cpText | Should -Match ('Note:\s+not verified this run: ' + [regex]::Escape($script:FileCopypartySfx))
-            $ffText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox') 'README.txt'))
+            $ffText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox') 'README.txt'))
             $ffText | Should -Match ('Version:\s+' + [regex]::Escape($script:FirefoxFallbackVersion))
             $ffText | Should -Match 'Note:\s+pinned fallback; live lookup failed'
             $ffText | Should -Not -Match 'unresolved this run'
@@ -2710,17 +2710,17 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Install-Ventoy { return $true }
             Mock Save-RufusTools { return $true }
             Mock Save-CopypartyTools { return $true }
-            Mock Save-CatalogIsos { throw 'stop here' }
+            Mock Save-CatalogContent { throw 'stop here' }
             { Invoke-PreparePcRecovery -Root $root } | Should -Throw
-            $ffReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox') 'README.txt'
-            $cpReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty') 'README.txt'
+            $ffReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox') 'README.txt'
+            $cpReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty') 'README.txt'
             Test-Path -LiteralPath $ffReadme | Should -BeTrue
             Test-Path -LiteralPath $cpReadme | Should -BeTrue
             $ffEarly = [IO.File]::ReadAllText($ffReadme)
             $ffEarly | Should -Match 'Run started:'
             $ffEarly | Should -Match 'Version:\s+unresolved this run'
             ([IO.File]::ReadAllText($cpReadme)) | Should -Match 'Run started:'
-            $vrReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'vcredist') 'README.txt'
+            $vrReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'vcredist') 'README.txt'
             Test-Path -LiteralPath $vrReadme | Should -BeTrue
             ([IO.File]::ReadAllText($vrReadme)) | Should -Match 'Version:\s+not verified this run'
         }
@@ -2728,14 +2728,14 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'does not overwrite an existing live sheet on an interrupted run' {
             Reset-State
             $root = Join-Path $TestDrive 'preserve-live'
-            $ffDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'firefox'
+            $ffDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $ffDir -Force | Out-Null
             $ffReadme = Join-Path $ffDir 'README.txt'
             Set-Content -LiteralPath $ffReadme -Value 'SENTINEL-FROM-PREVIOUS-RUN' -NoNewline
             Mock Install-Ventoy { return $true }
             Mock Save-RufusTools { return $true }
             Mock Save-CopypartyTools { return $true }
-            Mock Save-CatalogIsos { throw 'stop here' }
+            Mock Save-CatalogContent { throw 'stop here' }
             { Invoke-PreparePcRecovery -Root $root } | Should -Throw
             ([IO.File]::ReadAllText($ffReadme)) | Should -Be 'SENTINEL-FROM-PREVIOUS-RUN'
         }
@@ -2743,7 +2743,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'does not overwrite an existing copyparty sheet before its step' {
             Reset-State
             $root = Join-Path $TestDrive 'preserve-copyparty'
-            $cpDir = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty'
+            $cpDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty'
             New-Item -ItemType Directory -Path $cpDir -Force | Out-Null
             $cpReadme = Join-Path $cpDir 'README.txt'
             Set-Content -LiteralPath $cpReadme -Value 'SENTINEL-COPY' -NoNewline
@@ -2761,7 +2761,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Save-RufusTools { return $true }
             Mock Write-Step -ParameterFilter { $Text -like 'copyparty*' } { throw 'stop here' }
             { Invoke-PreparePcRecovery -Root $root } | Should -Throw
-            $cpReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'isos') '04-etc') 'copyparty') 'README.txt'
+            $cpReadme = Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'copyparty') 'README.txt'
             Test-Path -LiteralPath $cpReadme | Should -BeTrue
             $cpEarly = [IO.File]::ReadAllText($cpReadme)
             $cpEarly | Should -Match 'Version:\s+not verified this run'
@@ -2772,7 +2772,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'fetches the checksum sidecar next to the ISO and lists it' {
             Reset-State
             $root = Join-Path $TestDrive 'sidecar'
-            $dir = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $dir = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $row = [pscustomobject]@{ Name = 'T-row'; Category = '03-Installers'; FileName = 'T.iso'; Url = 'https://example.invalid/T.iso'; AlternateUrl = ''; Hash = ('ab' * 32); HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'T'; Released = 'T'; SizeNote = 'T'; Check = 'T'; SidecarUrl = 'https://example.invalid/T.sha256'; SidecarName = 'T.iso.sha256' }
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'bytes' -NoNewline; return $true }
@@ -2786,7 +2786,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'replaces a stale sidecar that does not list the pinned hash' {
             Reset-State
             $root = Join-Path $TestDrive 'sidecar-stale'
-            $dir = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $dir = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $dir 'T.iso.sha256') -Value 'old' -NoNewline
             $row = [pscustomobject]@{ Name = 'T-row'; Category = '03-Installers'; FileName = 'T.iso'; Url = 'https://example.invalid/T.iso'; AlternateUrl = ''; Hash = ('ab' * 32); HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'T'; Released = 'T'; SizeNote = 'T'; Check = 'T'; SidecarUrl = 'https://example.invalid/T.sha256'; SidecarName = 'T.iso.sha256' }
@@ -2801,7 +2801,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'keeps a valid existing sidecar without downloading it again' {
             Reset-State
             $root = Join-Path $TestDrive 'sidecar-valid'
-            $dir = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $dir = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $dir 'T.iso.sha256') -Value (('ab' * 32) + '  T.iso') -NoNewline
             $row = [pscustomobject]@{ Name = 'T-row'; Category = '03-Installers'; FileName = 'T.iso'; Url = 'https://example.invalid/T.iso'; AlternateUrl = ''; Hash = ('ab' * 32); HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'T'; Released = 'T'; SizeNote = 'T'; Check = 'T'; SidecarUrl = 'https://example.invalid/T.sha256'; SidecarName = 'T.iso.sha256' }
@@ -2815,7 +2815,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'handles a sidecar download failure without failing the row' {
             Reset-State
             $root = Join-Path $TestDrive 'sidecar-download-fail'
-            $dir = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $dir = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $row = [pscustomobject]@{ Name = 'T-row'; Category = '03-Installers'; FileName = 'T.iso'; Url = 'https://example.invalid/T.iso'; AlternateUrl = ''; Hash = ('ab' * 32); HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'T'; Released = 'T'; SizeNote = 'T'; Check = 'T'; SidecarUrl = 'https://example.invalid/T.sha256'; SidecarName = 'T.iso.sha256' }
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'bytes' -NoNewline; return $true }
@@ -2831,7 +2831,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'drops an HTML sidecar and warns to retry' {
             Reset-State
             $root = Join-Path $TestDrive 'sidecar-html'
-            $dir = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $dir = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $row = [pscustomobject]@{ Name = 'T-row'; Category = '03-Installers'; FileName = 'T.iso'; Url = 'https://example.invalid/T.iso'; AlternateUrl = ''; Hash = ('ab' * 32); HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'T'; Released = 'T'; SizeNote = 'T'; Check = 'T'; SidecarUrl = 'https://example.invalid/T.sha256'; SidecarName = 'T.iso.sha256' }
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'bytes' -NoNewline; return $true }
@@ -2846,7 +2846,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'drops a sidecar that still does not list the pinned hash' {
             Reset-State
             $root = Join-Path $TestDrive 'sidecar-nohash'
-            $dir = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $dir = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $row = [pscustomobject]@{ Name = 'T-row'; Category = '03-Installers'; FileName = 'T.iso'; Url = 'https://example.invalid/T.iso'; AlternateUrl = ''; Hash = ('ab' * 32); HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'T'; Released = 'T'; SizeNote = 'T'; Check = 'T'; SidecarUrl = 'https://example.invalid/T.sha256'; SidecarName = 'T.iso.sha256' }
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'bytes' -NoNewline; return $true }
@@ -2862,7 +2862,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'warns re-run later when a Rolling sidecar loses the resolved hash' {
             Reset-State
             $root = Join-Path $TestDrive 'sidecar-rolling'
-            $dir = Join-Path (Join-Path $root 'isos') '01-Network'
+            $dir = Join-Path (Join-Path $root 'content') '01-Network'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $row = [pscustomobject]@{ Name = 'R-row'; Category = '01-Network'; FileName = 'R.iso'; Url = 'https://example.invalid/R.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://example.invalid/checksums.txt'; NetbootVariant = ''; MintHwe = ''; About = 'R'; Released = 'R'; SizeNote = 'R'; Check = 'R'; SidecarUrl = 'https://example.invalid/R.sha256'; SidecarName = 'R.iso.sha256' }
             Mock Get-RollingExpectedHash { return ('ab' * 32) }
@@ -2878,7 +2878,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'formats a readme block with the on-disk hash when present' {
             Reset-State
             $root = Join-Path $TestDrive 'fmt'
-            $dir = Join-Path (Join-Path $root 'isos') '02-Rescue'
+            $dir = Join-Path (Join-Path $root 'content') '02-Rescue'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             $file = Join-Path $dir 'HBCD_PE_x64.iso'
             Set-Content -LiteralPath $file -Value 'bytes' -NoNewline
@@ -2909,7 +2909,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'z' -NoNewline; return $true }
             Mock Expand-Archive { }
             Mock Invoke-FileDownload { Set-Content -LiteralPath $OutFile -Value 'm' -NoNewline; return $true }
-            New-Item -ItemType Directory -Path (Join-Path (Join-Path $root 'isos') '03-Installers') -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path (Join-Path $root 'content') '03-Installers') -Force | Out-Null
             { Invoke-Tiny11Build -Root $root } | Should -Not -Throw
             Test-Path -LiteralPath (Join-Path (Join-Path $root 'tools') 'tiny11builder') | Should -BeTrue
             Test-Path -LiteralPath (Join-Path $root 'tiny11builder') | Should -BeFalse
@@ -2943,7 +2943,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'skips the sudo advice when the shell is already elevated' {
             Reset-State
             $root = Join-Path $TestDrive 'adminnoelev'
-            $installers = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $installers = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $installers -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $installers 'Win11.iso') -Value 'x' -NoNewline
             Mock Test-IsAdministrator { $true }
@@ -2990,7 +2990,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'drops the sudo advice when the elevated build fails' {
             Reset-State
             $root = Join-Path $TestDrive 'builtfail'
-            $installers = Join-Path (Join-Path $root 'isos') '03-Installers'
+            $installers = Join-Path (Join-Path $root 'content') '03-Installers'
             New-Item -ItemType Directory -Path $installers -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $installers 'Win11.iso') -Value 'x' -NoNewline
             Mock Get-GitHubLatestAsset { [pscustomobject]@{ Tag = 'v9'; Name = 'b.zip'; ZipUrl = 'https://example.invalid/b.zip'; HashUrl = 'https://example.invalid/b.zip.sha256' } }
@@ -3008,7 +3008,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'routes a missing official ISO to a Tiny11 skip-failure' {
             Reset-State
             $root = Join-Path $TestDrive 'notiny'
-            New-Item -ItemType Directory -Path (Join-Path (Join-Path $root 'isos') '03-Installers') -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path (Join-Path $root 'content') '03-Installers') -Force | Out-Null
             Mock Get-GitHubLatestAsset { [pscustomobject]@{ Tag = 'v9'; Name = 'b.zip'; ZipUrl = 'https://example.invalid/b.zip'; HashUrl = 'https://example.invalid/b.zip.sha256' } }
             Mock Invoke-WebText { 'ab' * 32 + '  b.zip' }
             Mock Save-VerifiedFile { return $true }
@@ -3039,7 +3039,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $row.Check | Should -Match 'not a publisher-signed checksum'
                 $row.Check.Contains($row.Url) | Should -BeTrue
                 $row.Check.Contains($row.FileName) | Should -BeTrue
-                $row.Check.Contains('isos\04-etc\' + $script:DirLlamaFile + '\ by hand') | Should -BeTrue
+                $row.Check.Contains('content\04-etc\' + $script:DirLlamaFile + '\ by hand') | Should -BeTrue
             }
             $engine = @($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileExe })
             $engine.Count | Should -Be 1
@@ -3165,7 +3165,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 }
                 $script:laCalls = @()
             }
-            function Get-LaTopicDir([string]$Root) { Join-Path (Join-Path (Join-Path $Root 'isos') '04-etc') $script:DirLibarchive }
+            function Get-LaTopicDir([string]$Root) { Join-Path (Join-Path (Join-Path $Root 'content') '04-etc') $script:DirLibarchive }
             Mock Invoke-GitHubApiJson { Invoke-LaApi $Uri }
             Mock Get-GitHubArtifactUrl { 'https://signed.example/artifacts/' + $ArtifactId + '.zip' }
             Mock Invoke-FileDownload { Copy-Item -LiteralPath $script:laFakeZip -Destination $OutFile; return $true }
@@ -3891,8 +3891,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             Push-Location $TestDrive
             try {
                 Install-LibarchiveTools -Root '.\\relative' | Should -BeTrue
-                Test-Path -LiteralPath (Join-Path $TestDrive 'relative\isos\04-etc\libarchive\bsdtar.exe') | Should -BeTrue
-                (Read-LibarchiveBuildMarker -Path (Join-Path $TestDrive 'relative\isos\04-etc\libarchive\.build')).Version | Should -Be '3.8.11'
+                Test-Path -LiteralPath (Join-Path $TestDrive 'relative\content\04-etc\libarchive\bsdtar.exe') | Should -BeTrue
+                (Read-LibarchiveBuildMarker -Path (Join-Path $TestDrive 'relative\content\04-etc\libarchive\.build')).Version | Should -Be '3.8.11'
             } finally {
                 Pop-Location
             }
@@ -3997,7 +3997,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             ($script:Failures[-1].Manual -join "`n") | Should -Match 'tar\.exe'
         }
 
-        It 'documents the verified build and the source line in the sheet and the isos blocks' {
+        It 'documents the verified build and the source line in the sheet and the content blocks' {
             $root = Join-Path $TestDrive 'readme'
             $digest = New-LaFakeArtifact $script:laFakeZip $script:LibarchiveTools
             Set-LaScenario $digest
@@ -4017,7 +4017,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'cannot run in WinPE'
             $text | Should -Match 'bsdtar\.exe -xf image\.iso'
             $text | Should -Not -Match '\{HEADER\}'
-            $blocks = Get-LibarchiveIsosBlocks -Root $root
+            $blocks = Get-LibarchiveContentBlocks -Root $root
             foreach ($name in $script:LibarchiveTools) { $blocks.Contains('04-etc\libarchive\' + $name) | Should -BeTrue }
             ([regex]::Matches($blocks, 'SHA-256 \(verified this run\)')).Count | Should -Be 4
             $blocks | Should -Match 'Re-verify: GitHub publishes the CI artifact digest'
@@ -4030,10 +4030,10 @@ Describe 'Prepare-PcRecovery.ps1' {
             Set-Content -LiteralPath (Join-Path $dir $script:FileBsdtarExe) -Value 'leftover' -NoNewline
             $text = Get-LibarchiveReadmeText -RunStartedUtc 'x' -WrittenUtc 'y'
             $text | Should -Match 'Version:\s+not verified this run'
-            $blocks = Get-LibarchiveIsosBlocks -Root $root
+            $blocks = Get-LibarchiveContentBlocks -Root $root
             $blocks | Should -Match 'libarchive bsdtar\.exe \(present, not verified this run\)'
             $blocks | Should -Not -Match 'not present'
-            (Get-LibarchiveIsosBlocks -Root (Join-Path $TestDrive 'empty')) | Should -Match 'libarchive tools \(not present\)'
+            (Get-LibarchiveContentBlocks -Root (Join-Path $TestDrive 'empty')) | Should -Match 'libarchive tools \(not present\)'
         }
     }
 
@@ -4119,7 +4119,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'; Issuer = 'CN=Microsoft Code Signing PCA 2024,O=Microsoft Corporation,C=US' } } }
             $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
             Save-CatalogRow -Row $row -Root $root | Should -BeTrue
-            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $out = Join-Path (Join-Path (Join-Path $root 'content') '04-etc\vcredist') $script:FileVcRedistX64
             Test-Path -LiteralPath $out | Should -BeTrue
             # The download came from the exact URL the hash was read from, not the permalink.
             Should -Invoke Invoke-FileDownload -Times 1 -Exactly -ParameterFilter { $Url -eq $finalUrl }
@@ -4144,7 +4144,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $hash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
             $finalUrl = 'https://download.visualstudio.microsoft.com/download/pr/id/' + $hash + '/VC_redist.x64.exe'
             $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
-            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $out = Join-Path (Join-Path (Join-Path $root 'content') '04-etc\vcredist') $script:FileVcRedistX64
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = $finalUrl; StdErr = '' } }
             Mock Invoke-FileDownload { Copy-Item -LiteralPath $payload -Destination $OutFile; return $true }
             # Another signer.
@@ -4183,7 +4183,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'keeps the previous build until a new one verifies, and repairs an interrupted update' {
             Reset-State
             $root = Join-Path $TestDrive 'vcr-roll'
-            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $out = Join-Path (Join-Path (Join-Path $root 'content') '04-etc\vcredist') $script:FileVcRedistX64
             $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
             $old = Join-Path $TestDrive 'old-build.exe'
             $new = Join-Path $TestDrive 'new-build.exe'
@@ -4285,7 +4285,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'recovers, or stops without losing the previous build, when an interrupted update left an unverified file in place' {
             Reset-State
             $root = Join-Path $TestDrive 'vcr-unverified'
-            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $out = Join-Path (Join-Path (Join-Path $root 'content') '04-etc\vcredist') $script:FileVcRedistX64
             $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
             $old = Join-Path $TestDrive 'old2.exe'
             $junk = Join-Path $TestDrive 'junk.exe'
@@ -4342,7 +4342,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'records a restored previous build only from the record kept with it, and survives a marker it cannot write' {
             Reset-State
             $root = Join-Path $TestDrive 'vcr-sigmarker'
-            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $out = Join-Path (Join-Path (Join-Path $root 'content') '04-etc\vcredist') $script:FileVcRedistX64
             $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
             $old = Join-Path $TestDrive 'old3.exe'
             [IO.File]::WriteAllText($old, 'old build')
@@ -4575,7 +4575,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'keeps the previous build and its record when a failed update cannot be rolled back' {
             Reset-State
             $root = Join-Path $TestDrive 'vcr-rollback-lock'
-            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $out = Join-Path (Join-Path (Join-Path $root 'content') '04-etc\vcredist') $script:FileVcRedistX64
             $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
             $old = Join-Path $TestDrive 'old4.exe'
             [IO.File]::WriteAllText($old, 'old build')
@@ -4610,7 +4610,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'deletes a damaged file in place that the real signature check rejects, instead of failing on it forever' {
             Reset-State
             $root = Join-Path $TestDrive 'vcr-junk'
-            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $out = Join-Path (Join-Path (Join-Path $root 'content') '04-etc\vcredist') $script:FileVcRedistX64
             $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
             $newHash = 'ab' * 32
             Mock Invoke-Cli { [pscustomobject]@{ ExitCode = 0; StdOut = ('https://download.visualstudio.microsoft.com/download/pr/id/' + $newHash.ToUpperInvariant() + '/VC_redist.x64.exe'); StdErr = '' } }
@@ -4643,7 +4643,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'restores a saved record to the build it describes, keeps it when a rewrite fails, and ignores a mismatching one' {
             Reset-State
             $root = Join-Path $TestDrive 'vcr-saved-record'
-            $out = Join-Path (Join-Path (Join-Path $root 'isos') '04-etc\vcredist') $script:FileVcRedistX64
+            $out = Join-Path (Join-Path (Join-Path $root 'content') '04-etc\vcredist') $script:FileVcRedistX64
             $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq $script:FileVcRedistX64 } | Select-Object -First 1
             $old = Join-Path $TestDrive 'old5.exe'
             [IO.File]::WriteAllText($old, 'old build')
@@ -4734,7 +4734,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'nothing verified this run'
             $text | Should -Not -Match '\{VERSIONX64\}|\{VERSIONX86\}|\{SIGNATURES\}|\{HEADER\}|VCREDISTX'
             $text | Should -Match '\.\\vc_redist\.x64\.exe /install /quiet /norestart'
-            $dir = Join-Path $TestDrive 'vcrsheet\isos\04-etc\vcredist'
+            $dir = Join-Path $TestDrive 'vcrsheet\content\04-etc\vcredist'
             $x64 = Join-Path $dir $script:FileVcRedistX64
             $script:SignedFiles[$x64] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024,O=Microsoft Corporation,C=US'; FileVersion = '14.52.37029.0'; SignedBy = $true }
             $text = Get-VcRedistReadmeText -RunStartedUtc 'x' -WrittenUtc 'y'
