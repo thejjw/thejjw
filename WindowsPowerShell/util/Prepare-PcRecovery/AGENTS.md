@@ -29,6 +29,8 @@ this file only when a rule or review workflow changes.
   `[IO.File]`, and `Invoke-*` in `try`/`catch`.
 - `Join-Path` takes two positional arguments in 5.1; nested path building needs
   one call per path segment.
+- When you edit by line number, take the numbers from a numbered read or a grep
+  hit, never from counting lines in a raw or folded dump.
 
 ## Contracts
 
@@ -43,6 +45,11 @@ this file only when a rule or review workflow changes.
   recovery at the start of the next run.
 - Re-runs must be safe: matching hashes skip, stale files re-download, stale
   `.partial` files are discarded when the release tag changes.
+- Never migrate an older tree layout in the script: it runs against an empty
+  root or one with the current layout. After a folder rename the operator
+  renames existing trees by hand (for example `Rename-Item <root>\isos content`)
+  before the next run. Do not add migration or conflict branches; the owner
+  declined that on 2026-12-02 after a review round proposed it.
 - Trust labels must be exact. A GitHub release-asset `digest` is a GitHub digest,
   not a publisher-signed checksum.
 - `content\04-etc` is organized by topic folder (`copyparty\`, ...); root and
@@ -62,6 +69,11 @@ this file only when a rule or review workflow changes.
   checklist.
 - Keep a regression test for every sidecar branch in `Save-CatalogRow`; the
   branch rules live in the `Get-RecoveryCatalog` header.
+- Size a large Hugging Face candidate without a multi-GB download: HTTP range
+  requests against the pinned `resolve/<commit>/<file>` URL expose the zip
+  central directory, member names, GGUF metadata (`general.architecture`,
+  `*.context_length`), and the bundle's own `.args` defaults. Use them for a new
+  model row and its sheet instead of guessing from the file name.
 
 ## Verification
 
@@ -76,6 +88,18 @@ The suite needs Pester 6 (the inbox 3.4.0 cannot run `Should -Be`); see
 `WindowsPowerShell/tests/README.md` for installation. Run the suite once after
 the change; the `-WhatIf` smoke prints the plan table and must not touch the
 network or disk.
+
+For a real run use `C:\Temp\pc-recovery-test` (non-elevated, with
+`$env:GH_TOKEN = gh auth token` first, so GitHub lookups and CI artifacts are not
+rate-limited), then a second run: both exit 0 with `Failed: 0`, and the second
+must be all verified skips. If you capture the Pester result object, do not pipe
+`Invoke-Pester` into a redirection (`$r` comes back empty): use
+`-Output None -PassThru`, optionally `6>$null` to quiet the information stream.
+
+A new command path in a sheet is verified on the test PC before it ships (the
+llamafile `bundle@gguf-member` invocation, `tar -xf` projector extraction,
+`--nothink`). Put the measured numbers in the sheet; drop or flag anything not
+run, and say which platforms stayed untested.
 
 ## Recurring review patterns
 
@@ -94,6 +118,7 @@ change done.
 | Unfaithful test seams | Mocks write bytes that cannot match a fake digest, return true without a file, or a filtered Pester mock intercepts every call | Use real hashes of real content; mocks reproduce the callee contract |
 | Trust-label inflation | GitHub asset digest presented as a publisher checksum | Name the trust boundary in the readme |
 | Pin drift | Version changed in one row but not constants, metadata, readme, tests, or sidecar | Search all version forms and the old hash; use the catalog checklist |
+| Rename without residue | A folder or shared name changes but prose, hints, test fixtures, or aligned readme columns keep the old one | Replace in one pass (identifiers first, then path literals, then prose by hand), search every form of the old name, reflow aligned columns |
 | Sidecar trust | Sidecar missing the expected hash, stale, or an HTML interstitial | Validate content; remove and warn actionably; keep a regression test |
 | PS 5.1 quirks | `Join-Path` arity, here-string backticks, `$Matches` reuse, `-WhatIf` vs `-Confirm` | Verify each quirk empirically once; keep it here |
 
