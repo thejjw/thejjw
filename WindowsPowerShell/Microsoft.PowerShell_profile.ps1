@@ -8255,33 +8255,39 @@ function Install-OpenCodeSettings {
 function Install-OmpSettings {
     <#
 .SYNOPSIS
-    Configures local judge and title models for omp (oh-my-pi).
+    Configures omp (oh-my-pi): local judge and title models via llama.cpp, plus base settings.
 
 .DESCRIPTION
-    Ensures ~/.omp/agent/config.yml routes prompt difficulty judgments and session
-    titling to a shared local on-device model (local/lfm2-1.2b). Seals the judge
-    fallback chain to prevent unexpected cloud fallthrough, and ensures the 'find'
-    tool is explicitly enabled. Preserves existing user settings (themes, composers,
-    and active default/advisor roles).
+    Seals the judge fallback chain in ~/.omp/agent/config.yml to prevent unexpected cloud
+    fallthrough, enables the 'find' tool, adds the qwencloud-payg provider to models.yml, and
+    provisions the tok/s readout extension (extensions/tps.ts) from this repository, tracking
+    upstream updates while preserving local edits. Preserves existing user settings (themes,
+    composers, and active default/advisor roles).
 
-    Also provisions the tok/s readout extension (extensions/tps.ts) from this
-    repository, tracking upstream updates while preserving local edits.
+    Then runs Set-OmpJudgeLocalLlamaCpp, which installs a self-managed llama-server running
+    LFM3-1.7B under ~\llama-cpp-tiny and points the judge and tiny roles at it. That script
+    confirms before it downloads, probes the server, and changes omp only after the probes
+    pass; the previous tiny model becomes tiny's fallback.
 
     Checks total system RAM and prompts for confirmation if total RAM is under 16GB
-    (defaults to No). Prefetches model weights using 'omp tiny-models download' if
-    the omp CLI is available.
+    (defaults to No). A failed llama.cpp setup leaves the sentinel unwritten so the next
+    run retries it.
 
 .PARAMETER Force
-    Bypass the sentinel check and the <16GB RAM prompt.
+    Bypass the sentinel check and the <16GB RAM prompt. Re-runs the llama.cpp setup, which
+    restarts llama-server and picks up a newer llama.cpp release when one exists.
 
 .PARAMETER NoPrompt
-    Suppress interactive confirmation prompts (e.g. the <16GB RAM check) during automated runs.
+    Suppress interactive confirmation prompts (the <16GB RAM check and the llama.cpp setup's
+    own prompt) during automated runs.
 
 .PARAMETER SkipDownload
-    Update config.yml without invoking 'omp tiny-models download'.
+    Skip the llama.cpp setup, so no model is downloaded and the judge/tiny roles are left as
+    they are. Run Set-OmpJudgeLocalLlamaCpp to configure them later.
 
 .PARAMETER OmpDir
-    Override the omp agent config directory (default ~/.omp/agent).
+    Override the omp agent config directory (default ~/.omp/agent). The llama.cpp setup always
+    targets the agent directory omp itself reports.
 #>
     [CmdletBinding()]
     param(
@@ -8305,9 +8311,9 @@ function Install-OmpSettings {
 
     # Hardware RAM Gate: Check total physical memory
     $totalRamGb = [Math]::Round(((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB), 1)
-    if ($totalRamGb -lt 16 -and -not $Force -and -not $NoPrompt) {
+    if ($totalRamGb -lt 16 -and -not $Force -and -not $NoPrompt -and -not $SkipDownload) {
         Write-Warning "System RAM is ${totalRamGb}GB (< 16GB)."
-        Write-Host "Running local on-device models (e.g. lfm2-1.2b) incurs background worker memory usage." -ForegroundColor Yellow
+        Write-Host "Running a local llama-server for the judge and tiny models keeps their model resident in memory while it is in use." -ForegroundColor Yellow
         $confirm = Read-Host "Do you want to continue with local model setup anyway? [y/N]"
         if ($confirm -notmatch '^(?i:y|yes)$') {
             Write-Host "omp: local model setup aborted by user (RAM < 16GB)" -ForegroundColor Gray
@@ -8332,61 +8338,8 @@ function Install-OmpSettings {
     foreach ($line in $lines) {
         $updated.Add($line)
     }
-    # Note [2026-10-09]: Uses LFM2-1.2B because omp's tiny-model registry
-    # (packages/coding-agent/src/tiny/models.ts) only whitelists:
-    # lfm2.5-230m, lfm2.5-350m, falcon-h1-90m, qwen3-1.7b, llama3.2:3b,
-    # gemma-3-1b, qwen2.5-1.5b, and lfm2-1.2b.
-    # While LiquidAI/LFM2.5-1.2B-Instruct-ONNX is published on Hugging Face,
-    # omp rejects unregistered keys at runtime with "Unknown tiny local model".
-    # Pointers to check in future omp releases for LFM2.5-1.2B support:
-    # - Run `omp tiny-models list`
-    # - Check packages/coding-agent/src/tiny/models.ts (TINY_LOCAL_MODELS)
-    # - Check packages/catalog/src/compat/rules/providers/local.kdl
-    $rolesToAdd = [ordered]@{
-        judge = 'local/lfm2-1.2b'
-        tiny  = 'local/lfm2-1.2b'
-    }
 
-    # 1. Ensure modelRoles block contains judge and tiny pointing to local/lfm2-1.2b
-    $modelRolesIdx = -1
-    for ($i = 0; $i -lt $updated.Count; $i++) {
-        if ($updated[$i] -match '^\s*modelRoles\s*:\s*$') {
-            $modelRolesIdx = $i
-            break
-        }
-    }
-
-    if ($modelRolesIdx -lt 0) {
-        if ($updated.Count -gt 0 -and $updated[$updated.Count - 1].Trim() -ne '') {
-            $updated.Add('')
-        }
-        $updated.Add('modelRoles:')
-        foreach ($r in $rolesToAdd.Keys) {
-            $updated.Add("  $r`: $($rolesToAdd[$r])")
-        }
-    } else {
-        $rolesEnd = $updated.Count
-        for ($i = $modelRolesIdx + 1; $i -lt $updated.Count; $i++) {
-            if ($updated[$i] -match '^\S') { $rolesEnd = $i; break }
-        }
-
-        foreach ($r in $rolesToAdd.Keys) {
-            $found = $false
-            for ($i = $modelRolesIdx + 1; $i -lt $rolesEnd; $i++) {
-                if ($updated[$i] -match ("^\s{2,4}" + [regex]::Escape($r) + "\s*:")) {
-                    $updated[$i] = "  $r`: $($rolesToAdd[$r])"
-                    $found = $true
-                    break
-                }
-            }
-            if (-not $found) {
-                $updated.Insert($modelRolesIdx + 1, "  $r`: $($rolesToAdd[$r])")
-                $rolesEnd++
-            }
-        }
-    }
-
-    # 2. Ensure retry.fallbackChains.judge: []
+    # 1. Ensure retry.fallbackChains.judge: []
     $retryIdx = -1
     for ($i = 0; $i -lt $updated.Count; $i++) {
         if ($updated[$i] -match '^\s*retry\s*:\s*$') { $retryIdx = $i; break }
@@ -8439,7 +8392,7 @@ function Install-OmpSettings {
         }
     }
 
-    # 3. Ensure find.enabled: on
+    # 2. Ensure find.enabled: on
     $findIdx = -1
     for ($i = 0; $i -lt $updated.Count; $i++) {
         if ($updated[$i] -match '^\s*find\s*:\s*$') { $findIdx = $i; break }
@@ -8472,7 +8425,7 @@ function Install-OmpSettings {
     [IO.File]::WriteAllText($configFile, (($updated -join $newline).TrimEnd() + $newline), [Text.UTF8Encoding]::new($false))
     Write-Host "omp: configuration updated in $configFile" -ForegroundColor Green
 
-    # 4. Ensure the QwenCloud pay-as-you-go provider exists in models.yml.
+    # 3. Ensure the QwenCloud pay-as-you-go provider exists in models.yml.
     #    Separate provider id from `alibaba-token-plan`: the plan key (sk-sp-) only
     #    authenticates on token-plan.<region>.maas.aliyuncs.com, so the PAYG key
     #    must never be stored under that provider. The models roster is a curated
@@ -8545,7 +8498,7 @@ function Install-OmpSettings {
     # Curated static roster for qwencloud-payg (no-op without the PAYG key).
     Sync-OmpQwenCloudPaygRoster -OmpDir $OmpDir | Out-Null
 
-    # 5. Ensure the tok/s readout extension (<agentDir>/extensions/tps.ts).
+    # 4. Ensure the tok/s readout extension (<agentDir>/extensions/tps.ts).
     #    Fetched from this repository (UTF-8 there, so the profile itself stays
     #    ASCII) and picked up by omp's extensions/ auto-discovery -- no config.yml
     #    entry is needed and composer.tokenRate keeps its default off. The
@@ -8617,23 +8570,43 @@ function Install-OmpSettings {
         if (Test-Path -LiteralPath $fetched) { Remove-Item -LiteralPath $fetched -Force -ErrorAction SilentlyContinue }
     }
 
-    # 6. Model prefetch (single download covers both judge and tiny)
-    if (-not $SkipDownload) {
-        $ompCmd = Get-Command omp -ErrorAction SilentlyContinue
-        if ($ompCmd) {
-            Write-Host "omp: prefetching local model (lfm2-1.2b)..." -ForegroundColor Cyan
-            try {
-                & $ompCmd tiny-models download lfm2-1.2b
-            } catch {
-                Write-Warning "omp: model download failed ($($_)). Run 'omp tiny-models download lfm2-1.2b' manually."
-            }
-        } else {
-            Write-Host "omp: CLI not in PATH; model weights will download on first run or via 'omp tiny-models download lfm2-1.2b'" -ForegroundColor DarkGray
+    # 5. Local judge and tiny models: LFM3-1.7B through a self-managed llama-server.
+    #    Set-OmpJudgeLocalLlamaCpp confirms before it downloads, probes the server,
+    #    and points judge/tiny at it only after the probes pass. -AutoStart registers
+    #    the logon task: a fresh setup has no other model behind these roles.
+    #    The wrapper reports a non-zero script exit only through Write-Error (no
+    #    throw), so collect that. A failed run leaves the sentinel unwritten, which
+    #    makes the next Install-AiTools retry this step.
+    $judgeSetup = 'ok'
+    if ($SkipDownload) {
+        $judgeSetup = 'skipped'
+        Write-Host "omp: llama.cpp judge setup skipped (-SkipDownload); run Set-OmpJudgeLocalLlamaCpp to configure it." -ForegroundColor DarkGray
+    }
+    else {
+        $judgeErrors = $null
+        try {
+            Set-OmpJudgeLocalLlamaCpp -Yes:$NoPrompt -AutoStart -ErrorVariable judgeErrors
+        }
+        catch {
+            $judgeErrors = @($_)
+        }
+        if ($judgeErrors) {
+            $judgeSetup = 'failed'
+            Write-Warning "omp: llama.cpp judge setup did not complete. Run Set-OmpJudgeLocalLlamaCpp to retry."
         }
     }
 
+    if ($judgeSetup -eq 'failed') {
+        Write-Host "omp: base settings applied; local judge setup is pending (the next run retries it)" -ForegroundColor Yellow
+        return
+    }
     $null = New-Item -ItemType File -Path $sentinel -Force
-    Write-Host "omp: local judge, title, and tok/s readout setup complete" -ForegroundColor Green
+    if ($judgeSetup -eq 'skipped') {
+        Write-Host "omp: base settings complete; llama.cpp judge setup skipped (-SkipDownload)" -ForegroundColor Green
+    }
+    else {
+        Write-Host "omp: local judge, title, and tok/s readout setup complete" -ForegroundColor Green
+    }
 }
 
 function Sync-OmpQwenCloudPaygRoster {
