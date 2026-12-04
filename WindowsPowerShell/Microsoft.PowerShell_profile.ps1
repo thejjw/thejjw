@@ -202,7 +202,7 @@ Use Z.ai MCP servers for:
 - Text extraction
 
 **When using MiniMax models (MiniMax-*):**
-Note: MiniMax-M3.1 Flash natively supports multimodal input (images and video) in addition to MCP.
+Note: MiniMax-M4 and MiniMax-M3.1 Flash natively support multimodal input (images and video) in addition to MCP.
 Use MiniMax MCP server for:
 - Web searches (``web_search``)
 - Image understanding (``understand_image``)
@@ -616,10 +616,12 @@ $_CcrInternal = @{
         minimax = @{
             base        = 'https://api.minimax.io/anthropic/v1/messages'
             key         = '$MINIMAX_API_KEY'
-            # Bare id on purpose: the Anthropic transformer forwards this string verbatim, and
-            # MiniMax's API silently falls back to MiniMax-M3 for any id it does not know
+            # Bare ids on purpose: the Anthropic transformer forwards these strings verbatim, and
+            # MiniMax's API silently falls back to legacy MiniMax-M3 for any id it does not know
             # (the [1m] suffix is a Claude Code-side marker and is not understood server-side).
-            models      = @('MiniMax-M3.1-Flash')
+            # MiniMax-M4 and MiniMax-M3.1-Flash always think (thinking:disabled returns 400) and
+            # accept output_config.effort low..max, defaulting to max.
+            models      = @('MiniMax-M4', 'MiniMax-M3.1-Flash')
             transformer = 'Anthropic'
         }
         deepseek = @{
@@ -10604,13 +10606,14 @@ function claudemm {
 
     $env:ANTHROPIC_BASE_URL = "https://api.minimax.io/anthropic"
     $env:ANTHROPIC_AUTH_TOKEN = $key
-    # MiniMax offers a single model (M3.1 Flash), so all Anthropic model slots route to it.
+    # Two MiniMax models: M4 for the main and Opus slots, M3.1 Flash for Sonnet, Haiku and
+    # subagents, where the cheaper model is enough (M4 costs about 5x Flash per token).
     # The [1m] suffix is a Claude Code-side marker: Claude Code strips it and sends the plain
-    # MiniMax-M3.1-Flash id, which is the only id MiniMax's API resolves to that model.
-    $env:ANTHROPIC_MODEL = "MiniMax-M3.1-Flash[1m]"
+    # MiniMax-M4 / MiniMax-M3.1-Flash id, which is what MiniMax's API resolves.
+    $env:ANTHROPIC_MODEL = "MiniMax-M4[1m]"
     $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "MiniMax-M3.1-Flash[1m]"
     $env:ANTHROPIC_DEFAULT_SONNET_MODEL = "MiniMax-M3.1-Flash[1m]"
-    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = "MiniMax-M3.1-Flash[1m]"
+    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = "MiniMax-M4[1m]"
     $env:API_TIMEOUT_MS = "3000000"
     $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
     # Request 1-hour prompt-cache TTL (API-key backends default to 5m; opt in explicitly)
@@ -11447,13 +11450,17 @@ Last Edit: 2026-10
         return
     }
 
-    # All three model tiers map to the same MiniMax model; Claude Code selects
-    # the tier internally and MiniMax routes accordingly. The [1m] suffix is a
+    # Mirrors claudemm: M4 for the main and Opus slots, M3.1 Flash for Sonnet, Haiku and
+    # subagents. ANTHROPIC_MODEL must be passed explicitly -- without it the remote session
+    # falls back to the Sonnet slot, which is the cheap model. The [1m] suffix is a
     # Claude Code-side marker that Claude Code strips before the request is sent.
     $BaseUrl = "https://api.minimax.io/anthropic"
+    $AnthropicModel = "MiniMax-M4[1m]"
     $HaikuModel = "MiniMax-M3.1-Flash[1m]"
     $SonnetModel = "MiniMax-M3.1-Flash[1m]"
-    $OpusModel = "MiniMax-M3.1-Flash[1m]"
+    $OpusModel = "MiniMax-M4[1m]"
+    $SubagentModel = "MiniMax-M3.1-Flash[1m]"
+    $EffortLevel = "max"
     # 50-minute timeout -- MiniMax inference can be slow for complex agentic loops.
     $TimeoutMs = "3000000"
     $Disable1M = "0"
@@ -11468,9 +11475,12 @@ Last Edit: 2026-10
         ApiKey      = $ApiKey
         Port        = $Port
         BaseUrl     = $BaseUrl
+        AnthropicModel = $AnthropicModel
         HaikuModel  = $HaikuModel
         SonnetModel = $SonnetModel
         OpusModel   = $OpusModel
+        SubagentModel = $SubagentModel
+        EffortLevel = $EffortLevel
         TimeoutMs   = $TimeoutMs
         Disable1M   = $Disable1M
         AutoCompactWindow = $AutoCompactWindow

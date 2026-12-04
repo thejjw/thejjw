@@ -60,6 +60,7 @@ Describe 'MiniMax Claude Code profile' {
                 ANTHROPIC_DEFAULT_SONNET_MODEL = $env:ANTHROPIC_DEFAULT_SONNET_MODEL
                 ANTHROPIC_DEFAULT_OPUS_MODEL   = $env:ANTHROPIC_DEFAULT_OPUS_MODEL
                 CLAUDE_CODE_SUBAGENT_MODEL     = $env:CLAUDE_CODE_SUBAGENT_MODEL
+                CLAUDE_CODE_EFFORT_LEVEL       = $env:CLAUDE_CODE_EFFORT_LEVEL
                 CLAUDE_CODE_AUTO_COMPACT_WINDOW = $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW
             }
             $script:capturedArgs = @($args)
@@ -76,15 +77,16 @@ Describe 'MiniMax Claude Code profile' {
         $script:windowBefore = $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW
     }
 
-    It 'routes every Claude Code model slot to MiniMax-M3.1-Flash' {
+    It 'routes the main and Opus slots to MiniMax-M4 and the cheap slots to MiniMax-M3.1-Flash' {
         claudemm 'hello'
 
         $script:capturedEnv.ANTHROPIC_BASE_URL | Should -Be 'https://api.minimax.io/anthropic'
-        $script:capturedEnv.ANTHROPIC_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
+        $script:capturedEnv.ANTHROPIC_MODEL | Should -Be 'MiniMax-M4[1m]'
         $script:capturedEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
         $script:capturedEnv.ANTHROPIC_DEFAULT_SONNET_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
-        $script:capturedEnv.ANTHROPIC_DEFAULT_OPUS_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
+        $script:capturedEnv.ANTHROPIC_DEFAULT_OPUS_MODEL | Should -Be 'MiniMax-M4[1m]'
         $script:capturedEnv.CLAUDE_CODE_SUBAGENT_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
+        $script:capturedEnv.CLAUDE_CODE_EFFORT_LEVEL | Should -Be 'max'
     }
 
     It 'compacts MiniMax sessions at 512K' {
@@ -106,17 +108,20 @@ Describe 'MiniMax Claude Code profile' {
         $script:capturedArgs | Should -Contain '--dangerously-skip-permissions'
     }
 
-    It 'launches the remote MiniMax profile with the same model and window' {
+    It 'launches the remote MiniMax profile with the same models and window' {
         Invoke-RemoteClaudeCodeMM -RemoteHost '10.0.0.1' -ApiKey 'test-key'
 
         $script:sshCommandLine | Should -Match "ANTHROPIC_BASE_URL='https://api\.minimax\.io/anthropic'"
+        $script:sshCommandLine | Should -Match "ANTHROPIC_MODEL='MiniMax-M4\[1m\]'"
         $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_HAIKU_MODEL='MiniMax-M3\.1-Flash\[1m\]'"
         $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_SONNET_MODEL='MiniMax-M3\.1-Flash\[1m\]'"
-        $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_OPUS_MODEL='MiniMax-M3\.1-Flash\[1m\]'"
+        $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_OPUS_MODEL='MiniMax-M4\[1m\]'"
+        $script:sshCommandLine | Should -Match "CLAUDE_CODE_SUBAGENT_MODEL='MiniMax-M3\.1-Flash\[1m\]'"
+        $script:sshCommandLine | Should -Match "CLAUDE_CODE_EFFORT_LEVEL='max'"
         $script:sshCommandLine | Should -Match "CLAUDE_CODE_AUTO_COMPACT_WINDOW='524288'"
     }
 
-    It 'offers the bare MiniMax-M3.1-Flash id to the Claude Code Router' {
+    It 'offers the bare MiniMax-M4 and MiniMax-M3.1-Flash ids to the Claude Code Router' {
         $assignment = $script:profileAst.Find({
             param($node)
             $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
@@ -126,6 +131,6 @@ Describe 'MiniMax Claude Code profile' {
         if (-not $assignment) { throw 'Could not find $_CcrInternal in the profile.' }
 
         $ccr = & ([scriptblock]::Create($assignment.Right.Extent.Text))
-        $ccr.Providers.minimax.models | Should -Be @('MiniMax-M3.1-Flash')
+        $ccr.Providers.minimax.models | Should -Be @('MiniMax-M4', 'MiniMax-M3.1-Flash')
     }
 }
