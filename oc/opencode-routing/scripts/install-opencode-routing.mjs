@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultConfigPath = path.join(os.homedir(), ".config", "opencode", "opencode.json");
 const defaultFragmentPath = path.resolve(scriptDir, "..", "config", "opencode-agent-routing.json");
+// Agents renamed out of the fragment; drop stale copies so a reinstall does not
+// leave orphans behind in an existing config.
+const retiredAgents = ["hard-impl-m3"];
 
 const args = parseArgs(process.argv.slice(2));
 
@@ -135,6 +138,7 @@ function mergeConfig(base, fragment) {
       // Re-running the installer should replace managed agents exactly.
       merged.agent[name] = agent;
     }
+    for (const name of retiredAgents) delete merged.agent[name];
   }
 
   return merged;

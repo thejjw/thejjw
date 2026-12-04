@@ -2,7 +2,7 @@
 
 This bundle installs a reusable OpenCode configuration for multi-model agent routing. It keeps three primary heads and adds alternate profiles with `alt_` prefixes.
 
-Last updated: 2026-11-24.
+Last updated: 2026-12-04.
 
 ## Requirements
 
@@ -48,7 +48,7 @@ The reusable fragment is `config/opencode-agent-routing.json`. It intentionally 
 | --- | --- | --- |
 | `head-gpt` | `openai/gpt-6.2-sol` | Main premium orchestrator |
 | `head-glm` | `zai-coding-plan/glm-5.4` | Main GLM orchestrator |
-| `head-minimax` | `minimax-coding-plan/MiniMax-M3.1-Flash` | Main MiniMax orchestrator |
+| `head-minimax` | `minimax-coding-plan/MiniMax-M4` | Main MiniMax orchestrator |
 
 ## Alternate Heads
 
@@ -69,7 +69,7 @@ The reusable fragment is `config/opencode-agent-routing.json`. It intentionally 
 | `fast-glm-5.3-flash` | `zai-coding-plan/glm-5.3-flash` | GLM read-only discovery |
 | `hard-impl-glm53` | `zai-coding-plan/glm-5.3-flash` | Main implementation work |
 | `hard-impl-openai` | `openai/gpt-6.2-sol` | OpenAI implementation work |
-| `hard-impl-m3` | `minimax-coding-plan/MiniMax-M3.1-Flash` | MiniMax implementation work |
+| `hard-impl-m4` | `minimax-coding-plan/MiniMax-M4` | MiniMax implementation work |
 | `premium-reviewer-gpt-6-astra` | `openai/gpt-6.2-astra` | Read-only final review and risk analysis |
 
 ## Routing
@@ -78,7 +78,7 @@ The reusable fragment is `config/opencode-agent-routing.json`. It intentionally 
 | --- | --- |
 | `head-gpt` | `fast-discovery-m3`, `hard-impl-glm53` |
 | `head-glm` | `fast-discovery-m3`, `hard-impl-glm53` |
-| `head-minimax` | `fast-discovery-m3`, `hard-impl-m3` |
+| `head-minimax` | `fast-discovery-m3`, `hard-impl-m4` |
 | `alt_head-premium` | `fast-discovery-m3`, `hard-impl-openai`, `premium-reviewer-gpt-6-astra` |
 | `alt_head-openai` | `fast-openai-gpt6-luna`, `hard-impl-openai`, `premium-reviewer-gpt-6-astra` |
 | `alt_head-glm_stack` | `fast-glm-5.3-flash`, `hard-impl-glm53` |

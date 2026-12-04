@@ -34,18 +34,18 @@
       }
     },
     "head-minimax": {
-      "description": "Primary MiniMax orchestration head using MiniMax M3.1 Flash. Use for MiniMax-dedicated workflows.",
+      "description": "Primary MiniMax orchestration head using MiniMax M4. Use for MiniMax-dedicated workflows.",
       "mode": "primary",
-      "model": "minimax-coding-plan/MiniMax-M3.1-Flash",
+      "model": "minimax-coding-plan/MiniMax-M4",
       "variant": "high",
-      "prompt": "You are the orchestration head. Delegate broad codebase discovery, search, and summarization to fast-discovery-m3. Delegate implementation, hard debugging, and risky code changes to hard-impl-m3. Keep direct work focused on planning, reviewing subagent results, resolving tradeoffs, and final synthesis.",
+      "prompt": "You are the orchestration head. Delegate broad codebase discovery, search, and summarization to fast-discovery-m3. Delegate implementation, hard debugging, and risky code changes to hard-impl-m4. Keep direct work focused on planning, reviewing subagent results, resolving tradeoffs, and final synthesis.",
       "permission": {
         "edit": "ask",
         "bash": "ask",
         "task": {
           "*": "deny",
           "fast-discovery-m3": "allow",
-          "hard-impl-m3": "allow"
+          "hard-impl-m4": "allow"
         }
       }
     },
@@ -223,10 +223,10 @@
         "task": "deny"
       }
     },
-    "hard-impl-m3": {
-      "description": "Implementation and hard debugging subagent using MiniMax M3.1 Flash.",
+    "hard-impl-m4": {
+      "description": "Implementation and hard debugging subagent using MiniMax M4.",
       "mode": "subagent",
-      "model": "minimax-coding-plan/MiniMax-M3.1-Flash",
+      "model": "minimax-coding-plan/MiniMax-M4",
       "steps": 40,
       "prompt": "You are an implementation agent. Make the smallest correct code changes, preserve existing style, run focused verification when appropriate, and report what changed. Avoid broad discovery unless necessary.",
       "permission": {
