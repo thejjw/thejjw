@@ -2193,7 +2193,7 @@ fi
 # claudemm alias + MCP server setup - embed into shell profile if not present
 # ---------------------------------------------------------------------------
 CLAUDEMM_MARKER="# >>> claudemm >>>"
-CLAUDEMM_VERSION_MARKER="# claudemm credential loader version 2"
+CLAUDEMM_VERSION_MARKER="# claudemm credential loader version 3"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudemm >>>" "# <<< claudemm <<<"
@@ -2210,7 +2210,7 @@ else
   cat >> "$PROFILE" << 'EOF'
 
 # >>> claudemm >>>
-# claudemm credential loader version 2
+# claudemm credential loader version 3
 # Custom Claude Code functions with MiniMax endpoint
 # claudemm - Launch the MiniMax profile.
 claudemm() {
@@ -2282,7 +2282,7 @@ fi
 # claudemm-remote (claudemmr) - remote Claude Code via MiniMax
 # ---------------------------------------------------------------------------
 CLAUDEMMR_MARKER="# >>> claudemm-remote >>>"
-CLAUDEMMR_VERSION_MARKER="# claudemm-remote credential loader version 2"
+CLAUDEMMR_VERSION_MARKER="# claudemm-remote credential loader version 3"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudemm-remote >>>" "# <<< claudemm-remote <<<"
@@ -2297,7 +2297,7 @@ else
   # Quoted heredoc -- write function variables verbatim to the profile.
   cat >> "$PROFILE" << 'CLAUEMMR_EOF'
 # >>> claudemm-remote >>>
-# claudemm-remote credential loader version 2
+# claudemm-remote credential loader version 3
 
 # claudemmr - One-shot remote Claude Code via MiniMax.
 #   Usage: claudemmr <user@host> [port]
