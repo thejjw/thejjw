@@ -1288,7 +1288,7 @@ Use Z.ai MCP servers for:
 - Text extraction
 
 **When using MiniMax models (MiniMax-*):**
-Note: MiniMax-M3.1 Flash natively supports multimodal input (images and video) in addition to MCP.
+Note: MiniMax-M4 and MiniMax-M3.1 Flash natively support multimodal input (images and video) in addition to MCP.
 Use MiniMax MCP server for:
 - Web searches (`web_search`)
 - Image understanding (`understand_image`)
@@ -1319,7 +1319,7 @@ Use Z.ai MCP servers for:
 - Text extraction
 
 **When using MiniMax models (MiniMax-*):**
-Note: MiniMax-M3.1 Flash natively supports multimodal input (images and video) in addition to MCP.
+Note: MiniMax-M4 and MiniMax-M3.1 Flash natively support multimodal input (images and video) in addition to MCP.
 Use MiniMax MCP server for:
 - Web searches (`web_search`)
 - Image understanding (`understand_image`)
@@ -2220,10 +2220,10 @@ claudemm() {
   MINIMAX_API_KEY="$key" \
   ANTHROPIC_BASE_URL="https://api.minimax.io/anthropic" \
   ANTHROPIC_AUTH_TOKEN="$key" \
-  ANTHROPIC_MODEL="MiniMax-M3.1-Flash[1m]" \
+  ANTHROPIC_MODEL="MiniMax-M4[1m]" \
   ANTHROPIC_DEFAULT_HAIKU_MODEL="MiniMax-M3.1-Flash[1m]" \
   ANTHROPIC_DEFAULT_SONNET_MODEL="MiniMax-M3.1-Flash[1m]" \
-  ANTHROPIC_DEFAULT_OPUS_MODEL="MiniMax-M3.1-Flash[1m]" \
+  ANTHROPIC_DEFAULT_OPUS_MODEL="MiniMax-M4[1m]" \
   API_TIMEOUT_MS="3000000" \
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1" \
   ENABLE_PROMPT_CACHING_1H="1" \
@@ -2249,10 +2249,10 @@ EOF
         MINIMAX_API_KEY="$MINIMAX_API_KEY"
         ANTHROPIC_BASE_URL="https://api.minimax.io/anthropic"
         ANTHROPIC_AUTH_TOKEN="$MINIMAX_API_KEY"
-        ANTHROPIC_MODEL="MiniMax-M3.1-Flash[1m]"
+        ANTHROPIC_MODEL="MiniMax-M4[1m]"
         ANTHROPIC_DEFAULT_HAIKU_MODEL="MiniMax-M3.1-Flash[1m]"
         ANTHROPIC_DEFAULT_SONNET_MODEL="MiniMax-M3.1-Flash[1m]"
-        ANTHROPIC_DEFAULT_OPUS_MODEL="MiniMax-M3.1-Flash[1m]"
+        ANTHROPIC_DEFAULT_OPUS_MODEL="MiniMax-M4[1m]"
         API_TIMEOUT_MS="3000000"
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1"
       )
@@ -2310,16 +2310,20 @@ claudemmr() {
   _jjw_prepare_secret "${MINIMAX_API_KEY:-}" || return 1
   key="$(_jjw_secret mm "${MINIMAX_API_KEY:-}")" || return 1
 
+  # Mirror claudemm: M4 for the main and Opus slots, M3.1 Flash for Sonnet, Haiku and
+  # subagents. Arg 13 (ANTHROPIC_MODEL) must be set or the remote session falls back to
+  # the Sonnet slot, which is the cheap model.
   remote_claude_base "$host" "$key" "$port" \
     "https://api.minimax.io/anthropic" \
     "MiniMax-M3.1-Flash[1m]" \
     "MiniMax-M3.1-Flash[1m]" \
-    "MiniMax-M3.1-Flash[1m]" \
+    "MiniMax-M4[1m]" \
     "3000000" \
     "0" \
-    "" \
-    "" \
-    "524288"
+    "MiniMax-M3.1-Flash[1m]" \
+    "max" \
+    "524288" \
+    "MiniMax-M4[1m]"
 }
 
 CLAUEMMR_EOF
