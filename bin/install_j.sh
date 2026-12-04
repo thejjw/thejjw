@@ -2206,7 +2206,7 @@ if grep -qF "$CLAUDEMM_MARKER" "$PROFILE" 2>/dev/null; then
   echo "claudemm: already in $PROFILE -- skipping"
 else
   # Add the claudemm functions
-  # https://platform.minimax.io/docs/token-plan/claude-code
+  # https://platform.minimax.io/docs/m-plan/claude-code
   cat >> "$PROFILE" << 'EOF'
 
 # >>> claudemm >>>
@@ -2260,7 +2260,7 @@ EOF
       echo "claudemm: configuring MCP servers..."
 
       # MiniMax coding-plan-mcp (uv is required)
-      # https://platform.minimax.io/docs/token-plan/mcp-guide
+      # https://platform.minimax.io/docs/m-plan/mcp-guide
       if env "${CLAUDEMM_ENV[@]}" claude mcp list 2>/dev/null | grep -Fqi "minimax"; then
         echo "claudemm: MiniMax MCP server already exists -- skipping"
       else
