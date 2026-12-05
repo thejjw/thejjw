@@ -12826,10 +12826,11 @@ function Install-HerdrApp {
     if (Get-Command herdr-app -ErrorAction SilentlyContinue) { return }
 
     Write-Host "herdr-app not found; installing via $($_AiToolsInternal.Urls.HerdrApp)..." -ForegroundColor Yellow
-    $LASTEXITCODE = 0
+    # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
+    $global:LASTEXITCODE = 0
     & powershell -NoProfile -ExecutionPolicy ByPass -Command "irm '$($_AiToolsInternal.Urls.HerdrApp)' | iex"
-    if ($LASTEXITCODE) {
-        Write-Host "Failed to install herdr-app (exit $LASTEXITCODE)." -ForegroundColor Red
+    if ($global:LASTEXITCODE) {
+        Write-Host "Failed to install herdr-app (exit $global:LASTEXITCODE)." -ForegroundColor Red
         return
     }
 
