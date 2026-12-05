@@ -486,6 +486,9 @@ Describe 'Install-AiTools npm packages' {
         $installCalls = @($script:npmCalls | Where-Object { $_.Args[0] -eq 'install' })
         $installCalls.Count | Should -Be 1
         $installCalls[0].Args | Should -Be (@('install', '-g') + $allPackages)
+        # Grok is no longer an npm package; -MoreAi installs it through Install-GrokCli.
+        $installCalls[0].Args | Should -Not -Contain '@xai-official/grok'
+        Should -Invoke Install-GrokCli -Times 1 -Exactly
     }
 
     It 'falls back to installing every candidate when inventory JSON is unusable' {

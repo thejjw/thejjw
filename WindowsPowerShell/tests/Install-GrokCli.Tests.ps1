@@ -21,10 +21,16 @@ Describe 'Install-GrokCli' {
         # Persistent PATH writes are mocked in every test; this stub only gives Mock a target.
         function Add-UserPathEntry { param([string]$Path) }
         $script:originalGrokBinDir = $env:GROK_BIN_DIR
+        # tests/AGENTS.md: the persistent User PATH must be unchanged after these tests.
+        $script:userPathBefore = [Environment]::GetEnvironmentVariable('Path', 'User')
     }
 
     AfterAll {
         $env:GROK_BIN_DIR = $script:originalGrokBinDir
+    }
+
+    AfterEach {
+        [Environment]::GetEnvironmentVariable('Path', 'User') | Should -Be $script:userPathBefore
     }
 
     BeforeEach {
