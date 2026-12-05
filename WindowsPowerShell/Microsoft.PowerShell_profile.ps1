@@ -363,6 +363,7 @@ $_AiToolsInternal = @{
         AgyCli        = 'https://antigravity.google/cli/install.ps1'
         ClaudeCli     = 'https://claude.ai/install.ps1'
         CodexCli      = 'https://chatgpt.com/codex/install.ps1'
+        GrokCli       = 'https://x.ai/cli/install.ps1'
         CcStatusline  = 'https://raw.githubusercontent.com/thejjw/thejjw/main/bin/cc_statusline.sh'
         AgyStatusline = 'https://raw.githubusercontent.com/thejjw/thejjw/main/WindowsPowerShell/util/agy_statusline.ps1'
         OmpTps                 = 'https://raw.githubusercontent.com/thejjw/thejjw/main/omp/extensions/tps.ts'
@@ -408,7 +409,6 @@ $_AiToolsInternal = @{
         '@qwen-code/qwen-code',
         '@moonshot-ai/kimi-code',
         '@deepseek-ai/dsh',
-        '@xai-official/grok',
         'gloomberb'
     )
     # Keep this registry synchronized with AI CLIs managed by Install-AiTools
@@ -12851,6 +12851,42 @@ function Install-HerdrApp {
     Write-Host "herdr-app installed. Telemetry is off by default; enable it in Settings > Privacy." -ForegroundColor DarkGray
 }
 
+function Install-GrokCli {
+    <#
+.SYNOPSIS
+    Installs the Grok CLI with xAI's installer when it is missing.
+.DESCRIPTION
+    Runs xAI's install.ps1 in a child process when grok.exe is absent from the
+    installer's bin directory (~\.grok\bin, or GROK_BIN_DIR). The bin directory
+    is registered on the user PATH first: the installer then skips its own PATH
+    write, which would flatten the REG_EXPAND_SZ user PATH into REG_SZ. Calling
+    it again is a no-op once grok.exe exists; updates go through 'grok update'
+    (registered in $_AiToolsInternal.UpgradeCommands for aiu).
+.EXAMPLE
+    PS C:\> Install-GrokCli
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    # Mirror the installer's bin-dir resolution so the existence check and PATH entry match it.
+    $binDir = if ($env:GROK_BIN_DIR) { $env:GROK_BIN_DIR } else { Join-Path $env:USERPROFILE '.grok\bin' }
+    if (Test-Path -LiteralPath (Join-Path $binDir 'grok.exe')) { return }
+
+    # Must precede the installer: it only edits PATH when $binDir is not already listed.
+    $null = Add-UserPathEntry -Path $binDir
+
+    Write-Host "Grok CLI not found; installing via $($_AiToolsInternal.Urls.GrokCli)..." -ForegroundColor Yellow
+    # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
+    $global:LASTEXITCODE = 0
+    & powershell -NoProfile -ExecutionPolicy ByPass -Command "irm '$($_AiToolsInternal.Urls.GrokCli)' | iex"
+    if ($global:LASTEXITCODE) {
+        Write-Host "Failed to install Grok CLI (exit $global:LASTEXITCODE)." -ForegroundColor Red
+    }
+}
+
 function Install-AiTools {
     <#
 .SYNOPSIS
@@ -12907,8 +12943,8 @@ function Install-AiTools {
 .PARAMETER MoreAi
     When supplied, also installs extra AI developer tools (SST.OpenCodeDesktop, Google.Antigravity,
     Google.AntigravityIDE, ZhipuAI.ZCode, MiniMax.MiniMaxCode, Anysphere.Cursor) via winget, extra global
-    npm packages (@qwen-code/qwen-code, @moonshot-ai/kimi-code, @deepseek-ai/dsh, @xai-official/grok,
-    gloomberb).
+    npm packages (@qwen-code/qwen-code, @moonshot-ai/kimi-code, @deepseek-ai/dsh, gloomberb), and
+    the Grok CLI via xAI's installer if not present.
 
 .PARAMETER REA
     When supplied, installs the REA reverse-engineering toolchain: the REA CLI
@@ -13515,12 +13551,13 @@ try { irm '__URL__' | iex } catch {
             }
         }
 
-        # Configure Qwen Code, Kimi Code, and Grok when MoreAi is requested. All three CLIs
-        # ship as npm packages listed in MoreAiNpmPackages and are installed by the global
-        # npm stage above; only default-settings configuration remains here.
+        # Configure Qwen Code, Kimi Code, and Grok when MoreAi is requested. Qwen and Kimi
+        # ship as npm packages installed by the global npm stage above; Grok comes from
+        # xAI's own installer (Install-GrokCli) and is installed before its settings.
         if ($MoreAi) {
             Install-QwenSettings
             Install-KimiSettings
+            Install-GrokCli
             Install-GrokSettings
         }
 

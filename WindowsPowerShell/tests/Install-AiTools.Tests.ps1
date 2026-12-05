@@ -297,6 +297,7 @@ Describe 'Install-AiTools npm packages' {
         function Install-QwenSettings {}
         function Install-KimiSettings {}
         function Install-GrokSettings {}
+        function Install-GrokCli {}
         function Install-HerdrApp {}
         function Add-UserPathEntry { param([string]$Path) }
         function Test-IsAdministrator { return $false }
@@ -342,6 +343,7 @@ Describe 'Install-AiTools npm packages' {
         Mock Install-QwenSettings {}
         Mock Install-KimiSettings {}
         Mock Install-GrokSettings {}
+        Mock Install-GrokCli {}
         Mock npm {
             param($ArgumentList)
             $callArgs = @($ArgumentList)
@@ -1007,6 +1009,7 @@ Describe 'Install-AiTools -REA switch' {
         function Install-QwenSettings {}
         function Install-KimiSettings {}
         function Install-GrokSettings {}
+        function Install-GrokCli {}
         function Install-ReaToolchain {}
         function Install-HerdrApp {}
         function Add-UserPathEntry { param([string]$Path) }
