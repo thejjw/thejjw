@@ -7777,7 +7777,8 @@ function Install-CodexSettings {
         New-Item -ItemType File -Path $configToml -Force | Out-Null
     }
 
-    $content = Get-Content -LiteralPath $configToml -Raw
+    # Explicit UTF-8: bare Get-Content on 5.1 decodes the BOMless TOML as ANSI.
+    $content = [IO.File]::ReadAllText($configToml, [Text.Encoding]::UTF8)
     $newline = if ($content -match "`r`n") { "`r`n" } else { "`n" }
     $lines = if ([string]::IsNullOrEmpty($content)) {
         [string[]]@()
