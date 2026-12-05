@@ -3,6 +3,8 @@ param()
 
 BeforeAll {
     $script:userPathBeforeInstallAiToolsTests = [Environment]::GetEnvironmentVariable('PATH', 'User')
+    # Healthy by default for every Describe; tests mock it to simulate a winget that cannot start.
+    function Test-WingetRunnable { param([string]$WingetPath, [int]$TimeoutMs, [scriptblock]$RepairAction) $true }
 }
 
 AfterAll {
@@ -397,6 +399,19 @@ Describe 'Install-AiTools npm packages' {
         Should -Invoke Start-Process -Times 0 -Exactly
         $script:npmCalls.Count | Should -Be 0
         Should -Invoke Write-Host -ParameterFilter { $Object -like '*inventory*9*' }
+    }
+
+    It 'stops before the inventory when winget is installed but cannot start' {
+        $_AiToolsInternal.WingetPackages = @('Example.Inventory')
+        Mock Start-Process {}
+        Mock Test-WingetRunnable { $false }
+
+        Install-AiTools -Auto
+
+        Should -Invoke winget -Times 0 -Exactly
+        Should -Invoke Start-Process -Times 0 -Exactly
+        $script:npmCalls.Count | Should -Be 0
+        Should -Invoke Write-Host -ParameterFilter { $Object -like '*installed but failed to start*' }
     }
 
     It 'stops after a failed Winget recheck instead of reporting successful installation' {

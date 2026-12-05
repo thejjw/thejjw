@@ -13218,6 +13218,11 @@ function Install-AiTools {
             Write-Host "winget not found. Please install 'App Installer' (winget) from Microsoft Store and retry." -ForegroundColor Red
             return
         }
+        # Installed is not the same as launchable; this also self-heals a stuck winget server.
+        if (-not (Test-WingetRunnable)) {
+            Write-Host 'winget is installed but failed to start; resolve the warnings above and retry.' -ForegroundColor Red
+            return
+        }
 
         # Winget installs shim executables into this Links directory, but some
         # system images don't include it in the default User PATH.  Ensure it's
@@ -19380,6 +19385,11 @@ function Invoke-SystemUpdate {
             $wingetCommand = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $wingetCommand) {
                 Write-Warning 'WinGet is not available; continuing to Windows Update.'
+            }
+            # The worker may run in an elevated child; use the probe only when that profile defines it.
+            elseif ((Get-Command Test-WingetRunnable -CommandType Function -ErrorAction SilentlyContinue) -and
+                -not (Test-WingetRunnable -WingetPath $wingetCommand.Source)) {
+                Write-Warning 'WinGet is installed but failed to start; continuing to Windows Update.'
             }
             else {
                 $arguments = @('upgrade', '--all', '--silent', '--disable-interactivity',

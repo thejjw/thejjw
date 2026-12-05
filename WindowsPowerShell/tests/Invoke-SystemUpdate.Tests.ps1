@@ -12,6 +12,8 @@ Describe 'Invoke-SystemUpdate' {
             if (-not $definition) { throw "Missing function: $name" }
             . ([scriptblock]::Create($definition.Extent.Text))
         }
+        # Healthy by default; individual tests mock it to simulate a winget that cannot start.
+        function Test-WingetRunnable { param([string]$WingetPath, [int]$TimeoutMs, [scriptblock]$RepairAction) $true }
     }
 
     BeforeEach {
@@ -173,6 +175,15 @@ Describe 'Invoke-SystemUpdate' {
         Invoke-SystemUpdate
         ($script:events -join ',') | Should -Be 'elevation,winget,scan'
         Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*exit code -1978335188*' }
+    }
+
+    It 'skips WinGet and continues to Windows Update when winget cannot start' {
+        Mock Test-WingetRunnable { $false }
+        Invoke-SystemUpdate
+        ($script:events -join ',') | Should -Be 'elevation,scan'
+        Should -Invoke Start-Process -Times 0 -Exactly
+        Should -Invoke Test-WingetRunnable -Times 1 -Exactly -ParameterFilter { $WingetPath -eq 'mock-winget.exe' }
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*installed but failed to start*' }
     }
 
     It 'treats no applicable upgrade as a normal completion' {
