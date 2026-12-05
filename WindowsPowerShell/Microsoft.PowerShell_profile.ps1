@@ -13460,7 +13460,33 @@ function Install-AiTools {
 
         if (-not (Get-Command codex -ErrorAction SilentlyContinue)) {
             Write-Host "codex CLI not found; installing via $($_AiToolsInternal.Urls.CodexCli)..." -ForegroundColor Yellow
-            try { & powershell -NoProfile -ExecutionPolicy ByPass -Command "irm '$($_AiToolsInternal.Urls.CodexCli)' | iex" } catch { Write-Host "Failed to install codex: $_" -ForegroundColor Red }
+            # Run the official installer in a child process. When Windows refuses a junction in the
+            # install path ("untrusted mount point", Win32 error 448 ERROR_UNTRUSTED_MOUNT_POINT),
+            # the child exits with 448 so we can fall back to the npm package instead.
+            $codexScript = @'
+try { irm '__URL__' | iex } catch {
+    $e = $_.Exception
+    while ($e) {
+        if (($e -is [System.ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 448) -or $e.Message -match 'untrusted mount point') {
+            Write-Host $_ -ForegroundColor Red
+            exit 448
+        }
+        $e = $e.InnerException
+    }
+    throw
+}
+'@ -replace '__URL__', $_AiToolsInternal.Urls.CodexCli
+            try {
+                $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codexScript))
+                & powershell -NoProfile -ExecutionPolicy ByPass -EncodedCommand $encoded
+                if ($LASTEXITCODE -eq 448) {
+                    Write-Host "codex installer hit an untrusted mount point; falling back to 'npm install -g @openai/codex'..." -ForegroundColor Yellow
+                    & npm install -g '@openai/codex'
+                    if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to install @openai/codex with npm exit code $LASTEXITCODE." }
+                } elseif ($LASTEXITCODE -ne 0) {
+                    Write-Host "Failed to install codex: installer exited with code $LASTEXITCODE" -ForegroundColor Red
+                }
+            } catch { Write-Host "Failed to install codex: $_" -ForegroundColor Red }
         } else {
             # If codex is present, ensure it's configured with the default settings
             Install-CodexSettings
