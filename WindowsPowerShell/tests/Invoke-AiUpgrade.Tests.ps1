@@ -26,6 +26,8 @@ Describe 'Invoke-AiUpgrade managed packages' {
         function winget {
             param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList)
         }
+        # Healthy by default; individual tests mock it to simulate a winget that cannot start.
+        function Test-WingetRunnable { param([string]$WingetPath, [int]$TimeoutMs, [scriptblock]$RepairAction) $true }
         function Find-Module { param($Name, $Repository, $ErrorAction) }
         function Update-Module { param($Name, $Scope, [switch]$Force, $ErrorAction) }
         # A stub, so the mock does not depend on which PowerShellGet build the
@@ -308,6 +310,29 @@ Describe 'Invoke-AiUpgrade managed packages' {
         Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
             $Message -eq 'Could not query managed Winget updates (exit code 7).'
         }
+        @($script:npmCalls | Where-Object { $_.Args[0] -eq 'ls' }).Count | Should -Be 1
+    }
+
+    It 'skips the Winget stage and continues to npm when winget cannot start' {
+        Mock Test-WingetRunnable { $false }
+
+        Invoke-AiUpgrade -winget
+
+        $script:wingetCalls.Count | Should -Be 0
+        $script:startProcessCalls.Count | Should -Be 0
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*winget: skipped*failed to start*' }
+        @($script:npmCalls | Where-Object { $_.Args[0] -eq 'ls' }).Count | Should -Be 1
+    }
+
+    It 'warns instead of reporting up to date when the Winget query fails to launch' {
+        $global:LASTEXITCODE = 0
+        Mock winget { throw 'Access is denied' }
+
+        Invoke-AiUpgrade -winget
+
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like 'Could not start winget*Access is denied*' }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like '*winget: all managed packages*' }
+        $script:startProcessCalls.Count | Should -Be 0
         @($script:npmCalls | Where-Object { $_.Args[0] -eq 'ls' }).Count | Should -Be 1
     }
 

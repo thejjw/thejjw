@@ -12372,6 +12372,111 @@ function Invoke-WingetPackage {
     }
 }
 
+function Test-WingetRunnable {
+    <#
+.SYNOPSIS
+    Checks that winget can actually start, repairing a stuck winget COM server once.
+.DESCRIPTION
+    Get-Command only proves winget exists; it kept succeeding while every winget
+    launch failed with Access is denied because a stale WindowsPackageManagerServer
+    process blocked the App Installer package. This probe runs 'winget --version'
+    through Process.Start, which reports the Win32 error code (unlike Start-Process)
+    and leaves $LASTEXITCODE untouched (elevated isu workers exit with it).
+    Only Access is denied (error 5) triggers the repair: stop the server processes,
+    then probe once more. Other launch errors (missing file, policy blocks) and
+    hangs return $false without stopping anything. Never throws.
+.PARAMETER WingetPath
+    Executable to probe. Defaults to the winget application on PATH.
+.PARAMETER TimeoutMs
+    Maximum time to wait for each probe before treating winget as not runnable.
+.PARAMETER RepairAction
+    Replaces the server-stopping repair; must return $true to retry. Used by tests.
+.OUTPUTS
+    [bool] $true when winget starts and exits within the timeout.
+#>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [string]$WingetPath,
+        [int]$TimeoutMs = 30000,
+        [scriptblock]$RepairAction
+    )
+
+    if (-not $WingetPath) {
+        $command = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $command) { return $false }
+        $WingetPath = $command.Source
+    }
+
+    # Returns 0 when winget started and exited, -1 on timeout, or the Win32 launch error code.
+    $probe = {
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo $WingetPath, '--version'
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        # Capture both streams so probe output never reaches the console.
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        try {
+            $process = [System.Diagnostics.Process]::Start($startInfo)
+        }
+        catch {
+            # PowerShell wraps the launch failure; the Win32Exception sits in the inner chain.
+            for ($e = $_.Exception; $e; $e = $e.InnerException) {
+                if ($e -is [System.ComponentModel.Win32Exception]) { return $e.NativeErrorCode }
+            }
+            return -2
+        }
+        try {
+            # Drain asynchronously so a full pipe buffer cannot block the child.
+            $null = $process.StandardOutput.ReadToEndAsync()
+            $null = $process.StandardError.ReadToEndAsync()
+            if (-not $process.WaitForExit($TimeoutMs)) {
+                # Best effort: the process may exit between the timeout and the kill.
+                try { $process.Kill() } catch { $null = $_ }
+                return -1
+            }
+            return 0
+        }
+        finally { $process.Dispose() }
+    }
+
+    $result = & $probe
+    if ($result -eq 0) { return $true }
+    if ($result -ne 5) {
+        $reason = if ($result -eq -1) { "timed out after $TimeoutMs ms" } else { "launch error $result" }
+        Write-Warning "winget failed to start ($reason)."
+        return $false
+    }
+
+    if (-not $RepairAction) {
+        $RepairAction = {
+            $servers = @(Get-Process -Name WindowsPackageManagerServer -ErrorAction SilentlyContinue)
+            if ($servers.Count -eq 0) {
+                Write-Warning 'winget launch was denied and no WindowsPackageManagerServer process is running to reset.'
+                return $false
+            }
+            foreach ($server in $servers) {
+                try {
+                    Stop-Process -Id $server.Id -Force -ErrorAction Stop
+                    Write-Warning "winget launch was denied; stopped stale WindowsPackageManagerServer (PID $($server.Id))."
+                }
+                catch {
+                    # A server started from an elevated shell cannot be stopped from a non-elevated one.
+                    Write-Warning "winget launch was denied and WindowsPackageManagerServer (PID $($server.Id)) could not be stopped. From an elevated shell run: Stop-Process -Name WindowsPackageManagerServer -Force"
+                    return $false
+                }
+            }
+            Wait-Process -Id $servers.Id -Timeout 10 -ErrorAction SilentlyContinue
+            return $true
+        }
+    }
+
+    if (-not (& $RepairAction)) { return $false }
+    if ((& $probe) -eq 0) { return $true }
+    Write-Warning 'winget still fails to start after resetting WindowsPackageManagerServer; re-register App Installer or run Repair-WinGetPackageManager.'
+    return $false
+}
+
 function Get-JdkInstallation {
     <#
 .SYNOPSIS
@@ -14183,6 +14288,10 @@ function Invoke-AiUpgrade {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         Write-Host '>>> winget: skipped (winget is not available).' -ForegroundColor Yellow
     }
+    elseif (-not (Test-WingetRunnable)) {
+        # Installed but not launchable (see Test-WingetRunnable warnings); later stages still run.
+        Write-Host '>>> winget: skipped (winget is installed but failed to start).' -ForegroundColor Yellow
+    }
     else {
         $managedWinget = @(
             @($_AiToolsInternal.WingetPackages) +
@@ -14198,9 +14307,20 @@ function Invoke-AiUpgrade {
         )
 
         Write-Host ">>> winget: checking $($managedWinget.Count) managed package(s) for updates..." -ForegroundColor Cyan
-        $wingetOutput = @(& winget list --upgrade-available --source winget --accept-source-agreements --disable-interactivity 2>$null)
+        # A launch failure throws and leaves a stale $LASTEXITCODE, so track it separately
+        # to avoid reporting "up to date" from empty output.
+        $wingetLaunchError = $null
+        try {
+            $wingetOutput = @(& winget list --upgrade-available --source winget --accept-source-agreements --disable-interactivity 2>$null)
+        }
+        catch {
+            $wingetLaunchError = $_.Exception.Message
+        }
         $wingetExitCode = $LASTEXITCODE
-        if ($wingetExitCode -ne 0) {
+        if ($wingetLaunchError) {
+            Write-Warning "Could not start winget to query managed updates: $wingetLaunchError"
+        }
+        elseif ($wingetExitCode -ne 0) {
             Write-Warning "Could not query managed Winget updates (exit code $wingetExitCode)."
         }
         else {
