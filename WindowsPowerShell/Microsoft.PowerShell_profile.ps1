@@ -424,6 +424,7 @@ $_AiToolsInternal = @{
         @{ Label = 'claude';   Cmd = 'claude';   Args = @('update') },
         @{ Label = 'codex';    Cmd = 'codex';    Args = @('update'); VersionArgs = @('--version') },
         @{ Label = 'opencode'; Cmd = 'opencode'; Args = @('upgrade') },
+        @{ Label = 'grok';     Cmd = 'grok';     Args = @('update') },
         @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') }
     )
 }
@@ -14150,7 +14151,7 @@ function Invoke-AiUpgrade {
     Updates all AI CLI tools in one shot.
 .DESCRIPTION
     Runs the native update/upgrade command for each available CLI registered in
-    $_AiToolsInternal.UpgradeCommands (agy, Claude, Codex, OpenCode, and REA),
+    $_AiToolsInternal.UpgradeCommands (agy, Claude, Codex, OpenCode, Grok, and REA),
     checks and updates configured PowerShell modules (e.g. Pester) from PSGallery,
     and updates every npm-installed managed package -- from
     $_AiToolsInternal.NpmPackages and MoreAiNpmPackages -- through one global

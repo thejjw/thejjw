@@ -376,6 +376,35 @@ Describe 'Invoke-AiUpgrade managed packages' {
         }
     }
 
+    It 'runs grok update from the registered UpgradeCommands entry' {
+        # Use the real registry entry so a dropped or renamed grok updater fails here.
+        $configAst = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left.Extent.Text -eq '$_AiToolsInternal'
+        }, $true)
+        $realConfig = & ([scriptblock]::Create($configAst.Extent.Text + '; $_AiToolsInternal'))
+        $_AiToolsInternal.UpgradeCommands = @($realConfig.UpgradeCommands | Where-Object { $_.Label -eq 'grok' })
+        $_AiToolsInternal.UpgradeCommands.Count | Should -Be 1
+
+        $script:grokArgs = $null
+        Mock Get-Command {
+            if ($Name -in @('npm', 'grok')) { return [pscustomobject]@{ Name = $Name } }
+            return $null
+        }
+        function grok {
+            param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList)
+            $script:grokArgs = @($ArgumentList)
+        }
+
+        Invoke-AiUpgrade
+
+        $script:grokArgs | Should -Be @('update')
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+            $Object -eq '>>> grok: grok update'
+        }
+    }
+
     It 'rejects -UserScope without -Winget' {
         { Invoke-AiUpgrade -UserScope } | Should -Throw '*Cannot specify -UserScope without -Winget*'
     }
