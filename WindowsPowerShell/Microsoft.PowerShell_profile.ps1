@@ -363,7 +363,6 @@ $_AiToolsInternal = @{
         AgyCli        = 'https://antigravity.google/cli/install.ps1'
         ClaudeCli     = 'https://claude.ai/install.ps1'
         CodexCli      = 'https://chatgpt.com/codex/install.ps1'
-        CursorCli     = 'https://cursor.com/install?win32=true'
         CcStatusline  = 'https://raw.githubusercontent.com/thejjw/thejjw/main/bin/cc_statusline.sh'
         AgyStatusline = 'https://raw.githubusercontent.com/thejjw/thejjw/main/WindowsPowerShell/util/agy_statusline.ps1'
         OmpTps                 = 'https://raw.githubusercontent.com/thejjw/thejjw/main/omp/extensions/tps.ts'
@@ -425,7 +424,6 @@ $_AiToolsInternal = @{
         @{ Label = 'claude';   Cmd = 'claude';   Args = @('update') },
         @{ Label = 'codex';    Cmd = 'codex';    Args = @('update'); VersionArgs = @('--version') },
         @{ Label = 'opencode'; Cmd = 'opencode'; Args = @('upgrade') },
-        @{ Label = 'cursor';   Cmd = 'agent';    Probe = 'cursor-agent'; Args = @('update') },
         @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') }
     )
 }
@@ -12910,7 +12908,7 @@ function Install-AiTools {
     When supplied, also installs extra AI developer tools (SST.OpenCodeDesktop, Google.Antigravity,
     Google.AntigravityIDE, ZhipuAI.ZCode, MiniMax.MiniMaxCode, Anysphere.Cursor) via winget, extra global
     npm packages (@qwen-code/qwen-code, @moonshot-ai/kimi-code, @deepseek-ai/dsh, @xai-official/grok,
-    gloomberb), and the Cursor CLI (agent) via its installer if not present.
+    gloomberb).
 
 .PARAMETER REA
     When supplied, installs the REA reverse-engineering toolchain: the REA CLI
@@ -13053,7 +13051,6 @@ function Install-AiTools {
     if ($MoreAi) {
         Write-Host " - kimi (Kimi Code CLI)"
         Write-Host " - grok (Grok CLI)"
-        Write-Host " - cursor (Cursor CLI / agent)"
         Write-Host " - herdr-app (Herdr desktop app)"
     }
 
@@ -13433,7 +13430,6 @@ function Install-AiTools {
         if ($MoreAi) {
             Write-Host " - kimi (Kimi Code CLI)"
             Write-Host " - grok (Grok CLI)"
-            Write-Host " - cursor (Cursor CLI / agent)"
             Write-Host " - herdr-app (Herdr desktop app)"
         }
         # Install Antigravity and Claude CLIs using their recommended installers
@@ -13526,21 +13522,6 @@ try { irm '__URL__' | iex } catch {
             Install-QwenSettings
             Install-KimiSettings
             Install-GrokSettings
-        }
-
-        # Verify and install Cursor CLI (agent) if MoreAi is requested.
-        # The upstream installer places binaries in %LOCALAPPDATA%\cursor-agent.
-        if ($MoreAi) {
-            if (-not (Get-Command cursor-agent -ErrorAction SilentlyContinue) -and -not (Get-Command agent -ErrorAction SilentlyContinue)) {
-                Write-Host "Cursor CLI (agent) not found; installing via $($_AiToolsInternal.Urls.CursorCli)..." -ForegroundColor Yellow
-                try {
-                    & powershell -NoProfile -ExecutionPolicy ByPass -Command "iex (irm '$($_AiToolsInternal.Urls.CursorCli)')"
-                    $cursorAgentDir = Join-Path $env:LOCALAPPDATA 'cursor-agent'
-                    $null = Add-UserPathEntry -Path $cursorAgentDir
-                } catch {
-                    Write-Host "Failed to install Cursor CLI: $_" -ForegroundColor Red
-                }
-            }
         }
 
         # Herdr installs and updates itself; keep this install-only so aiu does not
@@ -14132,7 +14113,7 @@ function Invoke-AiUpgrade {
     Updates all AI CLI tools in one shot.
 .DESCRIPTION
     Runs the native update/upgrade command for each available CLI registered in
-    $_AiToolsInternal.UpgradeCommands (agy, Claude, Codex, OpenCode, and Cursor),
+    $_AiToolsInternal.UpgradeCommands (agy, Claude, Codex, OpenCode, and REA),
     checks and updates configured PowerShell modules (e.g. Pester) from PSGallery,
     and updates every npm-installed managed package -- from
     $_AiToolsInternal.NpmPackages and MoreAiNpmPackages -- through one global
