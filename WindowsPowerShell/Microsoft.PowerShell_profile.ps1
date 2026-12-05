@@ -297,7 +297,6 @@ $_AiToolsInternal = @{
         'FujiApple.Trippy',
         'natesales.q',
         'tstack.lnav',
-        'Microsoft.Pave',
         'Microsoft.err',
         'wagoodman.dive',
         'astral-sh.uv',
