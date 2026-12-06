@@ -1173,6 +1173,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $tiger) { $row.Check | Should -Match '/download into' }
             foreach ($row in $ultra) { $row.Released | Should -Match '2026-11-24' }
             foreach ($row in $ultra) { $row.Check | Should -Match 'First-download pin' }
+            foreach ($row in $ultra) { $row.Check | Should -Match 'tampered' }
         }
 
         It 'builds the TigerVNC readme with the X11-only Linux path' {
@@ -1218,6 +1219,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'wpeutil InitializeNetwork'
             $text | Should -Match 'MS-Logon II'
             $text | Should -Match 'first-download values'
+            $text | Should -Match 'damaged or tampered'
             $text | Should -Match 'plink -R'
             $text | Should -Match 'netsh advfirewall'
             $text | Should -Match 'Allow Loopback Connections'
