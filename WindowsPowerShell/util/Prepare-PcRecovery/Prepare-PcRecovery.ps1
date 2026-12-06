@@ -2709,6 +2709,52 @@ function Test-LocalFileHash([string]$Path, [string]$ExpectedHash) {
 # already verify. On hash mismatch the file is deleted, the download is
 # retried once, and a failure is recorded only if it still mismatches.
 # Returns $true on download-or-skip, $false on recorded failure. Never throws.
+# Verify a staged download before replacing a versionless asset.
+function Save-LlamafileAsset {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Url, [string]$OutFile, [string]$ExpectedHash, [string]$Name)
+
+    $previous = "$OutFile.llamafile-prev"
+    $staged = "$OutFile.$ExpectedHash.staged"
+    if (-not $PSCmdlet.ShouldProcess($OutFile, 'Verify or update llamafile asset')) { return $false }
+    $resultCount = $script:Results.Count
+    try {
+        if (Test-Path -LiteralPath $previous) {
+            if (Test-LocalFileHash -Path $OutFile -ExpectedHash $ExpectedHash) {
+                [IO.File]::Delete($previous)
+            } else {
+                if ([IO.File]::Exists($OutFile)) {
+                    [IO.File]::Replace($previous, $OutFile, $null)
+                } else {
+                    [IO.File]::Move($previous, $OutFile)
+                }
+            }
+        }
+        if (Test-LocalFileHash -Path $OutFile -ExpectedHash $ExpectedHash) {
+            Write-Ok "Skipped (verified): $Name"
+            $script:Results += [pscustomobject]@{ Name = $Name; Status = 'Skipped'; Detail = 'hash matches' }
+            return $true
+        }
+        if (-not (Save-VerifiedFile -Url $Url -OutFile $staged -ExpectedHash $ExpectedHash -Name $Name -Manual @("Download $Url to $staged, verify SHA-256 $ExpectedHash, then rerun."))) {
+            return $false
+        }
+        if (-not [IO.File]::Exists($staged)) { throw 'The verified staging file is missing.' }
+        if ([IO.File]::Exists($OutFile)) {
+            [IO.File]::Replace($staged, $OutFile, $previous)
+            [IO.File]::Delete($previous)
+        } else {
+            [IO.File]::Move($staged, $OutFile)
+        }
+        $script:Results[-1].Status = 'Downloaded'
+        return $true
+    } catch {
+        $script:Results = @($script:Results | Select-Object -First $resultCount)
+        Write-Failure -Name $Name -Detail $_.Exception.Message -Manual @("Close programs using $OutFile, then rerun.")
+        return $false
+    }
+}
+
+
 function Save-VerifiedFile {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Url, [string]$OutFile, [string]$ExpectedHash = '', [string]$AlternateUrl = '', [string]$Name = '', [string[]]$Manual = @())
@@ -3320,7 +3366,11 @@ function Save-CatalogRow {
             }
         }
     }
-    $ok = (Save-VerifiedFile -Url $downloadUrl -OutFile $outFile -ExpectedHash $expected -AlternateUrl $Row.AlternateUrl -Name $Row.Name)
+    if ($Row.Category -eq ('04-etc\' + $script:DirLlamaFile) -and -not $WhatIfPreference) {
+        $ok = Save-LlamafileAsset -Url $downloadUrl -OutFile $outFile -ExpectedHash $expected -Name $Row.Name
+    } else {
+        $ok = (Save-VerifiedFile -Url $downloadUrl -OutFile $outFile -ExpectedHash $expected -AlternateUrl $Row.AlternateUrl -Name $Row.Name)
+    }
     # Record the hash this file verified against so the readme reuses it
     # instead of re-hashing gigabytes. Skipped-verified files carry the
     # same expected hash, so presence implies a match.
