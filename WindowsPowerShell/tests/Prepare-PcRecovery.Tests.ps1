@@ -158,6 +158,19 @@ Describe 'Prepare-PcRecovery.ps1' {
     }
 
     Context 'network diagnostics catalog' {
+        It 'ships both MTR x64 CLI archives with release pins' {
+            $rows = @(Get-RecoveryCatalog | Where-Object Category -eq '04-etc\mtr')
+            $rows | Should -HaveCount 2
+            $rows.FileName | Should -Contain 'mtr-0.96-x86_64-linux-musl.tar.gz'
+            $rows.FileName | Should -Contain 'mtr-0.96-windows-x64.zip'
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Url | Should -Match '^https://github\.com/thejjw/mtr-static/releases/download/v0\.96-1'
+            }
+        }
+
+
         It 'pins the complete testssl distribution and the official Nmap installer' {
             $rows = @(Get-RecoveryCatalog | Where-Object Category -in '04-etc\testssl', '04-etc\nmap')
             $testssl = $rows | Where-Object FileName -eq 'testssl.sh-3.2.5.tar.gz'
