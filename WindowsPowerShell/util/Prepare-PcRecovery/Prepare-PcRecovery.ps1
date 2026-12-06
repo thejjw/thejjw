@@ -2114,7 +2114,9 @@ INTEGRITY
     Get-FileHash .\BONSAI -Algorithm SHA256
   To read the current values or to re-pin, open
     LFTREE
-  and update all ten files together. Never point the catalog at main: the
+  and update all ten files together. An in-place update needs free space for
+  the largest replacement (about 19.1 GB) while keeping the current file.
+  Never point the catalog at main: the
   repo replaces its files in place on every release.
 
 LICENSE
@@ -2728,27 +2730,21 @@ function Save-LlamafileAsset {
                 Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
             }
         }
-        if (Test-Path -LiteralPath $previous) {
-            if ([IO.File]::Exists($OutFile) -and (Test-LocalFileHash -Path $OutFile -ExpectedHash $ExpectedHash)) {
-                Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
-            } else {
-                if ([IO.File]::Exists($OutFile)) {
-                    [IO.File]::Replace($previous, $OutFile, [NullString]::Value)
-                } else {
-                    [IO.File]::Move($previous, $OutFile)
-                }
-            }
+        if ([IO.File]::Exists($previous) -and -not [IO.File]::Exists($OutFile)) {
+            [IO.File]::Move($previous, $OutFile)
         }
         if ([IO.File]::Exists($OutFile) -and (Test-LocalFileHash -Path $OutFile -ExpectedHash $ExpectedHash)) {
+            Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
             Write-Ok "Skipped (verified): $Name"
             $script:Results += [pscustomobject]@{ Name = $Name; Status = 'Skipped'; Detail = 'hash matches' }
             return $true
         }
-        if (-not (Save-VerifiedFile -Url $Url -OutFile $staged -ExpectedHash $ExpectedHash -Name $Name -Manual @("Download $Url to $staged, verify SHA-256 $ExpectedHash, then rerun."))) {
+        if (-not (Save-VerifiedFile -Url $Url -OutFile $staged -ExpectedHash $ExpectedHash -Name $Name -Confirm:$false -Manual @("Download $Url to $staged, verify SHA-256 $ExpectedHash, then rerun."))) {
             return $false
         }
         if (-not [IO.File]::Exists($staged)) { throw 'The verified staging file is missing.' }
         if ([IO.File]::Exists($OutFile)) {
+            [IO.File]::Delete($previous)
             [IO.File]::Replace($staged, $OutFile, $previous)
             Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
         } else {
