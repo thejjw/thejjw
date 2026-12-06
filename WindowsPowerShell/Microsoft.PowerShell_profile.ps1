@@ -14485,11 +14485,56 @@ function Invoke-AiUpgrade {
     # Empty stdout means nothing is outdated. Non-empty stdout that
     # failed to parse falls back to updating every candidate.
     $outdatedPackages = @()
+    $nestedOnlyPackages = @()
     if ($outdatedData) {
-        $outdatedPackages = @($npmPackages | Where-Object { $_ -in @($outdatedData.PSObject.Properties.Name) })
+        # With package arguments, npm outdated reports every copy of a name in
+        # the global tree, including nested ones (e.g. gloomberb's own
+        # typescript under node_modules\gloomberb\node_modules). Only the entry
+        # located at the top-level global install is an update for the managed
+        # package: a nested copy must not trigger 'npm up -g <name>', which
+        # reinstalls <name> even when the managed copy is already at latest.
+        $globalNpmRoot = ''
+        $rootOutput = @(& npm root -g 2>$null)
+        if ($rootOutput.Count -gt 0) { $globalNpmRoot = "$($rootOutput[0])".Trim() }
+
+        # Returns the outdated entry for the top-level global copy of $Name, or
+        # $null when npm only reported nested copies of it.
+        function Select-GlobalOutdatedEntry {
+            param($Entry, [string]$Name)
+            foreach ($item in @($Entry)) {
+                if (-not $item) { continue }
+                $location = if ($item.PSObject.Properties['location']) { [string]$item.location } else { '' }
+                if ($location -and $globalNpmRoot) {
+                    $expected = Join-Path $globalNpmRoot ($Name -replace '/', '\')
+                    if ([string]::Equals($location.TrimEnd('\', '/'), $expected, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        return $item
+                    }
+                }
+                elseif (-not $item.PSObject.Properties['dependent'] -or $item.dependent -eq 'global') {
+                    # npm builds that omit location mark the root edge as 'global'.
+                    return $item
+                }
+            }
+            return $null
+        }
+
+        foreach ($name in $npmPackages) {
+            $property = $outdatedData.PSObject.Properties[$name]
+            if (-not $property) { continue }
+            if (Select-GlobalOutdatedEntry -Entry $property.Value -Name $name) {
+                $outdatedPackages += $name
+            }
+            else {
+                $nestedOnlyPackages += $name
+            }
+        }
     }
     elseif ($outdatedText) {
         $outdatedPackages = $npmPackages
+    }
+
+    if ($nestedOnlyPackages.Count -gt 0) {
+        Write-Host ">>> npm: outdated only as a nested dependency, left alone: $($nestedOnlyPackages -join ', ')" -ForegroundColor DarkGray
     }
 
     if ($outdatedPackages.Count -eq 0) {
@@ -14504,11 +14549,9 @@ function Invoke-AiUpgrade {
     Write-Host ">>> npm: $($outdatedPackages.Count) update(s) available:" -ForegroundColor Cyan
     $nameWidth = ($outdatedPackages | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum
     foreach ($name in $outdatedPackages) {
-        $info = if ($outdatedData) { $outdatedData.$name } else { $null }
-        # npm emits an array of identical entries when a package has multiple
-        # outdated edges (e.g. eslint's circular peer dep via eslint-utils);
-        # keep one so the version fields below stay scalar strings.
-        if ($info -is [array]) { $info = $info[0] }
+        # npm groups several outdated edges for one name into an array; only the
+        # top-level global entry describes the managed install.
+        $info = if ($outdatedData) { Select-GlobalOutdatedEntry -Entry $outdatedData.PSObject.Properties[$name].Value -Name $name } else { $null }
         $latest = if ($info -and $info.latest) { $info.latest } elseif ($info -and $info.wanted) { $info.wanted } else { '?' }
         $current = if ($info -and $info.current) { $info.current } else { $inventory.Packages[$name] }
         Write-Host ("      {0}  {1} -> {2}" -f $name.PadRight($nameWidth), $current, $latest) -ForegroundColor Cyan
@@ -14516,12 +14559,30 @@ function Invoke-AiUpgrade {
 
     $npmArgs = @('up', '-g') + $outdatedPackages
     Write-Host ">>> npm: npm $($npmArgs -join ' ')" -ForegroundColor Cyan
-    & npm @npmArgs
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host 'npm-managed packages updated successfully.' -ForegroundColor Green
+    # Capture and echo npm's streams so its allowScripts warning can be
+    # reported: npm 12+ blocks dependency install scripts by default, so an
+    # update can exit 0 while leaving native/binary packages unbuilt.
+    $npmOutput = @(& npm @npmArgs 2>&1)
+    $npmExitCode = $LASTEXITCODE
+    foreach ($line in $npmOutput) { Write-Host "$line" }
+    $skippedScriptPackages = @(
+        $npmOutput |
+            Where-Object { "$_" -match 'install-scripts' } |
+            ForEach-Object { if ("$_" -match '(?<pkg>[^\s(]+)\s+\((?:preinstall|install|postinstall|prepare):') { $Matches.pkg } } |
+            Where-Object { $_ } |
+            Sort-Object -Unique
+    )
+    if ($npmExitCode -eq 0) {
+        if ($skippedScriptPackages.Count -gt 0) {
+            Write-Warning ("npm skipped install scripts for {0} package(s) (npm allowScripts policy): {1}. Packages that need those scripts (native builds, binary downloads) can be left broken; npm printed the --allow-scripts remediation above." -f $skippedScriptPackages.Count, ($skippedScriptPackages -join ', '))
+            Write-Host 'npm-managed packages updated, but npm skipped install scripts.' -ForegroundColor Yellow
+        }
+        else {
+            Write-Host 'npm-managed packages updated successfully.' -ForegroundColor Green
+        }
     }
     else {
-        Write-Warning "npm update failed with exit code $LASTEXITCODE for: $($outdatedPackages -join ', ')"
+        Write-Warning "npm update failed with exit code $npmExitCode for: $($outdatedPackages -join ', ')"
     }
     $runCompleted = $true
     }

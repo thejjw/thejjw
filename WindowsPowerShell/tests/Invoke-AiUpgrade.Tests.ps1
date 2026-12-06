@@ -123,6 +123,10 @@ Describe 'Invoke-AiUpgrade managed packages' {
                 $global:LASTEXITCODE = 0
                 return $script:inventoryJson
             }
+            if ($callArgs[0] -eq 'root') {
+                $global:LASTEXITCODE = 0
+                return 'C:\npm\node_modules'
+            }
             if ($callArgs[0] -eq 'outdated') {
                 $global:LASTEXITCODE = if ($script:outdatedJson -eq '{}') { 0 } else { 1 }
                 return $script:outdatedJson
@@ -534,6 +538,64 @@ Describe 'Invoke-AiUpgrade managed packages' {
         }
         Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
             $Object -eq 'PowerShell-managed modules updated successfully.'
+        }
+    }
+
+    It 'leaves a package alone when only a nested copy of it is outdated' {
+        $_AiToolsInternal.NpmPackages = @('typescript', 'gloomberb')
+        $script:inventoryJson = '{"dependencies":{"typescript":{"version":"7.0.2"},"gloomberb":{"version":"0.20.26"}}}'
+        # npm outdated -g <names> reports every copy in the tree: typescript here
+        # is gloomberb's nested dependency, not the managed top-level install.
+        $script:outdatedJson = '{"typescript":{"current":"5.9.3","wanted":"5.9.3","latest":"7.0.2","dependent":"bun-ffi-structs","location":"C:\\npm\\node_modules\\gloomberb\\node_modules\\typescript"},"gloomberb":{"current":"0.20.26","wanted":"0.20.28","latest":"0.20.28","dependent":"global","location":"C:\\npm\\node_modules\\gloomberb"}}'
+
+        Invoke-AiUpgrade
+
+        $updateCalls = @($script:npmCalls | Where-Object { $_.Args[0] -eq 'up' })
+        $updateCalls.Count | Should -Be 1
+        $updateCalls[0].Args | Should -Be @('up', '-g', 'gloomberb')
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+            $Object -eq '>>> npm: outdated only as a nested dependency, left alone: typescript'
+        }
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+            $Object -eq '      gloomberb  0.20.26 -> 0.20.28'
+        }
+    }
+
+    It 'warns instead of reporting success when npm skipped install scripts' {
+        $script:inventoryJson = '{"dependencies":{"@qwen-code/qwen-code":{"version":"1.0.0"}}}'
+        $script:outdatedJson = '{"@qwen-code/qwen-code":{"current":"1.0.0","wanted":"2.0.0","latest":"2.0.0"}}'
+        Mock npm {
+            param($ArgumentList)
+            $callArgs = @($ArgumentList)
+            $script:npmCalls += [pscustomobject]@{ Args = $callArgs }
+            if ($callArgs[0] -eq 'ls') {
+                $global:LASTEXITCODE = 0
+                return $script:inventoryJson
+            }
+            if ($callArgs[0] -eq 'root') {
+                $global:LASTEXITCODE = 0
+                return 'C:\npm\node_modules'
+            }
+            if ($callArgs[0] -eq 'outdated') {
+                $global:LASTEXITCODE = 1
+                return $script:outdatedJson
+            }
+            $global:LASTEXITCODE = 0
+            return @(
+                'changed 1 package in 4s',
+                'npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:',
+                'npm warn install-scripts   gloomberb@0.20.28 (preinstall: node bin/without-bun.cjs || exit 0)',
+                'npm warn install-scripts Run `npm install -g --allow-scripts=gloomberb` to allow these scripts once'
+            )
+        }
+
+        Invoke-AiUpgrade
+
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
+            $Message -like 'npm skipped install scripts for 1 package(s)*gloomberb@0.20.28*'
+        }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter {
+            $Object -eq 'npm-managed packages updated successfully.'
         }
     }
 }
