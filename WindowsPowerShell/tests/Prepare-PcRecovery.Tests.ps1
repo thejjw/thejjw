@@ -58,7 +58,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
                 DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.7.0esr'; FirefoxFallbackReleased = '2026-11-10'; ImgBurnReleased = '2013-06-16'
                 DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'; FontVersion = '2.004'; FontReleased = '2021-04-30'
-                DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.6'; LlamaFileReleased = '2026-09-15'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/8c9e234f2068fa6a6f3ed171926b367e65cef160/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/8c9e234f2068fa6a6f3ed171926b367e65cef160'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.6'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
+                DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.7'; LlamaFileReleased = '2026-12-04'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/63665790973b3c12a799a450b1b9570be72f1eba/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.7'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
                 FileLlamaFileGemma = 'gemma-4-E4B-it-Q5_K_M.llamafile'; FileLlamaFileGemmaGguf = 'gemma-4-E4B-it-Q5_K_M.gguf'; FileLlamaFileGemmaMmproj = '6d521435bed84c9aade3685f4bc3bce5898dec2b1f1d17f7452ebfaeedc375fb.gguf'
                 DirLibarchive = 'libarchive'; LibarchiveRepo = 'libarchive/libarchive'; LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'; FileLibarchiveBuild = '.build'; FileBsdtarExe = 'bsdtar.exe'
                 DirCurl = 'curl'; StaticCurlVersion = '8.23.0'; StaticCurlTag = '8.23.0-1'; StaticCurlReleased = '2026-10-22'; StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/8.23.0-1/'; StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/8.23.0-1'; StaticCurlCaBundleSha256 = '796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe'; FileCurlWinX64 = 'curl-windows-x86_64-8.23.0-1.tar.xz'; FileCurlWinArm64 = 'curl-windows-aarch64-8.23.0-1.tar.xz'; FileCurlLinuxX64 = 'curl-linux-x86_64-musl-8.23.0-1.tar.xz'; FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-8.23.0-1.tar.xz'; StaticCurlWinX64Sha256 = 'dbe9115e709d96b7997a65b381e6faffee86b6c482cc09f23f69bae482740f9e'; StaticCurlWinArm64Sha256 = 'b3c149c5d662a862aeeb25b30e510e5035b24c2445008b36a97a69259acf9754'; StaticCurlLinuxX64Sha256 = '2e0c54ba696afd0df1e899e4344fa63d53d73107f9ac08173314d9be85bc76fd'; StaticCurlLinuxArm64Sha256 = 'e20f26e5b87c1883608f286f86bdabf39d3b8556e8a8e75dfe205e14bd206199'
@@ -158,6 +158,61 @@ Describe 'Prepare-PcRecovery.ps1' {
     }
 
     Context 'download engine' {
+        It 'preserves the installed llamafile after a failed or mismatched download' -TestCases @(
+            @{ TransferSucceeds = $false }
+            @{ TransferSucceeds = $true }
+        ) {
+            param($TransferSucceeds)
+            Reset-State
+            $path = Join-Path $TestDrive 'existing.llamafile'
+            Set-Content -LiteralPath $path -Value 'old' -NoNewline
+            $script:TransferSucceeds = $TransferSucceeds
+            Mock Invoke-FileDownload {
+                if ($script:TransferSucceeds) { Set-Content -LiteralPath $OutFile -Value 'wrong' -NoNewline }
+                return $script:TransferSucceeds
+            }
+            Save-LlamafileAsset -Url 'https://example.invalid/model' -OutFile $path -ExpectedHash ('00' * 32) -Name 'model' | Should -BeFalse
+            Get-Content -LiteralPath $path | Should -Be 'old'
+            $script:Failures | Should -HaveCount 1
+        }
+
+        It 'recovers an orphaned backup and promotes the verified staged llamafile' {
+            Reset-State
+            $path = Join-Path $TestDrive 'recovery.llamafile'
+            Set-Content -LiteralPath "$path.llamafile-prev" -Value 'old' -NoNewline
+            $payload = Join-Path $TestDrive 'payload'
+            Set-Content -LiteralPath $payload -Value 'new' -NoNewline
+            $sha = (Get-FileHash -LiteralPath $payload).Hash
+            Set-Content -LiteralPath "$path.$sha.staged" -Value 'new' -NoNewline
+            Mock Invoke-FileDownload { throw 'staged file should be reused' }
+            Save-LlamafileAsset -Url 'https://example.invalid/model' -OutFile $path -ExpectedHash $sha -Name 'model' | Should -BeTrue
+            Get-Content -LiteralPath $path | Should -Be 'new'
+            Test-Path -LiteralPath "$path.llamafile-prev" | Should -BeFalse
+            $script:Results[0].Status | Should -Be 'Downloaded'
+        }
+
+        It 'installs a fresh llamafile, cleans stale staging, and verifies a rerun' {
+            Reset-State
+            $path = Join-Path $TestDrive 'fresh.llamafile'
+            $oldStage = "$path.$('00' * 32).staged.partial"
+            Set-Content -LiteralPath $oldStage -Value 'old partial' -NoNewline
+            Set-Content -LiteralPath "$path.partial" -Value 'legacy partial' -NoNewline
+            $payload = Join-Path $TestDrive 'fresh-payload'
+            Set-Content -LiteralPath $payload -Value 'new' -NoNewline
+            $sha = (Get-FileHash -LiteralPath $payload).Hash
+            Mock Invoke-FileDownload {
+                Set-Content -LiteralPath $OutFile -Value 'new' -NoNewline
+                return $true
+            }
+            $params = @{ Url = 'https://example.invalid/model'; OutFile = $path; ExpectedHash = $sha; Name = 'model' }
+            Save-LlamafileAsset @params | Should -BeTrue
+            Save-LlamafileAsset @params | Should -BeTrue
+            $script:Results.Status | Should -Be @('Downloaded', 'Skipped')
+            Should -Invoke Invoke-FileDownload -Times 1 -Exactly
+            Test-Path -LiteralPath $oldStage | Should -BeFalse
+            Test-Path -LiteralPath "$path.partial" | Should -BeFalse
+        }
+
         It 'keeps a file whose hash matches' {
             Reset-State
             $path = Join-Path $TestDrive 'match.iso'
@@ -1983,7 +2038,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'tigervnc').Released | Should -Be '2026-03-26'
             (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be '2026-11-08'
             (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be '2013-06-16'
-            (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-09-15'
+            (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-12-04'
             (Get-TopicReadmeMeta -Topic 'libarchive').Version | Should -Be 'not verified this run'
             (Get-TopicReadmeMeta -Topic 'curl').Released | Should -Be '2026-10-22'
             (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be '2022-01-17'
@@ -3051,7 +3106,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($backend in @('ggml-cuda.dll', 'ggml-cuda.so', 'ggml-vulkan.dll', 'ggml-vulkan.so', 'ggml-rocm.dll', 'ggml-rocm.so')) {
                 $rows.FileName | Should -Contain $backend
             }
-            $rows.FileName | Should -Not -Contain 'llamafile-0.10.6-thin'
+            $rows.FileName | Should -Not -Contain 'llamafile-0.10.7-thin'
             $rows.FileName | Should -Not -Contain 'ggml-cuda-cublas.dll'
             ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileExe }).About | Should -Match 'bundle@gguf-member'
             ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileQwen }).About | Should -Match 'bundle@gguf-member'
