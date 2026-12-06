@@ -2067,6 +2067,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             { Get-TopicReadmeMeta -Topic 'nope' } | Should -Throw
         }
 
+        It 'labels the UltraVNC first-download pins in the readme header' {
+            $uv = Get-TopicReadmeMeta -Topic 'ultravnc'
+            $uv.Trust | Should -Match 'first-download'
+            $uv.Trust | Should -Not -Match 'official'
+            $uv.Source | Should -Be $script:UltraVncUrlBase
+        }
+
         It 'derives pinned release dates from the catalog' {
             (Get-TopicReadmeMeta -Topic 'python').Released | Should -Be 'October 2026'
             (Get-TopicReadmeMeta -Topic '7zip').Released | Should -Be 'November 2026'
