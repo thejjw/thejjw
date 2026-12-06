@@ -12300,6 +12300,92 @@ function Get-GlobalNpmInventory {
     return [pscustomobject]@{ Available = $true; Packages = $packages }
 }
 
+function Remove-NpmRetiredPackageDir {
+    <#
+.SYNOPSIS
+    Deletes npm "retired" package folders that npm could not clean up itself.
+.DESCRIPTION
+    When npm replaces an installed package it renames the old folder to
+    '<parent>/.<name>-<8 char hash>' (see @npmcli/arborist retire-path.js) and
+    deletes it once the new copy is in place. If a process still has a file in
+    that folder open -- 'codex update' runs from the very binary npm retires --
+    Windows refuses the delete, npm reports 'EPERM ... unlink', and the folder
+    leaks hundreds of MB per run. This removes only folders that are provably
+    such a retire path (name and hash match npm's scheme, and the sibling
+    package folder exists again) and whose files are all unlocked. Anything
+    else, including a folder that is still in use, is left alone.
+.PARAMETER NpmRoot
+    Global node_modules folder to sweep. Defaults to 'npm root -g'.
+.OUTPUTS
+    None. Writes one line per removed or skipped folder.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param([string]$NpmRoot)
+
+    if (-not $NpmRoot) {
+        if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { return }
+        $rootOutput = @(& npm root -g 2>$null)
+        if ($rootOutput.Count -eq 0) { return }
+        $NpmRoot = "$($rootOutput[0])".Trim()
+    }
+    if (-not (Test-Path -LiteralPath $NpmRoot -PathType Container)) { return }
+
+    $sha1 = [System.Security.Cryptography.SHA1]::Create()
+    try {
+        # A retired folder sits next to the package it was retired from, so the
+        # global root and every scope folder have to be scanned.
+        $parents = @($NpmRoot)
+        $parents += @(Get-ChildItem -LiteralPath $NpmRoot -Directory -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like '@*' } |
+            ForEach-Object { $_.FullName })
+
+        foreach ($parent in $parents) {
+            foreach ($dir in @(Get-ChildItem -LiteralPath $parent -Directory -Force -ErrorAction SilentlyContinue)) {
+                if ($dir.Name -notmatch '^\.(?<name>.+)-(?<hash>[A-Za-z0-9]{8})$') { continue }
+                $retiredFrom = Join-Path $parent $Matches.name
+                $expectedHash = $Matches.hash
+                if (-not (Test-Path -LiteralPath $retiredFrom -PathType Container)) { continue }
+                $hashBytes = $sha1.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($retiredFrom))
+                $actualHash = ([Convert]::ToBase64String($hashBytes) -replace '[^a-zA-Z0-9]+', '').Substring(0, 8)
+                if ($actualHash -cne $expectedHash) { continue }
+
+                $files = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Force -ErrorAction SilentlyContinue)
+                $inUse = $false
+                foreach ($file in $files) {
+                    try {
+                        $stream = [System.IO.File]::Open($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+                        $stream.Dispose()
+                    }
+                    catch {
+                        $inUse = $true
+                        break
+                    }
+                }
+                if ($inUse) {
+                    Write-Host ("      retired npm folder {0} is in use; left in place" -f $dir.Name) -ForegroundColor DarkGray
+                    continue
+                }
+
+                $bytes = ($files | Measure-Object -Property Length -Sum).Sum
+                if (-not $bytes) { $bytes = 0 }
+                try {
+                    Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction Stop
+                    Write-Host ("      removed retired npm folder {0} ({1:N1} MB)" -f $dir.Name, ($bytes / 1MB)) -ForegroundColor DarkGray
+                }
+                catch {
+                    Write-Warning "Could not remove retired npm folder $($dir.FullName): $($_.Exception.Message)"
+                }
+            }
+        }
+    }
+    finally {
+        $sha1.Dispose()
+    }
+}
+
 function Invoke-WingetPackage {
     <#
 .SYNOPSIS
@@ -14240,6 +14326,10 @@ function Invoke-AiUpgrade {
         & $tool.Cmd @($tool.Args)
     }
 
+    # Native updaters that shell out to npm (codex, opencode) can leave npm's
+    # retired package folders behind; sweep them now that the updaters exited.
+    Remove-NpmRetiredPackageDir
+
     # PowerShell modules stage: check and update configured modules (e.g. Pester)
     if ($_AiToolsInternal.PowerShellModules -and (Get-Command Find-Module -ErrorAction SilentlyContinue) -and (Get-Command Update-Module -ErrorAction SilentlyContinue)) {
         Write-UpgradeStage 'PowerShell modules'
@@ -14584,6 +14674,8 @@ function Invoke-AiUpgrade {
     else {
         Write-Warning "npm update failed with exit code $npmExitCode for: $($outdatedPackages -join ', ')"
     }
+    # 'npm up -g' can retire a package folder it then fails to delete.
+    Remove-NpmRetiredPackageDir
     $runCompleted = $true
     }
     finally {

@@ -10,7 +10,7 @@ Describe 'Invoke-AiUpgrade managed packages' {
         )
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-        foreach ($functionName in @('Test-IsAdministrator', 'Get-GlobalNpmInventory', 'Invoke-WingetPackage', 'Invoke-AiUpgrade')) {
+        foreach ($functionName in @('Test-IsAdministrator', 'Get-GlobalNpmInventory', 'Invoke-WingetPackage', 'Remove-NpmRetiredPackageDir', 'Invoke-AiUpgrade')) {
             $functionAst = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -596,6 +596,53 @@ Describe 'Invoke-AiUpgrade managed packages' {
         }
         Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter {
             $Object -eq 'npm-managed packages updated successfully.'
+        }
+    }
+
+    It 'removes unlocked retired npm folders and leaves in-use or foreign ones' {
+        $root = Join-Path ([System.IO.Path]::GetTempPath()) ('aiu-retire-' + [guid]::NewGuid().ToString('N'))
+        $scope = Join-Path $root '@openai'
+        $sha1 = [System.Security.Cryptography.SHA1]::Create()
+        # Same scheme as @npmcli/arborist retire-path.js.
+        $retireName = {
+            param($packagePath)
+            $hashBytes = $sha1.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($packagePath))
+            '.{0}-{1}' -f (Split-Path -Leaf $packagePath), ([Convert]::ToBase64String($hashBytes) -replace '[^a-zA-Z0-9]+', '').Substring(0, 8)
+        }
+        try {
+            foreach ($name in @('codex', 'codex2')) {
+                New-Item -ItemType Directory -Path (Join-Path $scope $name) -Force | Out-Null
+            }
+            $retired = Join-Path $scope (& $retireName (Join-Path $scope 'codex'))
+            $retiredInUse = Join-Path $scope (& $retireName (Join-Path $scope 'codex2'))
+            # Dash-named folder that is not a retire path of an installed package.
+            $foreign = Join-Path $scope '.codex-ABCDEFGH'
+            foreach ($dir in @($retired, $retiredInUse, $foreign)) {
+                New-Item -ItemType Directory -Path $dir -Force | Out-Null
+                Set-Content -LiteralPath (Join-Path $dir 'payload.bin') -Value 'x'
+            }
+
+            $lock = [System.IO.File]::Open((Join-Path $retiredInUse 'payload.bin'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+            try {
+                Remove-NpmRetiredPackageDir -NpmRoot $root
+            }
+            finally {
+                $lock.Dispose()
+            }
+
+            Test-Path -LiteralPath $retired | Should -BeFalse
+            Test-Path -LiteralPath $retiredInUse | Should -BeTrue
+            Test-Path -LiteralPath $foreign | Should -BeTrue
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                $Object -like '      removed retired npm folder .codex-*'
+            }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+                $Object -like '*is in use; left in place*'
+            }
+        }
+        finally {
+            $sha1.Dispose()
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
 }
