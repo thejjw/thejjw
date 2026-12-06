@@ -14559,12 +14559,12 @@ function Invoke-AiUpgrade {
 
     $npmArgs = @('up', '-g') + $outdatedPackages
     Write-Host ">>> npm: npm $($npmArgs -join ' ')" -ForegroundColor Cyan
-    # Capture and echo npm's streams so its allowScripts warning can be
-    # reported: npm 12+ blocks dependency install scripts by default, so an
-    # update can exit 0 while leaving native/binary packages unbuilt.
-    $npmOutput = @(& npm @npmArgs 2>&1)
+    # Stream npm's output while collecting it, so a long 'npm up -g' is never
+    # silent, and so its allowScripts warning can be reported: npm 12+ blocks
+    # dependency install scripts by default, so an update can exit 0 while
+    # leaving native/binary packages unbuilt.
+    $npmOutput = @(& npm @npmArgs 2>&1 | ForEach-Object { Write-Host "$_"; $_ })
     $npmExitCode = $LASTEXITCODE
-    foreach ($line in $npmOutput) { Write-Host "$line" }
     $skippedScriptPackages = @(
         $npmOutput |
             Where-Object { "$_" -match 'install-scripts' } |
