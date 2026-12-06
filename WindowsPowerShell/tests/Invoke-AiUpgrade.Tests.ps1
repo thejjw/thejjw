@@ -645,4 +645,19 @@ Describe 'Invoke-AiUpgrade managed packages' {
             Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
+
+    It 'reports a retired folder sweep failure without throwing' {
+        $root = Join-Path ([System.IO.Path]::GetTempPath()) ('aiu-retire-fail-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        Mock Get-ChildItem { throw 'enumeration exploded' }
+        try {
+            { Remove-NpmRetiredPackageDir -NpmRoot $root } | Should -Not -Throw
+        }
+        finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+            $Object -like '*retired npm folder sweep skipped: *enumeration exploded*'
+        }
+    }
 }

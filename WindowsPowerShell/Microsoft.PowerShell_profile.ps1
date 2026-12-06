@@ -12313,7 +12313,8 @@ function Remove-NpmRetiredPackageDir {
     leaks hundreds of MB per run. This removes only folders that are provably
     such a retire path (name and hash match npm's scheme, and the sibling
     package folder exists again) and whose files are all unlocked. Anything
-    else, including a folder that is still in use, is left alone.
+    else, including a folder that is still in use, is left alone. Never throws:
+    any failure is reported and ignored, so cleanup cannot fail the caller's run.
 .PARAMETER NpmRoot
     Global node_modules folder to sweep. Defaults to 'npm root -g'.
 .OUTPUTS
@@ -12325,16 +12326,16 @@ function Remove-NpmRetiredPackageDir {
     [CmdletBinding()]
     param([string]$NpmRoot)
 
-    if (-not $NpmRoot) {
-        if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { return }
-        $rootOutput = @(& npm root -g 2>$null)
-        if ($rootOutput.Count -eq 0) { return }
-        $NpmRoot = "$($rootOutput[0])".Trim()
-    }
-    if (-not (Test-Path -LiteralPath $NpmRoot -PathType Container)) { return }
-
     $sha1 = [System.Security.Cryptography.SHA1]::Create()
     try {
+        if (-not $NpmRoot) {
+            if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { return }
+            $rootOutput = @(& npm root -g 2>$null)
+            if ($rootOutput.Count -eq 0) { return }
+            $NpmRoot = "$($rootOutput[0])".Trim()
+        }
+        if (-not (Test-Path -LiteralPath $NpmRoot -PathType Container)) { return }
+
         # A retired folder sits next to the package it was retired from, so the
         # global root and every scope folder have to be scanned.
         $parents = @($NpmRoot)
@@ -12380,6 +12381,10 @@ function Remove-NpmRetiredPackageDir {
                 }
             }
         }
+    }
+    catch {
+        # Best effort: junk cleanup must never fail the caller's run.
+        Write-Host ("      retired npm folder sweep skipped: {0}" -f $_.Exception.Message) -ForegroundColor DarkGray
     }
     finally {
         $sha1.Dispose()
