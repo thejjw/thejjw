@@ -52,11 +52,11 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirCyberduck = 'cyberduck'; CyberduckVersion = '9.6.0.46406'; FileCyberduckInstaller = 'Cyberduck-Installer-9.6.0.46406.exe'; FileCyberduckDuck = 'duck_9.6.0.46406_amd64.deb'; FileCyberduckDuckRpm = 'duck-9.6.0.46406-1.x86_64.rpm'
                 DirTabby = 'tabby'; TabbyVersion = '1.0.238'; FileTabbyZip = 'tabby-1.0.238-portable-x64.zip'; FileTabbyDeb = 'tabby-1.0.238-linux-x64.deb'; FileTabbyRpm = 'tabby-1.0.238-linux-x64.rpm'
                 DirGolang = 'golang'; GoVersion = '1.27.4'; GoReleased = '2026-11-10'; GoUrlBase = 'https://go.dev/dl/'; FileGoWindows = 'go1.27.4.windows-amd64.zip'; FileGoLinux = 'go1.27.4.linux-amd64.tar.gz'; GoWindowsSha256 = '178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e'; GoLinuxSha256 = '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840'
-                DirNodeJs = 'nodejs'; NodeVersion = '26.13.1'; NodeLtsName = 'Lithium'; NodeReleased = '2026-11-10'; NodeUrlBase = 'https://nodejs.org/dist/v26.13.1/'; NodeSumsUrl = 'https://nodejs.org/dist/v26.13.1/SHASUMS256.txt'; FileNodeWindows = 'node-v26.13.1-win-x64.zip'; FileNodeLinux = 'node-v26.13.1-linux-x64.tar.gz'; FileNodeSums = 'SHASUMS256-node-v26.13.1.txt'; NodeWindowsSha256 = 'e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7'; NodeLinuxSha256 = '518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778'
+                DirNodeJs = 'nodejs'; NodeVersion = '26.14.0'; NodeLtsName = 'Lithium'; NodeReleased = '2026-11-30'; NodeUrlBase = 'https://nodejs.org/dist/v26.14.0/'; NodeSumsUrl = 'https://nodejs.org/dist/v26.14.0/SHASUMS256.txt'; FileNodeWindows = 'node-v26.14.0-win-x64.zip'; FileNodeLinux = 'node-v26.14.0-linux-x64.tar.gz'; FileNodeSums = 'SHASUMS256-node-v26.14.0.txt'; NodeWindowsSha256 = '3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c'; NodeLinuxSha256 = 'a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c'
                 DirTigerVnc = 'tigervnc'; TigerVncVersion = '1.16.2'; TigerVncReleased = '2026-03-26'; TigerVncUrlBase = 'https://sourceforge.net/projects/tigervnc/files/stable/1.16.2/'; FileTigerVncWindows = 'vncviewer64-1.16.2.exe'; FileTigerVncLinux = 'tigervnc-1.16.2.x86_64.tar.gz'; TigerVncViewerSha256 = '58396d99556026da6b906c9ed51ad6cb5c840cc3fb65e53653c52ca5a80bfad9'; TigerVncLinuxSha256 = '5b70c84baefc09a030cfc78315c34ccb55b2a0dde4092b7da67a1962c5f0dea6'
-                DirUltraVnc = 'ultravnc'; UltraVncVersion = '1.8.3.2'; UltraVncReleased = '2026-11-08'; UltraVncUrlBase = 'https://uvnc.eu/download/1800/'; FileUltraVncZip = 'UltraVNC_1832.zip'; FileUltraVncInstaller = 'UltraVNC_1832_x64_Setup.exe'; UltraVncZipSha256 = '8984e920169238de2a878ca3af71b7b8ac4feb3bbe295916dcd3ff1219456aad'; UltraVncInstallerSha256 = 'ae1bb545c59e082620997d98589e3aef871e71494cb100144c95608c8323b4f7'
+                DirUltraVnc = 'ultravnc'; UltraVncVersion = '1.8.3.4'; UltraVncReleased = '2026-11-24'; UltraVncUrlBase = 'https://uvnc.eu/download/1800/'; FileUltraVncZip = 'UltraVNC_1834.zip'; FileUltraVncInstaller = 'UltraVNC_1834_x64_Setup.exe'; UltraVncZipSha256 = '9d38bde8c23af5950809948c06910e05fbfc908bd9593118dea060e74470a323'; UltraVncInstallerSha256 = '3efc59a8ceb362813869d27f7839a580e4f18b5297eeb3c95452dcd31d8eedab'
                 DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
-                DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.7.0esr'; FirefoxFallbackReleased = '2026-11-10'; ImgBurnReleased = '2013-06-16'
+                DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.8.0esr'; FirefoxFallbackReleased = '2026-11-24'; ImgBurnReleased = '2013-06-16'
                 DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'; FontVersion = '2.004'; FontReleased = '2021-04-30'
                 DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.7'; LlamaFileReleased = '2026-12-04'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/63665790973b3c12a799a450b1b9570be72f1eba/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.7'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
                 FileLlamaFileGemma = 'gemma-4-E4B-it-Q5_K_M.llamafile'; FileLlamaFileGemmaGguf = 'gemma-4-E4B-it-Q5_K_M.gguf'; FileLlamaFileGemmaMmproj = '6d521435bed84c9aade3685f4bc3bce5898dec2b1f1d17f7452ebfaeedc375fb.gguf'
@@ -111,9 +111,9 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'wires the stable Clonezilla checksum sidecar' {
-            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.3-37-amd64.iso' } | Select-Object -First 1
+            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-3-amd64.iso' } | Select-Object -First 1
             $clone.SidecarUrl | Should -Be 'https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT'
-            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.3-37.txt'
+            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-3.txt'
             $hiren = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64.iso' } | Select-Object -First 1
             $hiren.SidecarUrl | Should -BeNullOrEmpty
             $hiren.SidecarName | Should -BeNullOrEmpty
@@ -956,7 +956,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $node) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://nodejs\.org/dist/v26\.13\.1/node-v26\.13\.1-(win-x64\.zip|linux-x64\.tar\.gz)$'
+                $row.Url | Should -Match '^https://nodejs\.org/dist/v26\.14\.0/node-v26\.14\.0-(win-x64\.zip|linux-x64\.tar\.gz)$'
                 $row.SidecarUrl | Should -Be $script:NodeSumsUrl
                 $row.SidecarName | Should -Be $script:FileNodeSums
             }
@@ -1165,13 +1165,14 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $ultra) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://uvnc\.eu/download/1800/UltraVNC_1832(_x64_Setup\.exe|\.zip)$'
+                $row.Url | Should -Match '^https://uvnc\.eu/download/1800/UltraVNC_1834(_x64_Setup\.exe|\.zip)$'
                 $row.SidecarName | Should -BeNullOrEmpty
             }
             $ultra.FileName | Should -Contain $script:FileUltraVncZip
             $ultra.FileName | Should -Contain $script:FileUltraVncInstaller
             foreach ($row in $tiger) { $row.Check | Should -Match '/download into' }
-            foreach ($row in $ultra) { $row.Released | Should -Match '2026-11-08' }
+            foreach ($row in $ultra) { $row.Released | Should -Match '2026-11-24' }
+            foreach ($row in $ultra) { $row.Check | Should -Match 'First-download pin' }
         }
 
         It 'builds the TigerVNC readme with the X11-only Linux path' {
@@ -1216,6 +1217,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'SecureVNCPlugin64\.dsm'
             $text | Should -Match 'wpeutil InitializeNetwork'
             $text | Should -Match 'MS-Logon II'
+            $text | Should -Match 'first-download values'
             $text | Should -Match 'plink -R'
             $text | Should -Match 'netsh advfirewall'
             $text | Should -Match 'Allow Loopback Connections'
@@ -1659,14 +1661,14 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves FIREFOX_ESR live and builds the win64 en-US URL' {
-            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.8.0esr' } }
+            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
             $release = Get-FirefoxEsrRelease
             $release.Source | Should -Be 'live'
-            $release.Version | Should -Be '153.8.0esr'
-            $release.FileName | Should -Be 'Firefox Setup 153.8.0esr.exe'
-            $release.Url | Should -Be 'https://ftp.mozilla.org/pub/firefox/releases/153.8.0esr/win64/en-US/Firefox%20Setup%20153.8.0esr.exe'
-            $release.ChecksumUrl | Should -Be 'https://ftp.mozilla.org/pub/firefox/releases/153.8.0esr/SHA256SUMS'
-            $release.ChecksumPath | Should -Be 'win64/en-US/Firefox Setup 153.8.0esr.exe'
+            $release.Version | Should -Be '153.9.0esr'
+            $release.FileName | Should -Be 'Firefox Setup 153.9.0esr.exe'
+            $release.Url | Should -Be 'https://ftp.mozilla.org/pub/firefox/releases/153.9.0esr/win64/en-US/Firefox%20Setup%20153.9.0esr.exe'
+            $release.ChecksumUrl | Should -Be 'https://ftp.mozilla.org/pub/firefox/releases/153.9.0esr/SHA256SUMS'
+            $release.ChecksumPath | Should -Be 'win64/en-US/Firefox Setup 153.9.0esr.exe'
         }
 
         It 'falls back to the pinned release when metadata fails' {
@@ -1675,8 +1677,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $release.Source | Should -Be 'fallback'
             $release.Version | Should -Be $script:FirefoxFallbackVersion
             $release.FallbackHash | Should -Be $script:FirefoxFallbackSha256
-            $release.Url | Should -Match '153\.7\.0esr/win64/en-US/Firefox%20Setup%20153\.7\.0esr\.exe$'
-            $release.ChecksumPath | Should -Be 'win64/en-US/Firefox Setup 153.7.0esr.exe'
+            $release.Url | Should -Match '153\.8\.0esr/win64/en-US/Firefox%20Setup%20153\.8\.0esr\.exe$'
+            $release.ChecksumPath | Should -Be 'win64/en-US/Firefox Setup 153.8.0esr.exe'
         }
 
         It 'accepts a two-component FIREFOX_ESR version' {
@@ -1688,7 +1690,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'falls back when FIREFOX_ESR is malformed' {
-            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.8' } }
+            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.9' } }
             (Get-FirefoxEsrRelease).Source | Should -Be 'fallback'
         }
 
@@ -1699,24 +1701,24 @@ Describe 'Prepare-PcRecovery.ps1' {
 
         It 'extracts the live installer hash from SHA256SUMS' {
             $script:liveHash = 'ab' * 32
-            Mock Invoke-WebText { "$script:liveHash  win64/en-US/Firefox Setup 153.8.0esr.exe" }
-            Get-FirefoxEsrHash -ChecksumUrl 'https://example.invalid/SHA256SUMS' -ChecksumPath 'win64/en-US/Firefox Setup 153.8.0esr.exe' | Should -Be $script:liveHash
+            Mock Invoke-WebText { "$script:liveHash  win64/en-US/Firefox Setup 153.9.0esr.exe" }
+            Get-FirefoxEsrHash -ChecksumUrl 'https://example.invalid/SHA256SUMS' -ChecksumPath 'win64/en-US/Firefox Setup 153.9.0esr.exe' | Should -Be $script:liveHash
         }
 
         It 'downloads the live ESR and records the verified release' {
             Reset-State
             $root = Join-Path $TestDrive 'firefox-live'
             $script:liveHash = 'cd' * 32
-            Mock Invoke-RestMethod -ParameterFilter { $Uri -eq $script:FirefoxVersionsUrl } { [pscustomobject]@{ FIREFOX_ESR = '153.8.0esr' } }
-            Mock Invoke-RestMethod -ParameterFilter { $Uri -eq $script:FirefoxJsonUrl } { [pscustomobject]@{ releases = [pscustomobject]@{ 'firefox-153.8.0esr' = [pscustomobject]@{ date = '2026-11-10' } } } }
-            Mock Invoke-WebText { "$script:liveHash  win64/en-US/Firefox Setup 153.8.0esr.exe" }
-            (Get-FirefoxEsrHash -ChecksumUrl 'https://example.invalid/SHA256SUMS' -ChecksumPath 'win64/en-US/Firefox Setup 153.8.0esr.exe') | Should -Be $script:liveHash
+            Mock Invoke-RestMethod -ParameterFilter { $Uri -eq $script:FirefoxVersionsUrl } { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
+            Mock Invoke-RestMethod -ParameterFilter { $Uri -eq $script:FirefoxJsonUrl } { [pscustomobject]@{ releases = [pscustomobject]@{ 'firefox-153.9.0esr' = [pscustomobject]@{ date = '2026-11-10' } } } }
+            Mock Invoke-WebText { "$script:liveHash  win64/en-US/Firefox Setup 153.9.0esr.exe" }
+            (Get-FirefoxEsrHash -ChecksumUrl 'https://example.invalid/SHA256SUMS' -ChecksumPath 'win64/en-US/Firefox Setup 153.9.0esr.exe') | Should -Be $script:liveHash
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
             Should -Invoke -CommandName Save-VerifiedFile -Times 1 -Exactly -ParameterFilter {
-                $ExpectedHash -eq $script:liveHash -and $Url -like '*153.8.0esr/win64/en-US/*'
+                $ExpectedHash -eq $script:liveHash -and $Url -like '*153.9.0esr/win64/en-US/*'
             }
-            $script:FirefoxRelease.Version | Should -Be '153.8.0esr'
+            $script:FirefoxRelease.Version | Should -Be '153.9.0esr'
             $script:FirefoxRelease.Source | Should -Be 'live'
             $script:FirefoxRelease.Hash | Should -Be $script:liveHash
             $script:FirefoxRelease.Released | Should -Be '2026-11-10'
@@ -1729,12 +1731,12 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'uses the pinned fallback when the checksum entry is missing' {
             Reset-State
             $root = Join-Path $TestDrive 'firefox-nosum'
-            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.8.0esr' } }
+            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
             Mock Invoke-WebText { 'deadbeef  win64/en-US/other.exe' }
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
             Should -Invoke -CommandName Save-VerifiedFile -Times 1 -Exactly -ParameterFilter {
-                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.7.0esr/win64/en-US/*'
+                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.8.0esr/win64/en-US/*'
             }
             $script:FirefoxRelease.Source | Should -Be 'fallback'
             $script:FirefoxRelease.Version | Should -Be $script:FirefoxFallbackVersion
@@ -1749,7 +1751,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
             Should -Invoke -CommandName Save-VerifiedFile -Times 1 -Exactly -ParameterFilter {
-                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.7.0esr/win64/en-US/*'
+                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.8.0esr/win64/en-US/*'
             }
             $script:FirefoxRelease.Source | Should -Be 'fallback'
             $script:FirefoxRelease.Hash | Should -Be $script:FirefoxFallbackSha256
@@ -1760,12 +1762,12 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'falls back when the checksum list cannot be downloaded' {
             Reset-State
             $root = Join-Path $TestDrive 'firefox-nosums'
-            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.8.0esr' } }
+            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
             Mock Invoke-WebText { throw 'offline' }
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
             Should -Invoke -CommandName Save-VerifiedFile -Times 1 -Exactly -ParameterFilter {
-                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.7.0esr/win64/en-US/*'
+                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.8.0esr/win64/en-US/*'
             }
             $script:FirefoxRelease.Source | Should -Be 'fallback'
             $script:Failures.Count | Should -Be 0
@@ -1774,8 +1776,8 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'leaves the release state empty when the download is not produced' {
             Reset-State
             $root = Join-Path $TestDrive 'firefox-nodownload'
-            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.8.0esr' } }
-            Mock Invoke-WebText { ('ab' * 32) + '  win64/en-US/Firefox Setup 153.8.0esr.exe' }
+            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
+            Mock Invoke-WebText { ('ab' * 32) + '  win64/en-US/Firefox Setup 153.9.0esr.exe' }
             Mock Save-VerifiedFile { return $false }
             Save-FirefoxEsr -Root $root | Should -BeFalse
             $script:FirefoxRelease | Should -BeNullOrEmpty
@@ -1839,8 +1841,8 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'does not treat a silent download success as a file' {
             Reset-State
             $root = Join-Path $TestDrive 'firefox-nofile'
-            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.8.0esr' } }
-            Mock Invoke-WebText { ('ab' * 32) + '  win64/en-US/Firefox Setup 153.8.0esr.exe' }
+            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
+            Mock Invoke-WebText { ('ab' * 32) + '  win64/en-US/Firefox Setup 153.9.0esr.exe' }
             Mock Save-VerifiedFile { return $true }
             Save-FirefoxEsr -Root $root | Should -BeFalse
             $script:Failures.Name | Should -Contain 'Firefox ESR'
@@ -1918,12 +1920,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'ff-block-live'
             $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
-            $file = Join-Path $dir 'Firefox Setup 153.8.0esr.exe'
+            $file = Join-Path $dir 'Firefox Setup 153.9.0esr.exe'
             Set-Content -LiteralPath $file -Value 'firefox' -NoNewline
             $hash = 'ab' * 32
             $script:FirefoxRelease = [pscustomobject]@{
-                Version = '153.8.0esr'
-                FileName = 'Firefox Setup 153.8.0esr.exe'
+                Version = '153.9.0esr'
+                FileName = 'Firefox Setup 153.9.0esr.exe'
                 Url = 'https://example.invalid/firefox.exe'
                 Hash = $hash
                 Source = 'live'
@@ -1941,13 +1943,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'ff-block-leftover'
             $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
-            $verifiedFile = Join-Path $dir 'Firefox Setup 153.7.0esr.exe'
+            $verifiedFile = Join-Path $dir 'Firefox Setup 153.8.0esr.exe'
             Set-Content -LiteralPath $verifiedFile -Value 'verified' -NoNewline
-            Set-Content -LiteralPath (Join-Path $dir 'Firefox Setup 153.8.0esr.exe') -Value 'leftover' -NoNewline
+            Set-Content -LiteralPath (Join-Path $dir 'Firefox Setup 153.9.0esr.exe') -Value 'leftover' -NoNewline
             $hash = 'ef' * 32
             $script:FirefoxRelease = [pscustomobject]@{
-                Version = '153.7.0esr'
-                FileName = 'Firefox Setup 153.7.0esr.exe'
+                Version = '153.8.0esr'
+                FileName = 'Firefox Setup 153.8.0esr.exe'
                 Url = 'https://example.invalid/firefox.exe'
                 Hash = $hash
                 Source = 'live'
@@ -1955,8 +1957,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
             $script:VerifiedHashes[$verifiedFile] = $hash
             $block = Get-FirefoxContentBlock -Root $root
-            $block | Should -Match 'Firefox Setup 153\.7\.0esr\.exe'
             $block | Should -Match 'Firefox Setup 153\.8\.0esr\.exe'
+            $block | Should -Match 'Firefox Setup 153\.9\.0esr\.exe'
             $block | Should -Match 'other installer, not verified this run'
             $block | Should -Match 'SHA-256 \(verified this run\)'
         }
@@ -1966,12 +1968,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'ff-block-fallback'
             $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
-            $file = Join-Path $dir 'Firefox Setup 153.7.0esr.exe'
+            $file = Join-Path $dir 'Firefox Setup 153.8.0esr.exe'
             Set-Content -LiteralPath $file -Value 'firefox' -NoNewline
             $hash = 'cd' * 32
             $script:FirefoxRelease = [pscustomobject]@{
-                Version = '153.7.0esr'
-                FileName = 'Firefox Setup 153.7.0esr.exe'
+                Version = '153.8.0esr'
+                FileName = 'Firefox Setup 153.8.0esr.exe'
                 Url = 'https://example.invalid/firefox.exe'
                 Hash = $hash
                 Source = 'fallback'
@@ -1990,12 +1992,12 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $root = 'ff-rel'
                 $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
                 New-Item -ItemType Directory -Path $dir -Force | Out-Null
-                $verified = Join-Path $dir 'Firefox Setup 153.7.0esr.exe'
+                $verified = Join-Path $dir 'Firefox Setup 153.8.0esr.exe'
                 Set-Content -LiteralPath $verified -Value 'verified' -NoNewline
                 $hash = 'ef' * 32
                 $script:FirefoxRelease = [pscustomobject]@{
-                    Version = '153.7.0esr'
-                    FileName = 'Firefox Setup 153.7.0esr.exe'
+                    Version = '153.8.0esr'
+                    FileName = 'Firefox Setup 153.8.0esr.exe'
                     Url = 'https://example.invalid/firefox.exe'
                     Hash = $hash
                     Source = 'live'
@@ -2003,7 +2005,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 }
                 $script:VerifiedHashes[$verified] = $hash
                 $block = Get-FirefoxContentBlock -Root $root
-                ([regex]::Matches($block, [regex]::Escape('Firefox Setup 153.7.0esr.exe'))).Count | Should -Be 1
+                ([regex]::Matches($block, [regex]::Escape('Firefox Setup 153.8.0esr.exe'))).Count | Should -Be 1
                 $block | Should -Not -Match 'other installer'
             } finally {
                 Pop-Location
@@ -2015,7 +2017,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'ff-block-unverified'
             $dir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path $dir 'Firefox Setup 153.8.0esr.exe') -Value 'firefox' -NoNewline
+            Set-Content -LiteralPath (Join-Path $dir 'Firefox Setup 153.9.0esr.exe') -Value 'firefox' -NoNewline
             $block = Get-FirefoxContentBlock -Root $root
             $block | Should -Match 'present, not verified this run'
             $block | Should -Match 'Bytes on disk'
@@ -2067,9 +2069,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'python').Released | Should -Be 'October 2026'
             (Get-TopicReadmeMeta -Topic '7zip').Released | Should -Be 'November 2026'
             (Get-TopicReadmeMeta -Topic 'golang').Released | Should -Be '2026-11-10'
-            (Get-TopicReadmeMeta -Topic 'nodejs').Released | Should -Be '2026-11-10'
+            (Get-TopicReadmeMeta -Topic 'nodejs').Released | Should -Be '2026-11-30'
             (Get-TopicReadmeMeta -Topic 'tigervnc').Released | Should -Be '2026-03-26'
-            (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be '2026-11-08'
+            (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be '2026-11-24'
             (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be '2013-06-16'
             (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-12-04'
             (Get-TopicReadmeMeta -Topic 'libarchive').Version | Should -Be 'not verified this run'
@@ -2123,15 +2125,15 @@ Describe 'Prepare-PcRecovery.ps1' {
 
         It 'labels staged, resolved, and unresolved Firefox states' {
             Reset-State
-            $script:FirefoxRelease = [pscustomobject]@{ Version = '153.8.0esr'; Released = '2026-11-10'; Url = 'https://example.invalid/x'; Source = 'live' }
+            $script:FirefoxRelease = [pscustomobject]@{ Version = '153.9.0esr'; Released = '2026-11-10'; Url = 'https://example.invalid/x'; Source = 'live' }
             $m = Get-FirefoxReadmeMeta
-            $m.Version | Should -Be '153.8.0esr'
+            $m.Version | Should -Be '153.9.0esr'
             $m.Released | Should -Be '2026-11-10'
             $m.Note | Should -Be ''
             $script:FirefoxRelease = $null
-            $script:FirefoxResolved = [pscustomobject]@{ Version = '153.8.0esr'; Released = '2026-11-10'; Url = 'https://example.invalid/x'; Source = 'live' }
+            $script:FirefoxResolved = [pscustomobject]@{ Version = '153.9.0esr'; Released = '2026-11-10'; Url = 'https://example.invalid/x'; Source = 'live' }
             $m = Get-FirefoxReadmeMeta
-            $m.Version | Should -Be '153.8.0esr'
+            $m.Version | Should -Be '153.9.0esr'
             $m.Note | Should -Match 'not staged'
             $m.Note | Should -Match 're-run online'
             $m.Note | Should -Match 'earlier runs may remain'
@@ -2144,8 +2146,8 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'uses the per-release Firefox date and tolerates its lookup failure' {
-            Mock Invoke-RestMethod -ParameterFilter { $Uri -eq $script:FirefoxVersionsUrl } { [pscustomobject]@{ FIREFOX_ESR = '153.8.0esr' } }
-            Mock Invoke-RestMethod -ParameterFilter { $Uri -eq $script:FirefoxJsonUrl } { [pscustomobject]@{ releases = [pscustomobject]@{ 'firefox-153.8.0esr' = [pscustomobject]@{ date = '2026-11-10' } } } }
+            Mock Invoke-RestMethod -ParameterFilter { $Uri -eq $script:FirefoxVersionsUrl } { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
+            Mock Invoke-RestMethod -ParameterFilter { $Uri -eq $script:FirefoxJsonUrl } { [pscustomobject]@{ releases = [pscustomobject]@{ 'firefox-153.9.0esr' = [pscustomobject]@{ date = '2026-11-10' } } } }
             $release = Get-FirefoxEsrRelease
             $release.Source | Should -Be 'live'
             $release.Released | Should -Be '2026-11-10'
@@ -2170,7 +2172,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Reset-State
             $stamp = '2026-11-16 00:00 UTC'
             $script:CopypartyRows = @([pscustomobject]@{ FileName = $script:FileCopypartySfx; Tag = 'v1.20.26'; PublishedAt = '2026-10-01' })
-            $script:FirefoxRelease = [pscustomobject]@{ Version = '153.8.0esr'; Released = '2026-11-10'; Url = 'https://example.invalid/x'; Source = 'live' }
+            $script:FirefoxRelease = [pscustomobject]@{ Version = '153.9.0esr'; Released = '2026-11-10'; Url = 'https://example.invalid/x'; Source = 'live' }
             $texts = @(
                 (Get-CopypartyReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-PythonReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
@@ -2689,7 +2691,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText | Should -Match 'Tiny11 ISO \(not present\)'
             $contentText | Should -Match '04-etc\\copyparty\\copyparty\.exe'
             $contentText | Should -Match '04-etc\\imgburn\\bin\\ImgBurn\.exe'
-            $contentText | Should -Match '04-etc\\firefox\\Firefox Setup 153\.7\.0esr\.exe'
+            $contentText | Should -Match '04-etc\\firefox\\Firefox Setup 153\.8\.0esr\.exe'
             $contentText | Should -Match '04-etc\\fonts\\NotoSansMonoCJKkr-Regular\.otf'
             $contentText | Should -Match '04-etc\\fonts\\OFL\.txt'
             $fontsDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'fonts'
@@ -2704,13 +2706,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText | Should -Match '04-etc\\python\\python-3\.15\.2-embed-amd64\.zip'
             $contentText | Should -Match '04-etc\\golang\\go1\.27\.4\.windows-amd64\.zip'
             $contentText | Should -Match '04-etc\\golang\\go1\.27\.4\.linux-amd64\.tar\.gz'
-            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.13\.1-win-x64\.zip'
-            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.13\.1-linux-x64\.tar\.gz'
-            $contentText | Should -Match 'Checksum file \(shipped alongside\): SHASUMS256-node-v26\.13\.1\.txt'
+            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.14\.0-win-x64\.zip'
+            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.14\.0-linux-x64\.tar\.gz'
+            $contentText | Should -Match 'Checksum file \(shipped alongside\): SHASUMS256-node-v26\.14\.0\.txt'
             $contentText | Should -Match '04-etc\\tigervnc\\vncviewer64-1\.16\.2\.exe'
             $contentText | Should -Match '04-etc\\tigervnc\\tigervnc-1\.16\.2\.x86_64\.tar\.gz'
-            $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1832\.zip'
-            $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1832_x64_Setup\.exe'
+            $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1834\.zip'
+            $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1834_x64_Setup\.exe'
             $contentText | Should -Match '04-etc\\7zip\\7z2606-x64\.exe'
             $contentText | Should -Match '04-etc\\7zip\\7z2606-extra\.7z'
             $contentText | Should -Match '04-etc\\7zip\\7zr-2606\.exe'
