@@ -2667,7 +2667,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $winScpText | Should -Match '/script=job\.txt'
             $winScpText | Should -Match 'Tools > Clean Up'
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\\.'
+            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+mtr\\, nmap\\, testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
