@@ -651,7 +651,8 @@ STRUCTURE
                         Windows), vcredist\ (Microsoft Visual C++
                         Redistributable x64 and x86), curl\ (static cURL for
                         Windows and Linux), busybox\ (static BusyBox for Linux
-                        x64; its tar reads .tar.xz without a system xz).
+                        x64; its tar reads .tar.xz without a system xz),
+                        mtr\, nmap\, and testssl\ (network diagnostics).
   content\README.txt    Per-folder contents, sizes, and re-verify notes.
 
 WINDOWS 11 ISO
@@ -760,7 +761,8 @@ FOLDERS
   04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
-                 winscp\, libarchive\, vcredist\, curl\, busybox\.
+                 winscp\, libarchive\, vcredist\, curl\, busybox\,
+                 mtr\, nmap\, testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
