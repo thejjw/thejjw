@@ -181,6 +181,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmap.Url | Should -Be 'https://nmap.org/dist/nmap-7.993-setup.exe'
             $nmap.HashKind | Should -Be 'Pinned'
             $nmap.Hash | Should -Be '22e5928d1738a1b94ffd3643014f52cb87d467dbec4cff9e5f721fe0b3782f1b'
+            $nmap.Signer | Should -Be 'CN=Nmap Software LLC'
+            $nmap.SignerIssuer | Should -Be 'CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1'
+            $linuxNmap = $rows | Where-Object FileName -eq 'nmap-7.993-x86_64-linux-musl.tar.gz'
+            $linuxNmap.HashKind | Should -Be 'Pinned'
+            $linuxNmap.Hash | Should -Be '8da0279a1ba071151fe0e65821573a67b6703b1fc9b734cb6886748a3805986f'
+            $linuxNmap.Url | Should -Be 'https://github.com/thejjw/nmap-static/releases/download/v7.993-1/nmap-7.993-x86_64-linux-musl.tar.gz'
         }
     }
 
