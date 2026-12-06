@@ -157,6 +157,20 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'network diagnostics catalog' {
+        It 'pins the complete testssl distribution and the official Nmap installer' {
+            $rows = @(Get-RecoveryCatalog | Where-Object Category -in '04-etc\testssl', '04-etc\nmap')
+            $testssl = $rows | Where-Object FileName -eq 'testssl.sh-3.2.5.tar.gz'
+            $testssl.Url | Should -Match '/tar.gz/4f17be931a9d60f3f987975aea8221f1a8eaf7aa$'
+            $testssl.HashKind | Should -Be 'Pinned'
+            $testssl.Hash | Should -Be 'e1daa4b9136825d32e77a70cfc08faf95852a1862732e52b7bc1f6dd6d6f6c30'
+            $nmap = $rows | Where-Object FileName -eq 'nmap-7.993-setup.exe'
+            $nmap.Url | Should -Be 'https://nmap.org/dist/nmap-7.993-setup.exe'
+            $nmap.HashKind | Should -Be 'Pinned'
+            $nmap.Hash | Should -Be '22e5928d1738a1b94ffd3643014f52cb87d467dbec4cff9e5f721fe0b3782f1b'
+        }
+    }
+
     Context 'download engine' {
         It 'preserves the installed llamafile after a failed or mismatched download' -TestCases @(
             @{ TransferSucceeds = $false }
