@@ -919,6 +919,60 @@ MISC_EOF
 fi
 
 # ---------------------------------------------------------------------------
+# tcping - embed a /dev/tcp probe only when no tcping executable exists
+# ---------------------------------------------------------------------------
+# >>> tcping profile installer >>>
+TCPING_MARKER="# >>> tcping >>>"
+
+if $FORCE_REINSTALL; then
+  remove_profile_section "$PROFILE" "# >>> tcping >>>" "# <<< tcping <<<"
+fi
+
+# type -P searches PATH only, so an exported function cannot mask the check.
+if type -P tcping >/dev/null 2>&1; then
+  echo "tcping: executable found on PATH -- skipping shell function"
+elif grep -qF "$TCPING_MARKER" "$PROFILE" 2>/dev/null; then
+  echo "tcping: already in $PROFILE -- skipping"
+else
+  cat >> "$PROFILE" << 'TCPING_EOF'
+
+# >>> tcping >>>
+# tcping - check whether HOST:PORT accepts a TCP connection.
+#   tcping HOST PORT [TIMEOUT_SECONDS]   (default timeout: 3)
+# Uses bash's /dev/tcp; requires timeout(1) or gtimeout(1).
+tcping() {
+  local host="${1:-}" port="${2:-}" seconds="${3:-3}" timeout_cmd
+
+  if [[ -z "$host" || -z "$port" ]]; then
+    echo "Usage: tcping HOST PORT [TIMEOUT_SECONDS]" >&2
+    return 2
+  fi
+
+  if command -v timeout >/dev/null 2>&1; then
+    timeout_cmd=timeout
+  elif command -v gtimeout >/dev/null 2>&1; then
+    timeout_cmd=gtimeout
+  else
+    echo "tcping: timeout(1) is required (install coreutils)" >&2
+    return 1
+  fi
+
+  # Pass host/port as positional parameters so shell metacharacters stay inert.
+  if "$timeout_cmd" "$seconds" bash -c 'cat < /dev/null > "/dev/tcp/$1/$2"' \
+      _ "$host" "$port" 2>/dev/null; then
+    printf '%s:%s OPEN\n' "$host" "$port"
+  else
+    printf '%s:%s CLOSED\n' "$host" "$port"
+  fi
+}
+# <<< tcping <<<
+TCPING_EOF
+
+  echo "tcping: added to $PROFILE"
+fi
+# <<< tcping profile installer <<<
+
+# ---------------------------------------------------------------------------
 # Windows Terminal CWD integration - embed into shell profile if not present
 # Note: If Windows Terminal does not inherit CWD on duplicate tab / split pane,
 # use wsl.exe directly in settings.json (e.g. "commandline": "wsl.exe -d Ubuntu")
