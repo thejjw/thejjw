@@ -656,6 +656,67 @@ else
   fi
 fi
 
+# >>> AVIF runtime >>>
+# Older libavif packages may provide avifenc without the animation quality flags.
+check_avif_encoder() {
+  local help option
+  help=$(avifenc --help 2>&1) || return 1
+  for option in --qcolor --qalpha --repetition-count --duration --timescale; do
+    if [[ "$help" != *"$option"* ]]; then
+      echo "AVIF: avifenc lacks $option; install a newer libavif CLI" >&2
+      return 1
+    fi
+  done
+}
+
+# Install the optional archive tools after the base packages (including webp).
+install_avif_tools() {
+  local tool need_avif=false
+  if $FORCE_REINSTALL || ! command -v avifdec >/dev/null ||
+     ! check_avif_encoder 2>/dev/null; then
+    need_avif=true
+  fi
+
+  if [[ "$(uname -s)" == Darwin ]]; then
+    if command -v brew >/dev/null; then
+      if ! command -v webpmux >/dev/null || ! command -v anim_dump >/dev/null; then
+        brew install webp || return 1
+      fi
+      if ! command -v ffmpeg >/dev/null; then
+        brew install ffmpeg || return 1
+      fi
+      if $need_avif; then
+        if $FORCE_REINSTALL && brew list --versions libavif >/dev/null 2>&1; then
+          brew reinstall libavif || return 1
+        else
+          brew install libavif || return 1
+        fi
+      fi
+    fi
+  elif command -v apt-get >/dev/null; then
+    if ! command -v ffmpeg >/dev/null; then
+      sudo apt-get install -y ffmpeg || return 1
+    fi
+    if $need_avif; then
+      local -a options=()
+      if $FORCE_REINSTALL; then options+=(--reinstall); fi
+      sudo apt-get install -y "${options[@]}" libavif-bin || return 1
+    fi
+  fi
+
+  # Some webp builds omit anim_dump even when webpmux is present.
+  for tool in webpmux anim_dump avifenc avifdec ffmpeg; do
+    if ! command -v "$tool" >/dev/null; then
+      echo "AVIF: missing $tool on PATH" >&2
+      return 1
+    fi
+  done
+  check_avif_encoder
+}
+
+install_avif_tools || echo "AVIF: archive tools unavailable; continuing" >&2
+# <<< AVIF runtime <<<
+
 # age, GnuPG, and terminal pinentry support are default packages. The apt path
 # installs them with PACKAGES; macOS and other Homebrew-based systems install
 # age and GnuPG here. Homebrew's GnuPG formula includes pinentry.
