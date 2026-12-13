@@ -238,6 +238,7 @@ $_AiKeysInternal = @{
         'OPENCODE_GO_API_KEY'
         'AMDRC_API_KEY'
         'QWENCLOUD_PAYG_API_KEY'
+        'CORAL_SUBSCRIPTION_KEY'
     )
     # Aliases stored alongside Names but never prompted for on their own: saving Source
     # writes the same secret to Alias. Loaded like any other entry.

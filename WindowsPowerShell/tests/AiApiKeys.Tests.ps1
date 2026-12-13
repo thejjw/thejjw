@@ -259,6 +259,18 @@ Describe 'AI API key credential helpers' {
         ($_AiKeysInternal.Aliases.Alias -join ',') | Should -Not -Match ([regex]::Escape($deprecatedKimiName))
     }
 
+    It 'registers the CoralBricks subscription key without a metered alias' {
+        # omp keeps coralbricks-subscription separate from metered coralbricks on
+        # purpose (own roster and 1-in-flight slot limit): loading the same secret
+        # under CORAL_API_KEY too would let explicit coralbricks/* traffic bypass
+        # the subscription route. Register CORAL_API_KEY later, on its own, only
+        # for a distinct pay-as-you-go key.
+        $_AiKeysInternal.Names | Should -Contain 'CORAL_SUBSCRIPTION_KEY'
+        $_AiKeysInternal.Names | Should -Not -Contain 'CORAL_API_KEY'
+        $_AiKeysInternal.Aliases.Alias | Should -Not -Contain 'CORAL_API_KEY'
+        $_AiKeysInternal.Aliases.Alias | Should -Not -Contain 'CORAL_SUBSCRIPTION_KEY'
+    }
+
     It 'removes only grouped credentials and clears their process variables' {
         $grouped = [pscustomobject]@{ Resource = 'TEST_GROUPED_API_KEY'; UserName = 'api-key' }
         $unrelated = [pscustomobject]@{ Resource = 'TEST_OTHER_API_KEY'; UserName = 'other-group' }
