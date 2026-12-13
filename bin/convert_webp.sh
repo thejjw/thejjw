@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2025.8 @thejjw
 # --- Script to intelligently convert WebP files ---
-# Uses webpmux for detection, FFmpeg for PNG/MP4, and libwebp + libavif for AVIF.
+# Uses webpmux for detection, FFmpeg for PNG/MP4, and anim_dump + avifenc for AVIF.
 
 # --- Configuration ---
 REQUIRED_FFMPEG_VERSION_AV1="5.0"
@@ -23,6 +23,13 @@ X264_PRESET="medium"
 SVTAV1_PRESET=6
 SVTAV1_GOP=240
 
+# Print the same installation guidance for help and failed preflight checks.
+dependency_help() {
+    echo "Install dependencies on Ubuntu/Debian:"
+    echo "  sudo apt install webp libavif-bin ffmpeg"
+    echo "Alternatively, run install_j.sh to bootstrap your environment."
+}
+
 usage() {
     echo "Usage: $0 <directory> [options]"
     echo "  <directory>     : The directory to scan for .webp files."
@@ -33,13 +40,15 @@ usage() {
     echo "      --av1         : Convert animated WebP to MP4 using AV1 (outputs .av1.mp4)."
     echo "      --both        : Convert animated WebP to BOTH H.264 (.mp4) and AV1 (.av1.mp4)."
     echo "      --avif        : Archive animated WebP as lossy AVIF (quality $AVIF_QUALITY, skip stills and existing outputs)."
-    echo "                      Requires webpmux, cc, libwebp-dev and libavif-dev (1.0+)."
+    echo "                      Requires webpmux, anim_dump, avifenc, avifdec and ffmpeg."
     echo "                      With --delete, keep only the smaller file after verification."
     echo "      --lossless    : Require pixel-exact animated AVIF (use with --avif)."
     echo "      --avif-quality N : Set lossy AVIF quality (1-99, higher retains more detail)."
     echo "      --high-quality: Use higher quality (lower CRF: H.264=${HQ_CRF_H264}, AV1=${HQ_CRF_AV1})."
     echo "                      With --avif, use quality $HQ_AVIF_QUALITY."
     echo "  -h, --help        : Show this help."
+    echo
+    dependency_help
     exit 1
 }
 
@@ -106,18 +115,33 @@ if [[ $USE_AVIF == true ]]; then
     elif [[ -n $CUSTOM_QUALITY ]]; then
         AVIF_QUALITY=$CUSTOM_QUALITY
     fi
-    command -v webpmux >/dev/null || { echo "Missing webpmux."; exit 1; }
-    # Build once per batch. Keep the helper beside this script when installing.
-    script_path=$(realpath "${BASH_SOURCE[0]}") || exit 1
-    build_dir=$(mktemp -d) || exit 1
-    trap 'rm -f -- "$build_dir/encode"; rmdir -- "$build_dir"' EXIT
-    cc -O2 "${script_path%/*}/webp_to_avif.c" -lavif -lwebpdemux -lwebp -o "$build_dir/encode" || exit 1
 elif [[ $LOSSLESS == true || -n $CUSTOM_QUALITY ]]; then
     echo "--lossless and --avif-quality require --avif."
     exit 1
-elif ! command -v ffmpeg &> /dev/null || ! command -v webpmux &> /dev/null; then
-    echo "Error: Required command not found. Please ensure ffmpeg and webp (or libwebp-tools) are installed."
+fi
+
+required=(webpmux ffmpeg)
+[[ $USE_AVIF == true ]] && required+=(anim_dump avifenc avifdec)
+missing=()
+for tool in "${required[@]}"; do
+    command -v "$tool" >/dev/null || missing+=("$tool")
+done
+if (( ${#missing[@]} )); then
+    echo "[ERROR] Missing required dependencies:" >&2
+    printf '  - %s\n' "${missing[@]}" >&2
+    dependency_help >&2
     exit 1
+fi
+if [[ $USE_AVIF == true ]]; then
+    encoder_help=$(avifenc --help 2>&1)
+    for option in --qcolor --qalpha --duration --timescale --repetition-count; do
+        if [[ $encoder_help != *"$option"* ]]; then
+            echo "[ERROR] Upgrade libavif-bin. avifenc lacks $option." >&2
+            dependency_help >&2
+            exit 1
+        fi
+    done
+    decoder_help=$(avifdec --help 2>&1)
 fi
 
 # Choose CRF based on profile
@@ -164,13 +188,98 @@ log_success_details() {
     echo "   - Size Change:   $SIZE_CHANGE_PERCENT%"
 }
 
+# anim_dump composites partial frames using WebP blending and disposal rules.
+encode_avif() {
+    local input=$1 work=$2 output=$3 i frame tag
+    local -a args=(--jobs 4 --speed 6 --timescale 1000 --repetition-count "$repeats")
+    if [[ $LOSSLESS == true ]]; then
+        args+=(--lossless)
+    else
+        args+=(--yuv 444 --qcolor "$AVIF_QUALITY" --qalpha 100)
+    fi
+    for tag in icc exif xmp; do
+        if [[ $features == *"$tag"* ]]; then
+            webpmux -get "$tag" "$input" -o "$work/$tag" || return 1
+            args+=("--$tag" "$work/$tag")
+        fi
+    done
+    anim_dump -folder "$work" -prefix frame_ "$input" || return 1
+    for ((i=0; i<FRAME_COUNT; i++)); do
+        printf -v frame '%s/frame_%04d.png' "$work" "$i"
+        [[ -s $frame && ${durations[i]} =~ ^[1-9][0-9]*$ ]] || return 1
+        args+=(--duration "${durations[i]}" "$frame")
+    done
+    avifenc "${args[@]}" "$output" >/dev/null
+}
+
+# Older avifdec versions only support numeric indexes. Stream one PNG at a time.
+decoded_pngs() {
+    local input=$1 work=$2 i frame
+    if [[ $decoder_help == *"all' to decode all frames"* ]]; then
+        avifdec --index all --png-compress 0 "$input" "$work/check.png" >/dev/null || return 1
+        for ((i=0; i<FRAME_COUNT; i++)); do
+            printf -v frame '%s/check-%010d.png' "$work" "$i"
+            cat "$frame" || return 1
+        done
+    else
+        for ((i=0; i<FRAME_COUNT; i++)); do
+            avifdec --index "$i" --png-compress 0 "$input" "$work/check.png" >/dev/null || return 1
+            cat "$work/check.png" || return 1
+        done
+    fi
+}
+
+# Compare raw pixels, independent of PNG compression and metadata.
+pixel_hash() {
+    local filter=format=rgba
+    [[ $LOSSLESS == true ]] || filter+=,alphaextract
+    ffmpeg -nostdin -v error -xerror "$@" -vf "$filter" -f hash -hash sha256 -
+}
+
+# Check integer millisecond durations rather than rounded decimal seconds.
+verify_avif() {
+    local input=$1 work=$2 info actual expected
+    info=$(avifdec --info "$input") || return 1
+    actual=$(awk '
+        /Resolution *:/ {print $NF}
+        /Repeat Count *:/ {print tolower($NF)}
+        /timescales per second/ {print $2}
+        /Decoded frame/ {sub(/^.*\[duration [^ ]+ \(/, ""); print $1}
+    ' <<< "$info")
+    expected=$(printf '%s\n' "$canvas" "$repeats" 1000 "${durations[@]}")
+    if [[ $actual != "$expected" ]]; then
+        echo "   [FAILED] AVIF dimensions, loop count or frame timing changed."
+        return 1
+    fi
+    expected=$(pixel_hash -i "$work/frame_%04d.png") || return 1
+    actual=$(decoded_pngs "$input" "$work" | pixel_hash -f image2pipe -c:v png -i -) || return 1
+    if [[ -z $expected || $actual != "$expected" ]]; then
+        echo "   [FAILED] AVIF pixel verification failed."
+        return 1
+    fi
+}
+
 # Publish only verified files. A hard link avoids overwriting a concurrent conversion.
 archive_avif() (
-    local input=$1 output=${1%.*}.avif temp source_state new_size
+    set -o pipefail
+    local input=$1 output=${1%.*}.avif temp source_state new_size work
+    local canvas features loops repeats
+    local -a durations
     source_state=$(stat -c '%d:%i:%s:%y:%z' -- "$input") || exit 1
+    canvas=$(awk '/^Canvas size:/ {print $3 "x" $5}' <<< "$WEBP_INFO")
+    features=$(awk '/^Features present:/ {print tolower($0)}' <<< "$WEBP_INFO")
+    loops=$(awk '/Loop Count/ {print $NF}' <<< "$WEBP_INFO")
+    mapfile -t durations < <(awk '$1 ~ /^[0-9]+:$/ {print $7}' <<< "$WEBP_INFO")
+    [[ $loops =~ ^[0-9]+$ && ${#durations[@]} == "$FRAME_COUNT" ]] || exit 1
+    # WebP counts plays, AVIF counts repetitions after the first play.
+    repeats=infinite
+    (( loops > 0 )) && repeats=$((loops - 1))
     temp=$(mktemp -- "$output.XXXXXXXX") || exit 1
-    trap 'rm -f -- "$temp"' EXIT
-    "$build_dir/encode" "$input" "$temp" "$AVIF_QUALITY" 2>&1 || exit 1
+    trap 'rm -f -- "$temp"; if [[ -n $work ]]; then rm -rf -- "$work"; fi' EXIT
+    trap 'exit 1' HUP INT TERM
+    work=$(mktemp -d) || exit 1
+    encode_avif "$input" "$work" "$temp" || exit 1
+    verify_avif "$temp" "$work" || exit 1
     if [[ $(stat -c '%d:%i:%s:%y:%z' -- "$input") != "$source_state" ]]; then
         echo "   [FAILED] Source changed during encoding."
         exit 1
