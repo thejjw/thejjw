@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2025.8 @thejjw
 # --- Script to intelligently convert WebP files ---
-# Uses Google's webpmux for detection/extraction and FFmpeg for conversion.
+# Uses webpmux for detection, FFmpeg for PNG/MP4, and libwebp + libavif for AVIF.
 
 # --- Configuration ---
 REQUIRED_FFMPEG_VERSION_AV1="5.0"
@@ -15,6 +15,8 @@ DEFAULT_CRF_AV1=30
 # High-quality profile (lower CRF = higher quality)
 HQ_CRF_H264=18
 HQ_CRF_AV1=22
+AVIF_QUALITY=50
+HQ_AVIF_QUALITY=70
 
 # Presets (you can tweak if desired)
 X264_PRESET="medium"
@@ -27,10 +29,16 @@ usage() {
     echo
     echo "Options:"
     echo "  -r, --recursive   : Process subdirectories recursively."
-    echo "  -d, --delete      : Delete original .webp file on successful conversion."
+    echo "  -d, --delete      : Delete original on success (AVIF must also be smaller)."
     echo "      --av1         : Convert animated WebP to MP4 using AV1 (outputs .av1.mp4)."
     echo "      --both        : Convert animated WebP to BOTH H.264 (.mp4) and AV1 (.av1.mp4)."
+    echo "      --avif        : Archive animated WebP as lossy AVIF (quality $AVIF_QUALITY, skip stills and existing outputs)."
+    echo "                      Requires webpmux, cc, libwebp-dev and libavif-dev (1.0+)."
+    echo "                      With --delete, keep only the smaller file after verification."
+    echo "      --lossless    : Require pixel-exact animated AVIF (use with --avif)."
+    echo "      --avif-quality N : Set lossy AVIF quality (1-99, higher retains more detail)."
     echo "      --high-quality: Use higher quality (lower CRF: H.264=${HQ_CRF_H264}, AV1=${HQ_CRF_AV1})."
+    echo "                      With --avif, use quality $HQ_AVIF_QUALITY."
     echo "  -h, --help        : Show this help."
     exit 1
 }
@@ -52,6 +60,9 @@ DELETE_ORIGINAL=false
 USE_AV1=false
 USE_BOTH=false
 USE_HIGH_QUALITY=false
+USE_AVIF=false
+LOSSLESS=false
+CUSTOM_QUALITY=
 
 while [[ "$#" -gt 0 ]]; do
     case $1 in
@@ -59,6 +70,12 @@ while [[ "$#" -gt 0 ]]; do
         -d|--delete) DELETE_ORIGINAL=true ;;
         --av1) USE_AV1=true ;;
         --both) USE_BOTH=true ;;
+        --avif) USE_AVIF=true ;;
+        --lossless) LOSSLESS=true ;;
+        --avif-quality)
+            [[ $2 =~ ^[1-9][0-9]?$ ]] || usage
+            CUSTOM_QUALITY=$2
+            shift ;;
         --high-quality) USE_HIGH_QUALITY=true ;;
         -h|--help) usage ;;
         *) echo "Unknown option: $1"; usage ;;
@@ -72,7 +89,33 @@ if [ ! -d "$TARGET_DIR" ]; then
     exit 1
 fi
 
-if ! command -v ffmpeg &> /dev/null || ! command -v webpmux &> /dev/null; then
+if [[ $USE_AVIF == true ]]; then
+    if [[ $USE_AV1 == true || $USE_BOTH == true ]]; then
+        echo "Choose either --avif or an MP4 mode."
+        exit 1
+    fi
+    if [[ $LOSSLESS == true && $USE_HIGH_QUALITY == true ]] ||
+       [[ -n $CUSTOM_QUALITY && ( $LOSSLESS == true || $USE_HIGH_QUALITY == true ) ]]; then
+        echo "Choose one AVIF quality option."
+        exit 1
+    fi
+    if [[ $LOSSLESS == true ]]; then
+        AVIF_QUALITY=100
+    elif [[ $USE_HIGH_QUALITY == true ]]; then
+        AVIF_QUALITY=$HQ_AVIF_QUALITY
+    elif [[ -n $CUSTOM_QUALITY ]]; then
+        AVIF_QUALITY=$CUSTOM_QUALITY
+    fi
+    command -v webpmux >/dev/null || { echo "Missing webpmux."; exit 1; }
+    # Build once per batch. Keep the helper beside this script when installing.
+    script_path=$(realpath "${BASH_SOURCE[0]}") || exit 1
+    build_dir=$(mktemp -d) || exit 1
+    trap 'rm -f -- "$build_dir/encode"; rmdir -- "$build_dir"' EXIT
+    cc -O2 "${script_path%/*}/webp_to_avif.c" -lavif -lwebpdemux -lwebp -o "$build_dir/encode" || exit 1
+elif [[ $LOSSLESS == true || -n $CUSTOM_QUALITY ]]; then
+    echo "--lossless and --avif-quality require --avif."
+    exit 1
+elif ! command -v ffmpeg &> /dev/null || ! command -v webpmux &> /dev/null; then
     echo "Error: Required command not found. Please ensure ffmpeg and webp (or libwebp-tools) are installed."
     exit 1
 fi
@@ -121,6 +164,30 @@ log_success_details() {
     echo "   - Size Change:   $SIZE_CHANGE_PERCENT%"
 }
 
+# Publish only verified files. A hard link avoids overwriting a concurrent conversion.
+archive_avif() (
+    local input=$1 output=${1%.*}.avif temp source_state new_size
+    source_state=$(stat -c '%d:%i:%s:%y:%z' -- "$input") || exit 1
+    temp=$(mktemp -- "$output.XXXXXXXX") || exit 1
+    trap 'rm -f -- "$temp"' EXIT
+    "$build_dir/encode" "$input" "$temp" "$AVIF_QUALITY" 2>&1 || exit 1
+    if [[ $(stat -c '%d:%i:%s:%y:%z' -- "$input") != "$source_state" ]]; then
+        echo "   [FAILED] Source changed during encoding."
+        exit 1
+    fi
+    new_size=$(stat -c%s -- "$temp") || exit 1
+    if [[ $DELETE_ORIGINAL == true ]] && (( new_size >= ORIGINAL_SIZE )); then
+        echo "   [SKIPPED] AVIF is not smaller ($new_size vs $ORIGINAL_SIZE bytes). Keeping WebP."
+        exit 2
+    fi
+    ln -T -- "$temp" "$output" || exit 1
+    log_success_details "$output" "$ORIGINAL_SIZE"
+    if [[ $DELETE_ORIGINAL == true ]]; then
+        rm -- "$input" || exit 1
+        echo "   - Original file deleted."
+    fi
+)
+
 # --- Logging and Main Execution Block ---
 TIMESTAMP=$(date +'%Y-%m-%d_%H-%M-%S')
 LOG_FILE="${LOG_DIR}/convert_webp_${TIMESTAMP}.log"
@@ -131,14 +198,17 @@ START_TIME=$(date +%s)
     echo "Target Directory: ${TARGET_DIR}"
     echo "Recursive Mode: ${RECURSIVE}"
     echo "Delete Original on Success: ${DELETE_ORIGINAL}"
-    echo "Quality Profile: ${QUALITY_PROFILE} (H.264 CRF=${CRF_H264}, AV1 CRF=${CRF_AV1})"
-
-    if [ "$USE_BOTH" = true ]; then
-        echo "Conversion Mode: Dual (H.264 & AV1)"
-    elif [ "$USE_AV1" = true ]; then
-        echo "Video Codec: AV1 (libsvtav1)"
+    if [[ $USE_AVIF == true ]]; then
+        echo "Conversion Mode: Animated AVIF (quality $AVIF_QUALITY, lossless: $LOSSLESS)"
     else
-        echo "Video Codec: H.264 (libx264) - Default"
+        echo "Quality Profile: ${QUALITY_PROFILE} (H.264 CRF=${CRF_H264}, AV1 CRF=${CRF_AV1})"
+        if [ "$USE_BOTH" = true ]; then
+            echo "Conversion Mode: Dual (H.264 & AV1)"
+        elif [ "$USE_AV1" = true ]; then
+            echo "Video Codec: AV1 (libsvtav1)"
+        else
+            echo "Video Codec: H.264 (libx264) - Default"
+        fi
     fi
     echo "----------------------------------------------------"
 
@@ -157,6 +227,7 @@ START_TIME=$(date +%s)
 
     PROCESSED_COUNT=0
     CONVERTED_COUNT=0
+    FAILED_COUNT=0
 
     for webp_file in "${files[@]}"; do
         PROCESSED_COUNT=$((PROCESSED_COUNT + 1))
@@ -171,6 +242,7 @@ START_TIME=$(date +%s)
         if [ $? -ne 0 ]; then
              echo "   [FAILED] Could not get info using webpmux. Tool output:"
              echo "   > ${WEBP_INFO}"
+             ((FAILED_COUNT++))
              continue
         fi
 
@@ -178,6 +250,22 @@ START_TIME=$(date +%s)
         [[ -z "$FRAME_COUNT" ]] && FRAME_COUNT=1
 
         CONVERSION_SUCCESS=false
+
+        if [[ $USE_AVIF == true ]]; then
+            if (( FRAME_COUNT <= 1 )); then
+                echo "   [SKIPPED] Static WebP."
+            elif [[ -e ${webp_file%.*}.avif || -L ${webp_file%.*}.avif ]]; then
+                echo "   [SKIPPED] AVIF destination already exists."
+            else
+                archive_avif "$webp_file"
+                case $? in
+                    0) ((CONVERTED_COUNT++)) ;;
+                    2) continue ;;
+                    *) echo "   [FAILED] AVIF conversion failed."; ((FAILED_COUNT++)) ;;
+                esac
+            fi
+            continue
+        fi
 
         # --- Animated WebP Conversion ---
         if [[ "$FRAME_COUNT" -gt 1 ]]; then
@@ -269,6 +357,12 @@ START_TIME=$(date +%s)
     echo "Batch processing complete."
     echo "Total time taken: ${TOTAL_DURATION} seconds."
     echo "Successfully converted: ${CONVERTED_COUNT} of ${PROCESSED_COUNT} identified files."
+    if [[ $USE_AVIF == true ]]; then
+        echo "Failed: $FAILED_COUNT"
+    fi
     echo "--- Log file saved to: ${LOG_FILE} ---"
+    [[ $USE_AVIF == false || $FAILED_COUNT == 0 ]]
 
 } | tee "$LOG_FILE"
+statuses=("${PIPESTATUS[@]}")
+exit "$(( statuses[0] || statuses[1] ))"
