@@ -669,4 +669,22 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         $null = Remove-SshIdentity -Name sample -Confirm:$false
         Get-FixtureOrder 'alice@manual' | Should -BeExactly 'identityfile ~/.ssh/manual'
     }
+
+    It 'does not rewrite a mixed line ending configuration for a no-op reimport or update' {
+        $null = Import-SshIdentity $pem
+        $scoped = Import-SshIdentity $other -HostName a
+        # A single CRLF line selects CRLF rendering while the managed group stays LF.
+        $text = "# note`r`n" + [IO.File]::ReadAllText($config).Replace("`r`n","`n")
+        [IO.File]::WriteAllText($config,$text)
+        $order = Get-FixtureOrder 'alice@a'
+        $before = Get-FixtureSnapshot
+        (Import-SshIdentity $pem).Action | Should -Be 'Reused'
+        (Import-SshIdentity $other -HostName a).Action | Should -Be 'Reused'
+        $null = Set-SshIdentity -Name second -HostName a
+        Get-FixtureSnapshot | Should -BeExactly $before
+        $null = Set-SshIdentity -Name second -HostName b
+        @(Get-SshIdentity | Where-Object Status -ne 'Ready').Count | Should -Be 0
+        Get-FixtureOrder 'alice@b' | Should -BeExactly $order
+        Get-FixtureOrder 'alice@a' | Should -Not -Match $scoped.KeyId
+    }
 }

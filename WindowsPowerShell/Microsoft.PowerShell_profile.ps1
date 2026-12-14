@@ -1161,6 +1161,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
           "# END thejjw SshIdentity $($Rule.RuleId)") -join $NL
     }
 
+    # Re-rendered blocks use one line ending. Mixed-EOL files must not be rewritten for that alone.
+    function TestSshConfigChanged($Candidate, $Snapshot) {
+        !$Candidate.Replace("`r`n","`n").Equals($Snapshot.Replace("`r`n","`n"),[StringComparison]::Ordinal)
+    }
+
     # Parse only the two generated grammars. Offsets refer to the unmodified original text.
     function ReadSshIdentityConfig($Root, $Text) {
         $lines = [regex]::Matches($Text, '(?m)^[^\r\n]+(?=\r?$)')
@@ -1732,7 +1737,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             if (!$Context.Custom) { $defaults=@(GetSshDefaults $tools) }
             $candidate=MergeSshImport $Context $details $defaults
             $candidate=FormatSshIdentityOrder $Context $candidate
-            if (![string]::Equals($candidate,$Context.Snapshot,[StringComparison]::Ordinal)) {
+            if (TestSshConfigChanged $candidate $Context.Snapshot) {
                 WriteSshIdentityConfig $Context $candidate
             }
             # A byte-identical backup can restore the file while reusing all existing rules.
@@ -1787,7 +1792,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         }
         $candidate=FormatSshIdentityOrder $Context (UpdateSshBlocks $Context $replace)
         if ($options.DeleteKey) { AssertSshDeletion $Context $candidate }
-        if (![string]::Equals($candidate,$Context.Snapshot,[StringComparison]::Ordinal)) {
+        if (TestSshConfigChanged $candidate $Context.Snapshot) {
             WriteSshIdentityConfig $Context $candidate
         }
         if ($options.DeleteKey) {
