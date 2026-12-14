@@ -72,10 +72,11 @@ Describe 'SSH private helpers' {
     }
 
     It 'stages a replacement privately before validation and preserves the destination ACL' {
-        $file = Join-Path $TestDrive 'existing'
+        $root = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'private-stage')).FullName
+        $file = Join-Path $root 'existing'
         [IO.File]::WriteAllText($file,'# before')
         $acl = Get-Acl -LiteralPath $file
-        $ctx = @{Root=$TestDrive; Config=$file; Text='# before'; Exists=$true; Acl=$acl.Sddl; Tools=@{ssh='fixture'}}
+        $ctx = @{Root=$root; Config=$file; Snapshot='# before'; Exists=$true; Acl=$acl.Sddl; Tools=@{ssh='fixture'}}
         # Observe the temp file at the validation boundary, before ReplaceFile merges ACLs.
         Mock InvokeSshTool {
             $stage = Get-Acl -LiteralPath $Arguments[3]
@@ -93,7 +94,7 @@ Describe 'SSH private helpers' {
     It 'restores the original after a partial ReplaceFile failure' -Skip:$skipSsh {
         $file = Join-Path $TestDrive 'partial'
         [IO.File]::WriteAllText($file,'# original')
-        $ctx = @{Root=$TestDrive; Config=$file; Text='# original'; Exists=$true
+        $ctx = @{Root=$TestDrive; Config=$file; Snapshot='# original'; Exists=$true
             Acl=(Get-Acl -LiteralPath $file).Sddl; Tools=(ResolveSshClientTools 'ssh')}
         # Inject Win32 1177 after the original was renamed, using only disposable files.
         $body = (Get-Command WriteSshIdentityConfig).Definition.Replace(
@@ -106,7 +107,7 @@ Describe 'SSH private helpers' {
     It 'refuses to overwrite a concurrent edit during candidate validation' -Skip:$skipSsh {
         $file = Join-Path $TestDrive 'config'
         [IO.File]::WriteAllText($file,"# concurrent edit")
-        $ctx = @{Root=$TestDrive; Config=$file; Text='# before'; Exists=$true; Tools=(ResolveSshClientTools 'ssh')}
+        $ctx = @{Root=$TestDrive; Config=$file; Snapshot='# before'; Exists=$true; Tools=(ResolveSshClientTools 'ssh')}
         { WriteSshIdentityConfig $ctx '# replacement' } | Should -Throw '*changed during*'
         [IO.File]::ReadAllText($file) | Should -BeExactly '# concurrent edit'
         @(Get-ChildItem -LiteralPath $TestDrive -Filter '*.bak').Count | Should -Be 0
@@ -623,5 +624,49 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         Get-FixtureOrder 'alice@other' | Should -Match "$otherId.*$keyId"
         [IO.File]::ReadAllText($config).EndsWith('# trailing comment') | Should -BeTrue
         [IO.File]::ReadAllText($config).Contains("  # keep this`r`n") | Should -BeTrue
+    }
+
+    It 'orders scoped, global and default identities across updates and removals' {
+        $null = Import-SshIdentity $pem
+        $scoped = Import-SshIdentity $other -HostName a
+        $second = "identityfile ~/.ssh/import-$($scoped.KeyId).pem"
+        $both = (@($second,"identityfile $identity") + $defaults) -join '|'
+        Get-FixtureOrder 'alice@a' | Should -BeExactly $both
+        Get-FixtureOrder 'alice@b' | Should -BeExactly ((@("identityfile $identity") + $defaults) -join '|')
+        $before = Get-FixtureSnapshot
+        $null = Import-SshIdentity $other -HostName a
+        Get-FixtureSnapshot | Should -BeExactly $before
+        $null = Set-SshIdentity -Name second -UserName alice
+        Get-FixtureOrder 'alice@a' | Should -BeExactly $both
+        $null = Remove-SshIdentity -Name sample -Confirm:$false
+        Get-FixtureOrder 'alice@a' | Should -BeExactly ((@($second) + $defaults) -join '|')
+        Get-FixtureOrder 'bob@a' | Should -BeExactly ($defaults -join '|')
+    }
+
+    It 'keeps defaults last for overlapping scopes and validates generated fallbacks' {
+        $null = Import-SshIdentity $pem -HostName a,b
+        $scoped = Import-SshIdentity $other -UserName alice
+        $second = "identityfile ~/.ssh/import-$($scoped.KeyId).pem"
+        Get-FixtureOrder 'alice@a' | Should -BeExactly ((@("identityfile $identity",$second) + $defaults) -join '|')
+        Get-FixtureOrder 'bob@a' | Should -BeExactly ((@("identityfile $identity") + $defaults) -join '|')
+        Get-FixtureOrder 'alice@c' | Should -BeExactly ((@($second) + $defaults) -join '|')
+        $null = Set-SshIdentity -Name sample -HostName '*'
+        Get-FixtureOrder 'alice@a' | Should -BeExactly ((@($second,"identityfile $identity") + $defaults) -join '|')
+        $text = [IO.File]::ReadAllText($config)
+        [IO.File]::WriteAllText($config,$text.Replace('# Deferred defaults','# Unexpected'))
+        { Remove-SshIdentity -Name sample -Confirm:$false } | Should -Throw '*Modified*'
+    }
+
+    It 'preserves custom directives between groups and never adds fallback paths to custom rules' {
+        $null = Import-SshIdentity $pem
+        $divider = "Host manual`n    IdentityFile ~/.ssh/manual`n"
+        [IO.File]::AppendAllText($config,$divider)
+        $original = [IO.File]::ReadAllText($config)
+        $null = Import-SshIdentity $other -HostName a -AllowCustomConfig
+        [IO.File]::ReadAllText($config).StartsWith($original,[StringComparison]::Ordinal) | Should -BeTrue
+        @(Get-SshIdentity -IncludeUnmanaged | Where-Object Status -eq Unmanaged).Count | Should -Be 1
+        (Get-SshIdentity -Name second).Defaults.Count | Should -Be 0
+        $null = Remove-SshIdentity -Name sample -Confirm:$false
+        Get-FixtureOrder 'alice@manual' | Should -BeExactly 'identityfile ~/.ssh/manual'
     }
 }

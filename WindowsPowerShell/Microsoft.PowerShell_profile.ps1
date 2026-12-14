@@ -1135,7 +1135,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     }
 
     # A checksum covers the whole body, including filters and explicit default paths.
-    function ConvertToSshIdentityBlock($Rule, $NL) {
+    function ConvertToSshIdentityBlock($Rule, $NL, [switch]$Defer, $Fallbacks) {
         $body = @(
             "# Name: $($Rule.Name)"
             "# KeyId: $($Rule.KeyId)"
@@ -1143,7 +1143,18 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             "# Type: $($Rule.KeyType)"
             "Match final originalhost $($Rule.HostName -join ',') user $($Rule.UserName -join ',')"
             "    IdentityFile ~/.ssh/import-$($Rule.KeyId).pem"
-            foreach ($d in $Rule.Defaults) { "    IdentityFile $d" }
+            # Keep the source defaults checksummed even when they run after later keys.
+            $prefix=if ($Defer) { '# ' } else { '' }
+            foreach ($d in $Rule.Defaults) { "$prefix    IdentityFile $d" }
+            if ($Fallbacks) {
+                '# Deferred defaults'
+                foreach ($earlier in $Fallbacks) {
+                    # An identical catch-all already supplies these paths for every target.
+                    if ((TestSshGlobalRule $Rule) -and ($Rule.Defaults -join ',') -ceq ($earlier.Defaults -join ',')) { continue }
+                    "Match final originalhost $($earlier.HostName -join ',') user $($earlier.UserName -join ',')"
+                    foreach ($d in $earlier.Defaults) { "    IdentityFile $d" }
+                }
+            }
         ) -join "`n"
         $digest = GetSshTextDigest $body
         @("# BEGIN thejjw SshIdentity v1 $($Rule.RuleId) $digest", $body.Replace("`n",$NL),
@@ -1155,6 +1166,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $lines = [regex]::Matches($Text, '(?m)^[^\r\n]+(?=\r?$)')
         $seen = @{}
         $owned = @{}
+        $pending = @()
+        $inline = @{}
         $rules = @()
         $foreign = @()
         $unsafe = $false
@@ -1164,6 +1177,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         for ($i=0; $i -lt $lines.Count; $i++) {
             $line = $lines[$i].Value
             $legacy = $false
+            $defer = $false
+            $fallbacks = @()
             $id = $null
             $name = $null
             $fp = $null
@@ -1190,9 +1205,17 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 $users=$Matches[2].Split(',')
                 if ($lines[$i+6].Value -cnotmatch $keyLine -or $Matches[1] -cne $key) { $unsafe=$true; continue }
                 $defaults=@()
+                if ($pending.Count -and !(TestSshRuleGap $Text $rules[-1] $offset)) { $unsafe=$true }
                 for ($j=$i+7; $j -lt $end; $j++) {
-                    if ($lines[$j].Value -cnotmatch '^    IdentityFile (~/\.ssh/id_[a-z0-9_]+)$') { $unsafe=$true; break }
-                    $defaults += $Matches[1]
+                    # The renderer below validates every repeated Match and default, in order.
+                    if ($lines[$j].Value -ceq '# Deferred defaults') {
+                        $fallbacks=$pending
+                        $pending=@()
+                        break
+                    }
+                    if ($lines[$j].Value -cnotmatch '^(# )?    IdentityFile (~/\.ssh/id_[a-z0-9_]+)$') { $unsafe=$true; break }
+                    $defer=[bool]$Matches[1]
+                    $defaults += $Matches[2]
                 }
             } elseif ($line -cmatch $header -and $next -lt $lines.Count -and $lines[$next].Value -cmatch $keyLine) {
                 $key=$Matches[1]
@@ -1229,11 +1252,15 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $tail=$Text.Substring($offset+$length)
             if ($tail -notmatch '\A(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]*(?:(?:Host|Match)[\s=]|(?:#[^\r\n]*)?\z)') { $unsafe=$true; $r.Status='Modified' }
             $raw=$Text.Substring($offset,$length).Replace("`r`n","`n")
-            if (!$legacy -and ![string]::Equals($raw,(ConvertToSshIdentityBlock $r "`n"),[StringComparison]::Ordinal)) { $unsafe=$true }
+            if (!$legacy -and ![string]::Equals($raw,(ConvertToSshIdentityBlock $r "`n" -Defer:$defer -Fallbacks $fallbacks),[StringComparison]::Ordinal)) { $unsafe=$true }
+            if ($defer) { $pending+=$r }
+            if ($defer -or $fallbacks.Count) { $inline[$offset]=$r }
+            if ($legacy -and $pending.Count) { $unsafe=$true }
             if ($legacy -and $raw.Split("`n").Length -ne 2+$defaults.Count) { $unsafe=$true }
             $rules += $r
             $i=$end
         }
+        if ($pending.Count) { $unsafe=$true }
         if ($unsafe) {
             $rules += [pscustomobject]@{Status='Modified'; Managed=$false; Name='Review SSH configuration'}
         }
@@ -1245,7 +1272,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 }
             }
         }
-        @{ Rules=$rules; Unsafe=$unsafe; Foreign=$foreign; Orphans=$orphans }
+        @{ Rules=$rules; Unsafe=$unsafe; Foreign=$foreign; Orphans=$orphans; Inline=$inline }
     }
 
     # Inventory reads metadata only unless verification or OpenSSH resolution is explicitly requested.
@@ -1361,7 +1388,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $null = InvokeSshTool $Context.Tools.ssh @('-T','-G','-F',$tmp,'check.invalid')
             AssertSshPath $file
             if ($Context.Exists -ne [IO.File]::Exists($file) -or
-                ![string]::Equals($Context.Text,(ReadSshText $file),[StringComparison]::Ordinal)) {
+                ![string]::Equals($Context.Snapshot,(ReadSshText $file),[StringComparison]::Ordinal)) {
                 throw 'SSH configuration changed during the operation. Retry after reviewing it.'
             }
             $fileOwner = $null
@@ -1447,6 +1474,38 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $candidate
     }
 
+    # Keep adjacent managed keys ahead of their defaults. Never cross a manual directive
+    # or rewrite a legacy rule. Scoped fallbacks repeat the original Match exactly.
+    function FormatSshIdentityOrder($Context, $Text) {
+        $state=ReadSshIdentityConfig $Context.Root $Text
+        if ($state.Unsafe) { throw 'Invalid managed SSH configuration.' }
+        $rules=$state.Rules
+        $replace=@{}
+        for ($i=0; $i -lt $rules.Count; $i++) {
+            if (!$rules[$i].Managed) { continue }
+            $start=$i
+            while ($i+1 -lt $rules.Count -and $rules[$i+1].Managed -and
+                (TestSshRuleGap $Text $rules[$i] $rules[$i+1].Offset)) { $i++ }
+            if ($start -eq $i) { continue }
+            $group=$rules[$start..$i]
+            # Stable partition preserves relative priority within each class.
+            $ordered=@($group | Where-Object { !(TestSshGlobalRule $_) }) +
+                     @($group | Where-Object { TestSshGlobalRule $_ })
+            $deferred=@()
+            for ($j=0; $j -lt $group.Count; $j++) {
+                $r=$ordered[$j]
+                $slot=$group[$j].Offset
+                if ($j -eq $group.Count-1) {
+                    $replace[$slot]=ConvertToSshIdentityBlock $r $Context.NL -Fallbacks $deferred
+                } else {
+                    $replace[$slot]=ConvertToSshIdentityBlock $r $Context.NL -Defer
+                    if ($r.Defaults.Count) { $deferred+=$r }
+                }
+            }
+        }
+        UpdateSshBlocks @{Text=$Text; State=$state} $replace
+    }
+
     # Collect the snapshot and reject ambiguous ownership before ShouldProcess or any write.
     function NewSshChange($Root, $Action, $Options) {
         $ErrorActionPreference='Stop'
@@ -1464,6 +1523,16 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             Root=$Root; Config=$config; Text=$text; State=$state; Tools=$tools; Options=$Options
             Exists=[IO.File]::Exists($config); Action=$Action; Committed=$false; Backup=$null
             NL=if ($text.Contains("`n") -and !$text.Contains("`r`n")) { "`n" } else { "`r`n" }
+        }
+        # Edit self-contained rules. Rebuild fallbacks from the final scopes before committing.
+        $ctx.Snapshot=$text
+        if ($state.Inline.Count) {
+            $inline=@{}
+            foreach ($r in $state.Inline.Values) { $inline[$r.Offset]=ConvertToSshIdentityBlock $r $ctx.NL }
+            $text=UpdateSshBlocks $ctx $inline
+            $ctx.Text=$text
+            $state=ReadSshIdentityConfig $Root $text
+            $ctx.State=$state
         }
         if ($ctx.Exists) { $ctx.Acl=(Get-Acl -LiteralPath $config).Sddl }
         $system=ReadSshText (Join-Path $env:ProgramData 'ssh\ssh_config')
@@ -1662,7 +1731,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $defaults=@()
             if (!$Context.Custom) { $defaults=@(GetSshDefaults $tools) }
             $candidate=MergeSshImport $Context $details $defaults
-            if (![string]::Equals($candidate,$Context.Text,[StringComparison]::Ordinal)) {
+            $candidate=FormatSshIdentityOrder $Context $candidate
+            if (![string]::Equals($candidate,$Context.Snapshot,[StringComparison]::Ordinal)) {
                 WriteSshIdentityConfig $Context $candidate
             }
             # A byte-identical backup can restore the file while reusing all existing rules.
@@ -1715,9 +1785,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             if ($Context.UserName) { $rule.UserName=$Context.UserName }
             $replace[$rule.Offset]=ConvertToSshIdentityBlock $rule $Context.NL
         }
-        $candidate=UpdateSshBlocks $Context $replace
+        $candidate=FormatSshIdentityOrder $Context (UpdateSshBlocks $Context $replace)
         if ($options.DeleteKey) { AssertSshDeletion $Context $candidate }
-        if (![string]::Equals($candidate,$Context.Text,[StringComparison]::Ordinal)) {
+        if (![string]::Equals($candidate,$Context.Snapshot,[StringComparison]::Ordinal)) {
             WriteSshIdentityConfig $Context $candidate
         }
         if ($options.DeleteKey) {
@@ -4182,6 +4252,8 @@ Installs a PEM or OpenSSH private key for the current Windows user.
 HostName matches original SSH aliases. UserName filters remote logins. Omitted filters
 mean all. Use -Interactive in a terminal for encrypted keys. Reimporting can migrate
 legacy Import-SshPem blocks and consolidate adjacent, fully covered rules.
+Within each contiguous group of managed rules, scoped keys precede global keys,
+then applicable default paths. Comments and blank lines do not break a group.
 -AllowCustomConfig is required when ~/.ssh/config or the system ssh_config contains
 manual IdentityFile or Include directives outside managed blocks; without it the
 import fails with an explanation. It acknowledges that no implicit default
