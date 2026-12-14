@@ -11,7 +11,7 @@ Describe 'SSH private helpers' {
         $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
         if ($errors) { throw "Profile parse failure: $($errors -join '; ')" }
-        foreach ($helper in 'InvokeSshTool','ReadSshText','ResolveSshClientTools') {
+        foreach ($helper in 'InvokeSshTool','ReadSshText','ResolveSshClientTools','WriteSshIdentityConfig','ReadSshIdentityConfig','AssertSshPath') {
             $node = $ast.Find({
                 param($n)
                 $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $helper
@@ -46,5 +46,14 @@ Describe 'SSH private helpers' {
         $file = Join-Path $TestDrive 'encrypted'
         $null = InvokeSshTool $keygen @('-q','-t','ed25519','-N','fixture','-f',$file)
         { InvokeSshTool $keygen @('-y','-P','','-f',$file) } | Should -Throw '*failed*'
+    }
+
+    It 'refuses to overwrite a concurrent edit during candidate validation' -Skip:$skipSsh {
+        $file = Join-Path $TestDrive 'config'
+        [IO.File]::WriteAllText($file,"# concurrent edit")
+        $ctx = @{Root=$TestDrive; Config=$file; Text='# before'; Exists=$true; Tools=(ResolveSshClientTools 'ssh')}
+        { WriteSshIdentityConfig $ctx '# replacement' } | Should -Throw '*changed during*'
+        [IO.File]::ReadAllText($file) | Should -BeExactly '# concurrent edit'
+        @(Get-ChildItem -LiteralPath $TestDrive -Filter '*.bak').Count | Should -Be 0
     }
 }

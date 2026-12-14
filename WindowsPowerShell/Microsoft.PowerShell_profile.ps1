@@ -1267,6 +1267,118 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         }
     }
 
+    # Only generated files in the SSH directory may be reused or removed.
+    function AssertSshCopy($Root, $KeyId, $Tools, [switch]$Deleting) {
+        if ($KeyId -cnotmatch '\A[A-F0-9]{64}\z') { throw 'Invalid SSH key ID.' }
+        $path = Join-Path $Root "import-$KeyId.pem"
+        AssertSshPath $path
+        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path).Hash -cne $KeyId) {
+            throw "Missing or changed key: $path"
+        }
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $acl = Get-Acl -LiteralPath $path
+        $grants = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+        if (!$acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or
+            $grants.Count -ne 1 -or $grants[0].IdentityReference -ne $sid -or $grants[0].AccessControlType -ne 'Allow') {
+            throw "Expected a private owner-only key: $path"
+        }
+        if ($Deleting) {
+            $links = InvokeSshTool $Tools.fsutil @('hardlink','list',$path)
+            if (!$links -or $links -match '[\r\n]') { throw "Cannot verify single link: $path" }
+        }
+    }
+
+    # Create with a private ACL before writing any secret bytes. Never overwrite an existing file.
+    function InstallSshIdentityFile($Source, $Root, $KeyId, $Tools) {
+        $path = Join-Path $Root "import-$KeyId.pem"
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $acl = [Security.AccessControl.FileSecurity]::new()
+        $acl.SetAccessRuleProtection($true,$false)
+        $acl.SetOwner($sid)
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow'))
+        $stream = [IO.FileStream]::new($path,'CreateNew','Write','None',4096,'None',$acl)
+        try {
+            try {
+                $inputFile = $Source.OpenRead()
+                try { $inputFile.CopyTo($stream) } finally { $inputFile.Dispose() }
+            } finally { $stream.Dispose() }
+            AssertSshCopy $Root $KeyId $Tools
+        } catch {
+            [IO.File]::Delete($path)
+            throw
+        }
+    }
+
+    # Derive the fingerprint from the actual private key, never an adjacent .pub file.
+    function GetSshKeyDetails($Path, $Tools, $Interactive) {
+        $keygen = $Tools['ssh-keygen']
+        if ($Interactive) {
+            if ([Console]::IsInputRedirected -or ![Environment]::UserInteractive) { throw 'Use an interactive terminal for passphrase entry.' }
+            $public = InvokeSshTool $keygen @('-y','-f',$Path) -Interactive
+        } else {
+            try { $public = InvokeSshTool $keygen @('-y','-P','','-f',$Path) }
+            catch { throw "Cannot load key. For encrypted keys use -Interactive in a terminal. $_" }
+        }
+        $parts = $public -split ' ',3
+        $detail = InvokeSshTool $keygen @('-E','sha256','-lf','-') "$($parts[0]) $($parts[1])"
+        if ($detail -cnotmatch '^\d+ (SHA256:[a-zA-Z0-9+/]{43}) ') { throw 'Unexpected SSH fingerprint.' }
+        @{Fingerprint=$Matches[1]; KeyType=$parts[0]}
+    }
+
+    # Replace only the original snapshot. Callers distinguish pre-commit cleanup from post-commit errors.
+    function WriteSshIdentityConfig($Context, $Candidate) {
+        $file = $Context.Config
+        $tmp = Join-Path $Context.Root ([guid]::NewGuid().ToString('N'))
+        if ((ReadSshIdentityConfig $Context.Root $Candidate).Unsafe) { throw 'Invalid managed SSH block or dependent manual directives.' }
+        $stream = [IO.File]::Open($tmp,'CreateNew','Write','None')
+        try {
+            try {
+                $bytes = [Text.UTF8Encoding]::new($false,$true).GetBytes($Candidate)
+                $stream.Write($bytes,0,$bytes.Length)
+            } finally { $stream.Dispose() }
+            $null = InvokeSshTool $Context.Tools.ssh @('-T','-G','-F',$tmp,'check.invalid')
+            AssertSshPath $file
+            if ($Context.Exists -ne [IO.File]::Exists($file) -or
+                ![string]::Equals($Context.Text,(ReadSshText $file),[StringComparison]::Ordinal)) {
+                throw 'SSH configuration changed during the operation. Retry after reviewing it.'
+            }
+            if ($Context.Exists) {
+                $acl = Get-Acl -LiteralPath $file
+                if ($acl.Sddl -cne $Context.Acl) { throw 'SSH configuration permissions changed.' }
+                Set-Acl -LiteralPath $tmp -AclObject $acl
+                $Context.Backup = "$file.$([guid]::NewGuid().ToString('N')).bak"
+                [IO.File]::Replace($tmp,$file,$Context.Backup)
+            } else { [IO.File]::Move($tmp,$file) }
+            $Context.Committed = $true
+            if (![string]::Equals((ReadSshText $file),$Candidate,[StringComparison]::Ordinal) -or
+                ($Context.Exists -and (Get-Acl -LiteralPath $file).Sddl -cne $Context.Acl)) {
+                throw "SSH configuration committed but verification failed. Backup: $($Context.Backup)"
+            }
+        } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+    }
+
+    # Exact set containment and universal coverage only, never infer relationships between globs.
+    function TestSshIdentityCoverage($Outer, $Inner) {
+        foreach ($field in 'HostName','UserName') {
+            if ($Outer.$field -contains '*') { continue }
+            foreach ($pattern in $Inner.$field) {
+                if ($Outer.$field -cnotcontains $pattern) { return $false }
+            }
+        }
+        $true
+    }
+
+    # Apply replacements back to front so offsets and all unrelated bytes remain intact.
+    function UpdateSshBlocks($Context, $Replacements) {
+        $candidate = $Context.Text
+        foreach ($r in $Context.State.Rules | Sort-Object Offset -Descending) {
+            if ($Replacements.ContainsKey($r.Offset)) {
+                $candidate = $candidate.Remove($r.Offset,$r.Length).Insert($r.Offset,$Replacements[$r.Offset])
+            }
+        }
+        $candidate
+    }
+
     # Removes a temporary SSH identity directory created by NewTemporarySshIdentity.
     function RemoveTemporarySshIdentity {
         param([Parameter(Mandatory = $true)]$Identity)
