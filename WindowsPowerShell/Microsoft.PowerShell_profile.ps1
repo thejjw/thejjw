@@ -1019,6 +1019,90 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         return $result
     }
 
+    # Resolve only the tools needed for this operation before making changes.
+    function ResolveSshClientTools($Names) {
+        $tools = @{}
+        foreach ($name in $Names) {
+            $folder = if ($name -eq 'fsutil') { 'System32' } else { 'System32\OpenSSH' }
+            $path = Join-Path $env:SystemRoot "$folder\$name.exe"
+            if (![IO.File]::Exists($path)) { throw "Missing required executable: $path" }
+            $tools[$name] = $path
+        }
+        $tools
+    }
+
+    # Windows PowerShell 5.1 drops empty native arguments, including ssh-keygen -P "".
+    function InvokeSshTool([string]$File, [string[]]$Arguments, [string]$InputText, [switch]$Interactive) {
+        $proc = [Diagnostics.Process]::new()
+        $si = $proc.StartInfo
+        $si.FileName = $File
+        $si.UseShellExecute = $false
+        $si.Arguments = @($Arguments | ForEach-Object {
+            '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+        }) -join ' '
+        $si.RedirectStandardOutput = $true
+        $si.RedirectStandardError = !$Interactive
+        $si.RedirectStandardInput = !$Interactive
+        $si.CreateNoWindow = !$Interactive
+        if (!$Interactive) { $si.EnvironmentVariables['SSH_ASKPASS_REQUIRE'] = 'never' }
+        try {
+            [void]$proc.Start()
+            $outTask = $proc.StandardOutput.ReadToEndAsync()
+            if ($Interactive) {
+                $proc.WaitForExit()
+                $err = ''
+            } else {
+                $errTask = $proc.StandardError.ReadToEndAsync()
+                if ($InputText) { $proc.StandardInput.WriteLine($InputText) }
+                $proc.StandardInput.Close()
+                if (!$proc.WaitForExit(15000)) {
+                    $proc.Kill()
+                    throw "$File timed out."
+                }
+                $err = $errTask.Result.Trim()
+            }
+            if ($proc.ExitCode) { throw "$File failed ($($proc.ExitCode)): $err" }
+            $outTask.Result.TrimEnd()
+        } finally { $proc.Dispose() }
+    }
+
+    # Capture exact text without normalizing line endings or silently replacing invalid bytes.
+    function ReadSshText($Path) {
+        if (![IO.File]::Exists($Path)) { return '' }
+        $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($Path))
+        if ($text.Contains([char]0) -or $text[0] -eq [char]0xfeff) {
+            throw "Expected ASCII or BOM-free UTF-8 in $Path"
+        }
+        $text
+    }
+
+    # Return a SHA256 digest of canonical metadata and directives to detect manual edits.
+    function GetSshTextDigest([string]$Text) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '') }
+        finally { $sha.Dispose() }
+    }
+
+    # Restrict paths to ordinary items, including when a broken link exists.
+    function AssertSshPath($Path) {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing linked path: $Path"
+        }
+    }
+
+    # Query the installed client instead of hardcoding version-dependent defaults.
+    function GetSshDefaults($Tools) {
+        $output = InvokeSshTool $Tools.ssh @('-T','-G','-F','none','check.invalid')
+        foreach ($line in $output -split '\r?\n') {
+            if ($line -match '^identityfile (.+)$') {
+                $path = $Matches[1]
+                if ($path -cnotmatch '^~/\.ssh/id_[a-z0-9_]+$') { throw "Unexpected default: $line" }
+                $path
+            }
+        }
+    }
+
     # Removes a temporary SSH identity directory created by NewTemporarySshIdentity.
     function RemoveTemporarySshIdentity {
         param([Parameter(Mandatory = $true)]$Identity)
