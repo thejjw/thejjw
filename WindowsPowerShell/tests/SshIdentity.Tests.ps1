@@ -71,6 +71,25 @@ Describe 'SSH private helpers' {
         { AssertSshPath $junction } | Should -Throw '*linked*'
     }
 
+    It 'stages a replacement privately before validation and preserves the destination ACL' {
+        $file = Join-Path $TestDrive 'existing'
+        [IO.File]::WriteAllText($file,'# before')
+        $acl = Get-Acl -LiteralPath $file
+        $ctx = @{Root=$TestDrive; Config=$file; Text='# before'; Exists=$true; Acl=$acl.Sddl; Tools=@{ssh='fixture'}}
+        # Observe the temp file at the validation boundary, before ReplaceFile merges ACLs.
+        Mock InvokeSshTool {
+            $stage = Get-Acl -LiteralPath $Arguments[3]
+            $stage.AreAccessRulesProtected | Should -BeTrue
+            $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+            $grants = @($stage.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+            $grants.Count | Should -Be 1
+            $grants[0].IdentityReference.Value | Should -BeExactly $sid.Value
+        }
+        WriteSshIdentityConfig $ctx '# after'
+        Should -Invoke InvokeSshTool -Times 1 -Exactly
+        GetSshNormalizedSddl (Get-Acl -LiteralPath $file).Sddl | Should -BeExactly (GetSshNormalizedSddl $acl.Sddl)
+    }
+
     It 'restores the original after a partial ReplaceFile failure' -Skip:$skipSsh {
         $file = Join-Path $TestDrive 'partial'
         [IO.File]::WriteAllText($file,'# original')

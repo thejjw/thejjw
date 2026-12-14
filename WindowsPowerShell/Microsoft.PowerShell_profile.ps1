@@ -1350,16 +1350,12 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         if ((ReadSshIdentityConfig $Context.Root $Candidate).Unsafe) { throw 'Invalid managed SSH block or dependent manual directives.' }
         $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
         $bytes = [Text.UTF8Encoding]::new($false,$true).GetBytes($Candidate)
-        if ($Context.Exists) {
-            $stream = [IO.File]::Open($tmp,'CreateNew','Write','None')
-        } else {
-            # Lock a newly created config to the current user so elevated runs do not leave BUILTIN\Administrators as owner.
-            $newAcl = [Security.AccessControl.FileSecurity]::new()
-            $newAcl.SetAccessRuleProtection($true,$false)
-            $newAcl.SetOwner($sid)
-            $newAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow'))
-            $stream = [IO.FileStream]::new($tmp,'CreateNew','Write','None',4096,'None',$newAcl)
-        }
+        # Keep the candidate owner-only while writing and evaluating it.
+        $newAcl = [Security.AccessControl.FileSecurity]::new()
+        $newAcl.SetAccessRuleProtection($true,$false)
+        $newAcl.SetOwner($sid)
+        $newAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow'))
+        $stream = [IO.FileStream]::new($tmp,'CreateNew','Write','None',4096,'None',$newAcl)
         try {
             try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
             $null = InvokeSshTool $Context.Tools.ssh @('-T','-G','-F',$tmp,'check.invalid')
@@ -1372,11 +1368,22 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             if ($Context.Exists) {
                 $acl = Get-Acl -LiteralPath $file
                 if ((GetSshNormalizedSddl $acl.Sddl) -cne (GetSshNormalizedSddl $Context.Acl)) { throw 'SSH configuration permissions changed.' }
-                # Copy only the DACL so non-elevated runs do not fail trying to assign a foreign owner (e.g. BUILTIN\Administrators).
-                $dacl = [IO.File]::GetAccessControl($file,[Security.AccessControl.AccessControlSections]::Access)
                 $fileOwner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
-                if ($fileOwner -eq $sid) { $dacl.SetOwner($sid) }
+                # Mark only Access as modified. Reusing an unmodified FileSecurity object is a no-op.
+                $access = [Security.AccessControl.AccessControlSections]::Access
+                $dacl = [Security.AccessControl.FileSecurity]::new()
+                $dacl.SetSecurityDescriptorBinaryForm($acl.GetSecurityDescriptorBinaryForm(),$access)
+                # ReplaceFile can grant the previous owner an extra ACE when owners differ.
+                # Elevated callers can retain Administrators ownership after private staging.
+                $caller = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+                if ($fileOwner.IsWellKnown([Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid) -and
+                    $caller.IsInRole($fileOwner)) { $dacl.SetOwner($fileOwner) }
                 [IO.File]::SetAccessControl($tmp,$dacl)
+                $staged = [IO.File]::GetAccessControl($tmp,$access)
+                if ((GetSshNormalizedSddl $staged.GetSecurityDescriptorSddlForm($access)) -cne
+                    (GetSshNormalizedSddl $acl.GetSecurityDescriptorSddlForm($access))) {
+                    throw 'Could not preserve the SSH configuration permissions.'
+                }
                 $Context.Backup = "$file.$([guid]::NewGuid().ToString('N')).bak"
                 try { [IO.File]::Replace($tmp,$file,$Context.Backup) }
                 catch {
