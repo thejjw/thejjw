@@ -1379,6 +1379,175 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $candidate
     }
 
+    # Collect the snapshot and reject ambiguous ownership before ShouldProcess or any write.
+    function NewSshChange($Root, $Action, $Options) {
+        $ErrorActionPreference='Stop'
+        $needs=@('ssh')
+        if ($Action -eq 'Import') { $needs+='ssh-keygen' }
+        if ($Options.DeleteKey) { $needs+='fsutil' }
+        $tools=ResolveSshClientTools $needs
+        $config=Join-Path $Root 'config'
+        AssertSshPath $Root
+        AssertSshPath $config
+        $text=ReadSshText $config
+        $state=ReadSshIdentityConfig $Root $text
+        if ($state.Unsafe) { throw 'Modified SSH block or dependent manual directives. Review config before editing.' }
+        $ctx=@{
+            Root=$Root; Config=$config; Text=$text; State=$state; Tools=$tools; Options=$Options
+            Exists=[IO.File]::Exists($config); Action=$Action; Committed=$false; Backup=$null
+            NL=if ($text.Contains("`n") -and !$text.Contains("`r`n")) { "`n" } else { "`r`n" }
+        }
+        if ($ctx.Exists) { $ctx.Acl=(Get-Acl -LiteralPath $config).Sddl }
+        $system=ReadSshText (Join-Path $env:ProgramData 'ssh\ssh_config')
+        $ctx.System=$system
+        $manual=$text
+        foreach ($r in $state.Rules | Sort-Object Offset -Descending) {
+            $manual=$manual.Remove($r.Offset,$r.Length)
+        }
+        $ctx.Custom=($manual+"`n"+$system) -match '(?im)^\s*(?:IdentityFile|Include)[\s=]'
+        if ($manual -match '(?im)^\s*Match[\s=].*\bexec\b') {
+            throw 'Automatic validation could execute Match exec. Review this configuration manually.'
+        }
+        foreach ($field in 'HostName','UserName') {
+            if ($Options.ContainsKey($field)) { $ctx[$field]=@(GetSshPatterns $Options[$field] -UserPattern:($field -eq 'UserName')) }
+            elseif ($Action -eq 'Import') { $ctx[$field]=@('*') }
+        }
+        if ($Action -eq 'Import') {
+            $src=Get-Item -LiteralPath $Options.Path
+            if ($src -isnot [IO.FileInfo] -or !$src.Length -or
+                (Get-Content -LiteralPath $src.FullName -TotalCount 1) -cnotmatch '^-----BEGIN (?:RSA |DSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----$') {
+                throw 'Expected a PEM or OpenSSH private key.'
+            }
+            $ctx.Source=$src
+            $ctx.KeyId=(Get-FileHash -LiteralPath $src.FullName).Hash
+            $ctx.Name=if ($Options.Name) { $Options.Name } else { $src.BaseName }
+            if ($ctx.Custom -and !$Options.AllowCustomConfig) {
+                throw 'Custom IdentityFile or Include found. Review default identities and included commands before using -AllowCustomConfig.'
+            }
+            if ($ctx.Custom) { Write-Warning 'No implicit defaults added. Included config may run commands during SSH evaluation.' }
+            $legacy=@($state.Rules | Where-Object { $_.Status -eq 'Legacy' -and $_.KeyId -eq $ctx.KeyId })
+            $ctx.Description="Import $($ctx.Name) for hosts $($ctx.HostName -join ',') and users $($ctx.UserName -join ',')"
+            if ($legacy.Count) { $ctx.Description+="; migrate $($legacy.Count) legacy rules and consolidate safe duplicates" }
+        } else {
+            $selected=@($state.Rules | Where-Object {
+                $_.Managed -and $(if ($Options.RuleId) { $_.RuleId.StartsWith($Options.RuleId,[StringComparison]::OrdinalIgnoreCase) }
+                    else { $_.Name -eq $Options.Name })
+            })
+            if (!$selected.Count) { throw 'No matching managed SSH rule.' }
+            if ($selected.Count -gt 1 -and ($Options.RuleId -or ($Action -eq 'Set' -and !$Options.NewName))) {
+                throw 'Ambiguous selection. Supply a unique RuleId.'
+            }
+            $ctx.Selected=$selected
+            $ctx.KeyId=$selected[0].KeyId
+            $ctx.Name=$selected[0].Name
+            foreach ($r in $selected) { if ($r.KeyId -cne $ctx.KeyId) { throw 'Ambiguous identity name.' } }
+            if ($Options.NewName) {
+                $ctx.Name=$Options.NewName
+                $ctx.Selected=@($state.Rules | Where-Object { $_.Managed -and $_.KeyId -ceq $ctx.KeyId })
+            }
+            $ctx.Description="$Action $($ctx.Selected.Count) rule(s) for $($selected[0].Name)"
+            if ($Options.NewName) { $ctx.Description+="; rename to $($ctx.Name)" }
+            if ($ctx.HostName) { $ctx.Description+="; hosts $($ctx.HostName -join ',')" }
+            if ($ctx.UserName) { $ctx.Description+="; users $($ctx.UserName -join ',')" }
+            if ($Options.DeleteKey) { $ctx.Description+="; delete import-$($ctx.KeyId).pem" }
+        }
+        if ($ctx.Name -notmatch '\A[\p{L}\p{M}\p{N}_. -]+\z' -or $ctx.Name.Trim() -cne $ctx.Name) {
+            throw 'Specify an identity name containing letters, numbers, spaces, dots, underscores or hyphens.'
+        }
+        $ctx
+    }
+
+    # Preserve ordering: only replace a contiguous tail of covered same-key blocks.
+    function MergeSshImport($Context, $Details, $Defaults) {
+        $rules=$Context.State.Rules
+        $nl=$Context.NL
+        $key=$Context.KeyId
+        $same=@($rules | Where-Object { $_.KeyId -ceq $key })
+        $replace=@{}
+        $covered=$false
+        foreach ($r in $same) {
+            if ($r.Status -eq 'Legacy') {
+                $r.RuleId=[guid]::NewGuid().ToString()
+                $r.Name=$Context.Name
+                $r.Fingerprint=$Details.Fingerprint
+                $r.KeyType=$Details.KeyType
+                $replace[$r.Offset]=ConvertToSshIdentityBlock $r $nl
+            }
+            if (TestSshIdentityCoverage $r $Context) { $covered=$true }
+        }
+        $new=[pscustomobject]@{
+            Name=$Context.Name; RuleId=[guid]::NewGuid().ToString(); Fingerprint=$Details.Fingerprint
+            KeyType=$Details.KeyType; KeyId=$key; HostName=$Context.HostName; UserName=$Context.UserName
+            Defaults=$Defaults
+        }
+        $tail=@()
+        $right=$Context.Text.Length
+        for ($i=$rules.Count-1; $i -ge 0; $i--) {
+            $r=$rules[$i]
+            $end=$r.Offset+$r.Length
+            if ($r.KeyId -cne $key -or ($r.Defaults -join ',') -cne ($Defaults -join ',') -or
+                $Context.Text.Substring($end,$right-$end).Trim() -or !(TestSshIdentityCoverage $Context $r)) { break }
+            $tail+=$r
+            $right=$r.Offset
+        }
+        if ($tail.Count -and (!$covered -or ($tail.Count -gt 1 -and @($tail | Where-Object {TestSshIdentityCoverage $_ $Context}).Count))) {
+            foreach ($r in $tail) { $replace[$r.Offset]='' }
+            $new.RuleId=$tail[-1].RuleId
+            $replace[$tail[-1].Offset]=ConvertToSshIdentityBlock $new $nl
+            $Context.Action='Consolidated'
+        } elseif (!$covered) {
+            $Context.Action='Created'
+            return (UpdateSshBlocks $Context $replace)+$nl+(ConvertToSshIdentityBlock $new $nl)+$nl
+        } else { $Context.Action=if ($replace.Count) {'Migrated'} else {'Reused'} }
+        UpdateSshBlocks $Context $replace
+    }
+
+    # Resolve cryptographic duplicates only after the private key has passed validation.
+    function ImportSshCopy($Context) {
+        $ErrorActionPreference='Stop'
+        $root=$Context.Root
+        $tools=$Context.Tools
+        $hash=$Context.KeyId
+        $path=Join-Path $root "import-$hash.pem"
+        $created=$false
+        [void][IO.Directory]::CreateDirectory($root)
+        try {
+            if ([IO.File]::Exists($path)) { AssertSshCopy $root $hash $tools }
+            else {
+                InstallSshIdentityFile $Context.Source $root $hash $tools
+                $created=$true
+            }
+            $details=GetSshKeyDetails $path $tools $Context.Options.Interactive
+            foreach ($r in $Context.State.Rules) {
+                if ($r.Managed -and $r.Fingerprint -ceq $details.Fingerprint) {
+                    if ($Context.Options.Name -and $r.Name -ne $Context.Name) { throw 'Use Set-SshIdentity -NewName to rename this identity.' }
+                    $Context.KeyId=$r.KeyId
+                    $Context.Name=$r.Name
+                }
+            }
+            foreach ($r in $Context.State.Rules) {
+                if ($r.Name -eq $Context.Name -and $r.KeyId -cne $Context.KeyId) { throw 'Identity name already used by another key.' }
+                if ($r.Managed -and $r.KeyId -ceq $Context.KeyId -and $r.Fingerprint -cne $details.Fingerprint) {
+                    throw 'Recorded fingerprint differs from the key.'
+                }
+            }
+            AssertSshCopy $root $Context.KeyId $tools
+            $defaults=@()
+            if (!$Context.Custom) { $defaults=@(GetSshDefaults $tools) }
+            $candidate=MergeSshImport $Context $details $defaults
+            if (![string]::Equals($candidate,$Context.Text,[StringComparison]::Ordinal)) {
+                WriteSshIdentityConfig $Context $candidate
+            }
+            [pscustomobject]@{Action=$Context.Action; Name=$Context.Name; Fingerprint=$details.Fingerprint
+                KeyId=$Context.KeyId; Config=$Context.Config; Backup=$Context.Backup}
+        } finally {
+            if ($created -and ($hash -cne $Context.KeyId -or (!$Context.Committed -and $Context.Action -ne 'Reused'))) {
+                AssertSshCopy $root $hash $tools
+                [IO.File]::Delete($path)
+            }
+        }
+    }
+
     # Removes a temporary SSH identity directory created by NewTemporarySshIdentity.
     function RemoveTemporarySshIdentity {
         param([Parameter(Mandatory = $true)]$Identity)
@@ -2648,6 +2817,8 @@ public class AiUsageTls {
         'GetJsoncText',
         'ShowFontArchive',
         'Expand7ZipArchive',
+        'NewSshChange',
+        'ImportSshCopy',
         'GetSshInventory',
         'NewTemporarySshIdentity',
         'RemoveTemporarySshIdentity',
@@ -3816,6 +3987,36 @@ function Save-Download {
         $file.Write($WebResponse.Content, 0, $WebResponse.RawContentLength)
     } finally {
         $file.Close()
+    }
+}
+
+function Import-SshIdentity {
+    <#
+.SYNOPSIS
+Installs a PEM or OpenSSH private key for the current Windows user.
+.DESCRIPTION
+HostName matches original SSH aliases. UserName filters remote logins. Omitted filters
+mean all. Use -Interactive in a terminal for encrypted keys. Reimporting can migrate
+legacy Import-SshPem blocks and consolidate adjacent, fully covered rules.
+-AllowCustomConfig acknowledges that explicit identities suppress implicit defaults
+and included files can execute commands when OpenSSH evaluates the configuration.
+.EXAMPLE
+Import-SshIdentity .\work.pem -HostName '*.example.com' -UserName alice,bob
+.EXAMPLE
+Import-SshIdentity .\work.pem -WhatIf
+#>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory,Position=0,ValueFromPipelineByPropertyName)][Alias('FullName')][string]$Path,
+        [ValidateNotNullOrEmpty()][string]$Name,
+        [Alias('Host','Hosts')][ValidateNotNullOrEmpty()][string[]]$HostName,
+        [ValidateNotNullOrEmpty()][string[]]$UserName,
+        [switch]$Interactive,
+        [switch]$AllowCustomConfig
+    )
+    process {
+        $ctx=$_ProfileHelpers.NewSshChange((Join-Path $env:USERPROFILE '.ssh'),'Import',$PSBoundParameters)
+        if ($PSCmdlet.ShouldProcess($ctx.Config,$ctx.Description)) { $_ProfileHelpers.ImportSshCopy($ctx) }
     }
 }
 

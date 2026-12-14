@@ -57,3 +57,148 @@ Describe 'SSH private helpers' {
         @(Get-ChildItem -LiteralPath $TestDrive -Filter '*.bak').Count | Should -Be 0
     }
 }
+
+Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
+    BeforeAll {
+        $path = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+        if ($errors) { throw "Profile parse failure: $($errors -join '; ')" }
+        $module = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left.Extent.Text -eq '$_ProfileHelpers'
+        }, $true)
+        if (!$module) { throw 'Missing profile helpers' }
+        # Isolate the system configuration guard as well as the user profile.
+        $sandbox = "'" + $TestDrive.Replace("'", "''") + "'"
+        . ([scriptblock]::Create($module.Extent.Text.Replace('$env:ProgramData', $sandbox)))
+        $definitions = foreach ($command in 'Import-SshIdentity','Get-SshIdentity') {
+            $functionAst = $ast.Find({
+                param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $command
+            }, $true)
+            if (!$functionAst -or !$functionAst.Extent.Text.Contains('$env:USERPROFILE')) {
+                throw "Cannot redirect $command to TestDrive. Refusing to run."
+            }
+            $functionAst.Extent.Text.Replace('$env:ProgramData', $sandbox)
+        }
+
+        $ssh = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh.exe'
+        $keygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+        $sources = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'key sources')
+        $pem = Join-Path $sources.FullName 'sample.pem'
+        $other = Join-Path $sources.FullName 'second'
+        # PowerShell 5.1 drops an unquoted empty native argument for -N.
+        & $keygen -q -t rsa -b 2048 -m PEM -f $pem -N '""'
+        if ($LASTEXITCODE) { throw 'Cannot generate disposable RSA key.' }
+        & $keygen -q -t ed25519 -f $other -N '""'
+        if ($LASTEXITCODE) { throw 'Cannot generate disposable OpenSSH key.' }
+        $keyId = (Get-FileHash -LiteralPath $pem -Algorithm SHA256).Hash
+        $identity = "~/.ssh/import-$keyId.pem"
+        $defaults = @(& $ssh -G -F none check.invalid | Where-Object { $_ -like 'identityfile *' })
+        if ($LASTEXITCODE -or !$defaults.Count) { throw 'Cannot read OpenSSH client defaults.' }
+
+        # Never invoke the client's default config search, even for negative matches.
+        function Get-FixtureOrder([string]$Target) {
+            $options = & $ssh -G -F $config $Target
+            if ($LASTEXITCODE) { throw "Fixture configuration failed for $Target" }
+            ($options -like 'identityfile *') -join '|'
+        }
+
+        # Catch new files and backup churn as well as changes to existing content.
+        function Get-FixtureSnapshot {
+            $rows = Get-ChildItem -LiteralPath $dir -File -Force | Sort-Object Name | ForEach-Object {
+                $_.Name + '=' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+            }
+            $rows -join '|'
+        }
+    }
+
+    BeforeEach {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $dir = Join-Path $root '.ssh'
+        $config = Join-Path $dir 'config'
+        $copy = Join-Path $dir "import-$keyId.pem"
+        $null = New-Item -ItemType Directory -Path $dir -Force
+        $quotedRoot = "'" + $root.Replace("'", "''") + "'"
+        foreach ($definition in $definitions) {
+            . ([scriptblock]::Create($definition.Replace('$env:USERPROFILE', $quotedRoot)))
+        }
+    }
+
+    It 'imports a PEM with restricted ACL and preserves the original and default identities' {
+        $null = Import-SshIdentity -Path $pem
+        $rule = Get-SshIdentity -Verify
+        $rule.Name | Should -Be 'sample'
+        $rule.Managed | Should -BeTrue
+        $rule.Status | Should -Be 'Ready'
+        $rule.HostName[0] | Should -Be '*'
+        $rule.UserName[0] | Should -Be '*'
+        $rule.IdentityFile | Should -Be $copy
+        $rule.KeyId | Should -Be $keyId
+        $rule.Fingerprint | Should -Match '^SHA256:'
+        (Get-FileHash -LiteralPath $pem).Hash | Should -Be $keyId
+        (Get-FileHash -LiteralPath $copy).Hash | Should -Be $keyId
+        $acl = Get-Acl -LiteralPath $copy
+        $acl.AreAccessRulesProtected | Should -BeTrue
+        $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $allowed = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            Where-Object AccessControlType -eq Allow)
+        $allowed.Count | Should -Be 1
+        $allowed[0].IdentityReference.Value | Should -Be $owner.Value
+        Get-FixtureOrder 'alice@unrelated.invalid' | Should -Be ((@("identityfile $identity") + $defaults) -join '|')
+    }
+
+    It 'uses the alias, its configured remote user, and case-sensitive user matching' {
+        $prefix = "Host demo`n    HostName real.invalid`n    User Alice`n"
+        [IO.File]::WriteAllText($config, $prefix)
+        $null = Import-SshIdentity -Path $pem -HostName demo,other -UserName Alice,bob
+        [IO.File]::ReadAllText($config).StartsWith($prefix) | Should -BeTrue
+        foreach ($target in 'demo','bob@other','Alice@demo') {
+            Get-FixtureOrder $target | Should -Match $keyId
+        }
+        foreach ($target in 'alice@demo','Alice@real.invalid','bob@unrelated.invalid') {
+            Get-FixtureOrder $target | Should -Not -Match $keyId
+        }
+    }
+
+    It 'preserves a BOMless UTF-8 prefix, line endings, ACL and backup on replace' {
+        $name = [string][char]0xd55c + [char]0xae00
+        $prefix = "# $name`r`nHost foo`r`n    User bob`r`n"
+        [IO.File]::WriteAllText($config, $prefix, [Text.UTF8Encoding]::new($false))
+        $before = (Get-FileHash -LiteralPath $config).Hash
+        $sddl = (Get-Acl -LiteralPath $config).Sddl
+        $null = Import-SshIdentity -Path $pem -Name $name
+        (Get-SshIdentity -Name $name).Name | Should -BeExactly $name
+        $bytes = [IO.File]::ReadAllBytes($config)
+        ($bytes[0..2] -join ',') | Should -Not -Be '239,187,191'
+        $actual = [Text.UTF8Encoding]::new($false, $true).GetString($bytes)
+        $actual.StartsWith($prefix, [StringComparison]::Ordinal) | Should -BeTrue
+        $actual | Should -Not -Match '(?<!\r)\n'
+        (Get-Acl -LiteralPath $config).Sddl | Should -Be $sddl
+        $backups = @(Get-ChildItem -LiteralPath $dir -Filter '*.bak')
+        $backups.Count | Should -Be 1
+        (Get-FileHash -LiteralPath $backups[0].FullName).Hash | Should -Be $before
+    }
+
+    It 'skips duplicate sets and narrower requests without touching config or backups' {
+        $null = Import-SshIdentity -Path $pem -HostName a,b -UserName bob,Alice
+        $snapshot = Get-FixtureSnapshot
+        $null = Import-SshIdentity -Path $pem -HostName b,a -UserName Alice,bob
+        $null = Import-SshIdentity -Path $pem -HostName a -UserName Alice
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'replaces an adjacent literal subset, then consolidates to global' {
+        $null = Import-SshIdentity -Path $pem -HostName a -UserName alice
+        $null = Import-SshIdentity -Path $pem -HostName a,b -UserName alice,bob
+        @(Get-SshIdentity).Count | Should -Be 1
+        Get-FixtureOrder 'bob@b' | Should -Match $keyId
+        Get-FixtureOrder 'bob@c' | Should -Not -Match $keyId
+        $null = Import-SshIdentity -Path $pem
+        @(Get-SshIdentity).Count | Should -Be 1
+        Get-FixtureOrder 'bob@c' | Should -Match $keyId
+    }
+}
