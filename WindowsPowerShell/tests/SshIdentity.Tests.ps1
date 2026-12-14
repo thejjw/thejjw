@@ -716,7 +716,10 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         $manual = "Host manual`n    User bob`n"
         [IO.File]::WriteAllText($config,$text.Insert($globalRule.Offset,$manual))
         $before = Get-FixtureSnapshot
-        (Get-SshIdentity | Where-Object Status -eq Modified).Reason | Should -Match 'Move the entire manual section'
+        $reason = (Get-SshIdentity | Where-Object Status -eq Modified).Reason
+        $reason | Should -Match 'Move the entire manual section'
+        # Effective resolution requires a target; the hint must be runnable as written.
+        $reason | Should -Match 'Get-SshIdentity -Effective -HostName '
         { Import-SshIdentity $pem } | Should -Throw '*before or after the linked group*'
         { Set-SshIdentity -Name sample -HostName c } | Should -Throw '*before or after the linked group*'
         { Remove-SshIdentity -Name second -Confirm:$false } | Should -Throw '*before or after the linked group*'
