@@ -363,7 +363,10 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         [IO.File]::WriteAllText($config, $prefix)
         $manual = @(Get-SshIdentity -IncludeUnmanaged | Where-Object { !$_.Managed })
         $manual.Count | Should -Be 1
-        { Import-SshIdentity -Path $pem -ErrorAction Stop } | Should -Throw
+        # Regression: without -ErrorAction Stop the failure must still terminate with
+        # the -AllowCustomConfig explanation, not cascade into ImportSshCopy with a null context.
+        { Import-SshIdentity -Path $pem } | Should -Throw '*no implicit defaults*AllowCustomConfig*'
+        { Import-SshIdentity -Path $pem -ErrorAction Stop } | Should -Throw '*AllowCustomConfig*'
         [IO.File]::ReadAllText($config) | Should -BeExactly $prefix
         $null = Import-SshIdentity -Path $pem -AllowCustomConfig -WarningAction SilentlyContinue
         [IO.File]::ReadAllText($config).StartsWith($prefix) | Should -BeTrue

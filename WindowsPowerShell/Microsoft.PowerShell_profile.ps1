@@ -1422,7 +1422,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         }
         $ctx.Custom=($manual+"`n"+$system) -match '(?im)^\s*(?:IdentityFile|Include)[\s=]'
         if ($manual -match '(?im)^\s*Include[\s=]' -and !$Options.AllowCustomConfig) {
-            throw 'Include may run commands during validation. Review included files before using -AllowCustomConfig.'
+            throw 'Include directive found in ~/.ssh/config outside managed blocks. Included files are evaluated by OpenSSH during validation and may run Match exec commands. Review the included files, then retry with -AllowCustomConfig to accept that risk.'
         }
         if ($manual -match '(?im)^\s*Match[\s=].*\bexec\b') {
             throw 'Automatic validation could execute Match exec. Review this configuration manually.'
@@ -1441,9 +1441,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $ctx.KeyId=(Get-FileHash -LiteralPath $src.FullName).Hash
             $ctx.Name=if ($Options.Name) { $Options.Name } else { $src.BaseName }
             if ($ctx.Custom -and !$Options.AllowCustomConfig) {
-                throw 'Custom IdentityFile or Include found. Review default identities and included commands before using -AllowCustomConfig.'
+                throw 'Manual (unmanaged) IdentityFile or Include found in ~/.ssh/config or the system ssh_config, outside managed blocks. OpenSSH merges these directives, so this import cannot assume implicit default identities (~/.ssh/id_*): with a custom config no implicit defaults are added to the new rule, and included files may run commands during validation. Review the manual directives with Get-SshIdentity -IncludeUnmanaged, then retry with -AllowCustomConfig to accept that (no implicit defaults added; included config is still evaluated during validation).'
             }
-            if ($ctx.Custom) { Write-Warning 'No implicit defaults added. Included config may run commands during SSH evaluation.' }
+            if ($ctx.Custom) { Write-Warning 'Custom config accepted (-AllowCustomConfig): no implicit defaults (~/.ssh/id_*) added to the new rule. Included config may run commands during SSH evaluation.' }
             $legacy=@($state.Rules | Where-Object { $_.Status -eq 'Legacy' -and $_.KeyId -eq $ctx.KeyId })
             $ctx.Description="Import $($ctx.Name) for hosts $($ctx.HostName -join ',') and users $($ctx.UserName -join ',')"
             if ($legacy.Count) { $ctx.Description+="; migrate $($legacy.Count) legacy rules and consolidate safe duplicates" }
@@ -1603,7 +1603,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         }
         if ($Context.Action -eq 'Set' -and !$options.NewName) {
             if (!$Context.HostName -and !$Context.UserName) { throw 'Specify HostName, UserName or NewName.' }
-            if ($Context.Custom -and !$options.AllowCustomConfig) { throw 'Review custom configuration before using -AllowCustomConfig.' }
+            if ($Context.Custom -and !$options.AllowCustomConfig) { throw 'Manual (unmanaged) IdentityFile or Include found in ~/.ssh/config or the system ssh_config, outside managed blocks. Changing this rule without acknowledging it could change which identities OpenSSH merges, and included files may run commands during validation. Review with Get-SshIdentity -IncludeUnmanaged, then retry with -AllowCustomConfig to accept that risk.' }
             AssertSshCopy $Context.Root $Context.KeyId $Context.Tools
         }
         foreach ($rule in $Context.Selected) {
@@ -4080,10 +4080,16 @@ Installs a PEM or OpenSSH private key for the current Windows user.
 HostName matches original SSH aliases. UserName filters remote logins. Omitted filters
 mean all. Use -Interactive in a terminal for encrypted keys. Reimporting can migrate
 legacy Import-SshPem blocks and consolidate adjacent, fully covered rules.
--AllowCustomConfig acknowledges that explicit identities suppress implicit defaults
-and included files can execute commands when OpenSSH evaluates the configuration.
+-AllowCustomConfig is required when ~/.ssh/config or the system ssh_config contains
+manual IdentityFile or Include directives outside managed blocks; without it the
+import fails with an explanation. It acknowledges that no implicit default
+identities (~/.ssh/id_*) are added to the new rule in that case, and that included
+files (incl. Match exec) may run commands when OpenSSH validates or evaluates the
+configuration. Review manual directives first with Get-SshIdentity -IncludeUnmanaged.
 .EXAMPLE
 Import-SshIdentity .\work.pem -HostName '*.example.com' -UserName alice,bob
+.EXAMPLE
+Import-SshIdentity .\work.pem -AllowCustomConfig
 .EXAMPLE
 Import-SshIdentity .\work.pem -WhatIf
 #>
@@ -4097,6 +4103,8 @@ Import-SshIdentity .\work.pem -WhatIf
         [switch]$AllowCustomConfig
     )
     process {
+        # Terminating errors so a failed NewSshChange cannot cascade into ImportSshCopy with a null context.
+        $ErrorActionPreference='Stop'
         $ctx=$_ProfileHelpers.NewSshChange((Join-Path $env:USERPROFILE '.ssh'),'Import',$PSBoundParameters)
         if ($PSCmdlet.ShouldProcess($ctx.Config,$ctx.Description)) { $_ProfileHelpers.ImportSshCopy($ctx) }
     }
@@ -4137,7 +4145,9 @@ Changes one managed SSH rule or renames an identity across all its rules.
 .DESCRIPTION
 Omitted dimensions stay unchanged. Use '*' explicitly to broaden coverage.
 Use a unique RuleId prefix (at least eight characters) for multi-rule names.
--AllowCustomConfig acknowledges that included files may run commands during validation.
+-AllowCustomConfig is required when manual IdentityFile or Include directives exist
+outside managed blocks; it acknowledges that OpenSSH merges those directives and
+included files may run commands during validation.
 .EXAMPLE
 Set-SshIdentity -Name work -HostName server1 -UserName alice
 .EXAMPLE
@@ -4154,6 +4164,8 @@ Set-SshIdentity -Name work -NewName office
         [switch]$AllowCustomConfig
     )
     process {
+        # Terminating errors so a failed NewSshChange cannot cascade into EditSshRules with a null context.
+        $ErrorActionPreference='Stop'
         if ($NewName -and ($HostName -or $UserName)) { throw 'Rename separately from scope changes.' }
         $ctx=$_ProfileHelpers.NewSshChange((Join-Path $env:USERPROFILE '.ssh'),'Set',$PSBoundParameters)
         if ($PSCmdlet.ShouldProcess($ctx.Config,$ctx.Description)) { $_ProfileHelpers.EditSshRules($ctx) }
@@ -4168,7 +4180,8 @@ Removes one managed SSH rule by ID or all rules for a name. Keeps key files by d
 -DeleteKey also removes the verified installed copy if no other references are possible.
 Pipe rules for only one identity at a time with -DeleteKey. Removal does not revoke
 remote access or change the agent. Reimport an orphan to manage it again.
--AllowCustomConfig acknowledges that included files may execute commands during validation.
+-AllowCustomConfig is required when an Include directive exists outside managed blocks;
+it acknowledges that included files may execute commands during validation.
 It never bypasses key deletion checks.
 .EXAMPLE
 Get-SshIdentity -Name work | Remove-SshIdentity -WhatIf
@@ -4183,7 +4196,8 @@ Remove-SshIdentity -Name office -DeleteKey -WhatIf
         [switch]$DeleteKey,
         [switch]$AllowCustomConfig
     )
-    begin { $ids=@() }
+    # Terminating errors so a failed NewSshChange cannot cascade into EditSshRules with a null context.
+    begin { $ErrorActionPreference='Stop'; $ids=@() }
     process {
         # Resolve all piped IDs for one key together before checking the last reference.
         if ($DeleteKey -and $RuleId) { $ids+=$RuleId }
