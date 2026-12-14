@@ -687,4 +687,24 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         Get-FixtureOrder 'alice@b' | Should -BeExactly $order
         Get-FixtureOrder 'alice@a' | Should -Not -Match $scoped.KeyId
     }
+
+    It 'reports Normalized once when upgrading separate managed rules to deferred defaults' {
+        # Construct two valid older blocks with their own inline defaults.
+        $null = Import-SshIdentity $pem
+        $globalBlock = [IO.File]::ReadAllText($config)
+        $null = Remove-SshIdentity -Name sample -Confirm:$false
+        $null = Import-SshIdentity $other -HostName a
+        [IO.File]::AppendAllText($config,$globalBlock)
+        $oldHash = (Get-FileHash -LiteralPath $config).Hash
+        $oldOrder = Get-FixtureOrder 'alice@a'
+        $result = Import-SshIdentity $pem
+        $result.Action | Should -Be 'Normalized'
+        (Get-FileHash -LiteralPath $result.Backup).Hash | Should -BeExactly $oldHash
+        Get-FixtureOrder 'alice@a' | Should -Not -BeExactly $oldOrder
+        $snapshot = Get-FixtureSnapshot
+        $again = Import-SshIdentity $pem
+        $again.Action | Should -Be 'Reused'
+        $again.Backup | Should -BeNullOrEmpty
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
 }

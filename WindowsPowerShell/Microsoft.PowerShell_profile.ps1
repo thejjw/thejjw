@@ -1743,6 +1743,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             # A byte-identical backup can restore the file while reusing all existing rules.
             $action = if ($created -and $hash -ceq $Context.KeyId -and $Context.Action -eq 'Reused') {
                 'Recovered'
+            } elseif ($Context.Action -eq 'Reused' -and $Context.Committed) {
+                'Normalized'
             } else { $Context.Action }
             [pscustomobject]@{Action=$action; Name=$Context.Name; Fingerprint=$details.Fingerprint
                 KeyId=$Context.KeyId; IdentityFile=(Join-Path $root "import-$($Context.KeyId).pem")
@@ -4259,6 +4261,9 @@ mean all. Use -Interactive in a terminal for encrypted keys. Reimporting can mig
 legacy Import-SshPem blocks and consolidate adjacent, fully covered rules.
 Within each contiguous group of managed rules, scoped keys precede global keys,
 then applicable default paths. Comments and blank lines do not break a group.
+A first reimport can normalize the order of older managed rules. Normalized means
+the existing identity was retained but the config was rewritten and backed up.
+Reused means neither the installed key nor the configuration needed a change.
 -AllowCustomConfig is required when ~/.ssh/config or the system ssh_config contains
 manual IdentityFile or Include directives outside managed blocks; without it the
 import fails with an explanation. It acknowledges that no implicit default
