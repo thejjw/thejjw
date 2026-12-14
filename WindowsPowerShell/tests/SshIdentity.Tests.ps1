@@ -707,4 +707,21 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         $again.Backup | Should -BeNullOrEmpty
         Get-FixtureSnapshot | Should -BeExactly $snapshot
     }
+
+    It 'explains how to move a manual section out of linked rules without writing' {
+        $null = Import-SshIdentity $pem
+        $null = Import-SshIdentity $other -HostName a
+        $globalRule = Get-SshIdentity -Name sample
+        $text = [IO.File]::ReadAllText($config)
+        $manual = "Host manual`n    User bob`n"
+        [IO.File]::WriteAllText($config,$text.Insert($globalRule.Offset,$manual))
+        $before = Get-FixtureSnapshot
+        (Get-SshIdentity | Where-Object Status -eq Modified).Reason | Should -Match 'Move the entire manual section'
+        { Import-SshIdentity $pem } | Should -Throw '*before or after the linked group*'
+        { Set-SshIdentity -Name sample -HostName c } | Should -Throw '*before or after the linked group*'
+        { Remove-SshIdentity -Name second -Confirm:$false } | Should -Throw '*before or after the linked group*'
+        Get-FixtureSnapshot | Should -BeExactly $before
+        [IO.File]::WriteAllText($config,$text+$manual)
+        (Import-SshIdentity $pem).Action | Should -Be 'Reused'
+    }
 }

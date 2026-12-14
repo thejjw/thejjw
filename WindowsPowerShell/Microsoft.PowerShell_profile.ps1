@@ -1172,6 +1172,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $seen = @{}
         $owned = @{}
         $pending = @()
+        $splitGroup = $false
         $inline = @{}
         $rules = @()
         $foreign = @()
@@ -1210,7 +1211,10 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 $users=$Matches[2].Split(',')
                 if ($lines[$i+6].Value -cnotmatch $keyLine -or $Matches[1] -cne $key) { $unsafe=$true; continue }
                 $defaults=@()
-                if ($pending.Count -and !(TestSshRuleGap $Text $rules[-1] $offset)) { $unsafe=$true }
+                if ($pending.Count -and !(TestSshRuleGap $Text $rules[-1] $offset)) {
+                    $unsafe=$true
+                    $splitGroup=$true
+                }
                 for ($j=$i+7; $j -lt $end; $j++) {
                     # The renderer below validates every repeated Match and default, in order.
                     if ($lines[$j].Value -ceq '# Deferred defaults') {
@@ -1266,8 +1270,12 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $i=$end
         }
         if ($pending.Count) { $unsafe=$true }
+        $reason = $null
         if ($unsafe) {
-            $rules += [pscustomobject]@{Status='Modified'; Managed=$false; Name='Review SSH configuration'}
+            $reason = if ($splitGroup) {
+                'Manual directives separate managed SSH rules that share default identities. Move the entire manual section, including its Host or Match header, before or after the linked group. Check identity order with Get-SshIdentity -Effective before retrying.'
+            } else { 'Modified SSH block or dependent manual directives. Review config before editing.' }
+            $rules += [pscustomobject]@{Status='Modified'; Managed=$false; Name='Review SSH configuration'; Reason=$reason}
         }
         $orphans=@()
         if ([IO.Directory]::Exists($Root)) {
@@ -1277,7 +1285,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 }
             }
         }
-        @{ Rules=$rules; Unsafe=$unsafe; Foreign=$foreign; Orphans=$orphans; Inline=$inline }
+        @{ Rules=$rules; Unsafe=$unsafe; Reason=$reason; Foreign=$foreign; Orphans=$orphans; Inline=$inline }
     }
 
     # Inventory reads metadata only unless verification or OpenSSH resolution is explicitly requested.
@@ -1523,7 +1531,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         AssertSshPath $config
         $text=ReadSshText $config
         $state=ReadSshIdentityConfig $Root $text
-        if ($state.Unsafe) { throw 'Modified SSH block or dependent manual directives. Review config before editing.' }
+        if ($state.Unsafe) { throw $state.Reason }
         $ctx=@{
             Root=$Root; Config=$config; Text=$text; State=$state; Tools=$tools; Options=$Options
             Exists=[IO.File]::Exists($config); Action=$Action; Committed=$false; Backup=$null
@@ -4261,6 +4269,7 @@ mean all. Use -Interactive in a terminal for encrypted keys. Reimporting can mig
 legacy Import-SshPem blocks and consolidate adjacent, fully covered rules.
 Within each contiguous group of managed rules, scoped keys precede global keys,
 then applicable default paths. Comments and blank lines do not break a group.
+Keep manual Host and Match sections outside groups that share default identities.
 A first reimport can normalize the order of older managed rules. Normalized means
 the existing identity was retained but the config was rewritten and backed up.
 Reused means neither the installed key nor the configuration needed a change.
