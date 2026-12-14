@@ -719,7 +719,7 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         $reason = (Get-SshIdentity | Where-Object Status -eq Modified).Reason
         $reason | Should -Match 'Move the entire manual section'
         # Effective resolution requires a target; the hint must be runnable as written.
-        $reason | Should -Match 'Get-SshIdentity -Effective -HostName '
+        $reason | Should -Match 'Get-SshIdentity -Effective -HostName [a-zA-Z0-9._-]+ '
         { Import-SshIdentity $pem } | Should -Throw '*before or after the linked group*'
         { Set-SshIdentity -Name sample -HostName c } | Should -Throw '*before or after the linked group*'
         { Remove-SshIdentity -Name second -Confirm:$false } | Should -Throw '*before or after the linked group*'

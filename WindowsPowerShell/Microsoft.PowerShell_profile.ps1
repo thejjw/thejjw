@@ -1271,7 +1271,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $reason = $null
         if ($unsafe -or $splitGroup) {
             $reason = if (!$unsafe) {
-                'Manual directives separate managed SSH rules that share default identities. Move the entire manual section, including its Host or Match header, before or after the linked group. Check identity order with Get-SshIdentity -Effective -HostName <alias> before retrying.'
+                'Manual directives separate managed SSH rules that share default identities. Move the entire manual section, including its Host or Match header, before or after the linked group. Before retrying, check identity order with Get-SshIdentity -Effective -HostName myserver (replace myserver with your SSH alias).'
             } else { 'Modified SSH block or dependent manual directives. Review config before editing.' }
             $unsafe = $true
             $rules += [pscustomobject]@{Status='Modified'; Managed=$false; Name='Review SSH configuration'; Reason=$reason}
