@@ -1056,8 +1056,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 if ($InputText) { $proc.StandardInput.WriteLine($InputText) }
                 $proc.StandardInput.Close()
                 if (!$proc.WaitForExit(15000)) {
-                    $proc.Kill()
-                    throw "$File failed (timeout). $($errTask.Result.Trim())"
+                    try { $proc.Kill() } catch {}
+                    $timedOutErr = if ($errTask.Wait(1000)) { $errTask.Result.Trim() } else { '' }
+                    throw "$File failed (timeout). $timedOutErr"
                 }
                 $err = $errTask.Result.Trim()
             }
@@ -1082,10 +1083,13 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $dacl = $Sddl.IndexOf('D:')
         if ($dacl -lt 0) { return $Sddl }
         $tail = $Sddl.Substring($dacl+2)
-        $ace = $tail.IndexOf('(')
-        if ($ace -lt 0) { $ace = $tail.Length }
-        $flags = $tail.Substring(0,$ace) -replace '(AI|AR)',''
-        $Sddl.Substring(0,$dacl+2) + $flags + $tail.Substring($ace)
+        $stop = $tail.Length
+        foreach ($marker in '(', 'S:') {
+            $idx = $tail.IndexOf($marker)
+            if ($idx -ge 0 -and $idx -lt $stop) { $stop = $idx }
+        }
+        $flags = $tail.Substring(0,$stop) -replace '(AI|AR)',''
+        $Sddl.Substring(0,$dacl+2) + $flags + $tail.Substring($stop)
     }
 
     # Return a SHA256 digest of canonical metadata and directives to detect manual edits.
@@ -1223,7 +1227,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             }
             # Comments do not terminate Match. A following bare directive depends on this rule.
             $tail=$Text.Substring($offset+$length)
-            if ($tail -notmatch '\A(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]*(?:(?:Host|Match)[\s=]|\z)') { $unsafe=$true; $r.Status='Modified' }
+            if ($tail -notmatch '\A(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]*(?:(?:Host|Match)[\s=]|(?:#[^\r\n]*)?\z)') { $unsafe=$true; $r.Status='Modified' }
             $raw=$Text.Substring($offset,$length).Replace("`r`n","`n")
             if (!$legacy -and ![string]::Equals($raw,(ConvertToSshIdentityBlock $r "`n"),[StringComparison]::Ordinal)) { $unsafe=$true }
             if ($legacy -and $raw.Split("`n").Length -ne 2+$defaults.Count) { $unsafe=$true }
@@ -1344,22 +1348,35 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $file = $Context.Config
         $tmp = Join-Path $Context.Root ([guid]::NewGuid().ToString('N'))
         if ((ReadSshIdentityConfig $Context.Root $Candidate).Unsafe) { throw 'Invalid managed SSH block or dependent manual directives.' }
-        $stream = [IO.File]::Open($tmp,'CreateNew','Write','None')
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $bytes = [Text.UTF8Encoding]::new($false,$true).GetBytes($Candidate)
+        if ($Context.Exists) {
+            $stream = [IO.File]::Open($tmp,'CreateNew','Write','None')
+        } else {
+            # Lock a newly created config to the current user so elevated runs do not leave BUILTIN\Administrators as owner.
+            $newAcl = [Security.AccessControl.FileSecurity]::new()
+            $newAcl.SetAccessRuleProtection($true,$false)
+            $newAcl.SetOwner($sid)
+            $newAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow'))
+            $stream = [IO.FileStream]::new($tmp,'CreateNew','Write','None',4096,'None',$newAcl)
+        }
         try {
-            try {
-                $bytes = [Text.UTF8Encoding]::new($false,$true).GetBytes($Candidate)
-                $stream.Write($bytes,0,$bytes.Length)
-            } finally { $stream.Dispose() }
+            try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
             $null = InvokeSshTool $Context.Tools.ssh @('-T','-G','-F',$tmp,'check.invalid')
             AssertSshPath $file
             if ($Context.Exists -ne [IO.File]::Exists($file) -or
                 ![string]::Equals($Context.Text,(ReadSshText $file),[StringComparison]::Ordinal)) {
                 throw 'SSH configuration changed during the operation. Retry after reviewing it.'
             }
+            $fileOwner = $null
             if ($Context.Exists) {
                 $acl = Get-Acl -LiteralPath $file
                 if ((GetSshNormalizedSddl $acl.Sddl) -cne (GetSshNormalizedSddl $Context.Acl)) { throw 'SSH configuration permissions changed.' }
-                Set-Acl -LiteralPath $tmp -AclObject $acl
+                # Copy only the DACL so non-elevated runs do not fail trying to assign a foreign owner (e.g. BUILTIN\Administrators).
+                $dacl = [IO.File]::GetAccessControl($file,[Security.AccessControl.AccessControlSections]::Access)
+                $fileOwner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+                if ($fileOwner -eq $sid) { $dacl.SetOwner($sid) }
+                [IO.File]::SetAccessControl($tmp,$dacl)
                 $Context.Backup = "$file.$([guid]::NewGuid().ToString('N')).bak"
                 try { [IO.File]::Replace($tmp,$file,$Context.Backup) }
                 catch {
@@ -1373,8 +1390,24 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 }
             } else { [IO.File]::Move($tmp,$file) }
             $Context.Committed = $true
-            if (![string]::Equals((ReadSshText $file),$Candidate,[StringComparison]::Ordinal) -or
-                ($Context.Exists -and (GetSshNormalizedSddl (Get-Acl -LiteralPath $file).Sddl) -cne (GetSshNormalizedSddl $Context.Acl))) {
+            $afterAcl = Get-Acl -LiteralPath $file
+            $aclMismatch = $false
+            if ($Context.Exists) {
+                $afterNorm = GetSshNormalizedSddl $afterAcl.Sddl
+                $beforeNorm = GetSshNormalizedSddl $Context.Acl
+                $afterDacl = if ($afterNorm.IndexOf('D:') -ge 0) { $afterNorm.Substring($afterNorm.IndexOf('D:')) } else { '' }
+                $beforeDacl = if ($beforeNorm.IndexOf('D:') -ge 0) { $beforeNorm.Substring($beforeNorm.IndexOf('D:')) } else { '' }
+                $afterOwner = $afterAcl.GetOwner([Security.Principal.SecurityIdentifier])
+                # Allow a non-elevated replace to reclaim ownership from a foreign owner to the current user while keeping the DACL identical.
+                $ownerOk = ($afterOwner -eq $fileOwner) -or ($fileOwner -ne $sid -and $afterOwner -eq $sid)
+                $aclMismatch = !$ownerOk -or ($afterDacl -cne $beforeDacl)
+            } else {
+                $grants = @($afterAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+                $aclMismatch = !$afterAcl.AreAccessRulesProtected -or
+                    $afterAcl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or
+                    $grants.Count -ne 1 -or $grants[0].IdentityReference -ne $sid -or $grants[0].AccessControlType -ne 'Allow'
+            }
+            if (![string]::Equals((ReadSshText $file),$Candidate,[StringComparison]::Ordinal) -or $aclMismatch) {
                 throw "SSH configuration committed but verification failed. Backup: $($Context.Backup)"
             }
         } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
@@ -1445,8 +1478,12 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         }
         if ($Action -eq 'Import') {
             $src=Get-Item -LiteralPath $Options.Path
-            if ($src -isnot [IO.FileInfo] -or !$src.Length -or
-                (Get-Content -LiteralPath $src.FullName -TotalCount 1) -cnotmatch '^-----BEGIN (?:RSA |DSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----$') {
+            if ($src -isnot [IO.FileInfo] -or !$src.Length) {
+                throw 'Expected a PEM or OpenSSH private key.'
+            }
+            # Reject BOM/UTF-16/NUL encodings upfront instead of letting ssh-keygen fail with a misleading passphrase error.
+            $srcText=ReadSshText $src.FullName
+            if (($srcText -split '\r?\n',2)[0] -cnotmatch '^-----BEGIN (?:RSA |DSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----$') {
                 throw 'Expected a PEM or OpenSSH private key.'
             }
             $ctx.Source=$src
@@ -1461,12 +1498,16 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             if ($legacy.Count) { $ctx.Description+="; migrate $($legacy.Count) legacy rules and consolidate safe duplicates" }
         } else {
             if ($Options.RuleId) {
+                $seenIds=@{}
                 $selected=@(foreach ($prefix in $Options.RuleId) {
                     $found=@($state.Rules | Where-Object {
                         $_.Managed -and $_.RuleId.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)
                     })
                     if ($found.Count -ne 1) { throw "Expected exactly one managed rule for '$prefix'." }
-                    $found[0]
+                    if (!$seenIds[$found[0].RuleId]) {
+                        $seenIds[$found[0].RuleId]=$true
+                        $found[0]
+                    }
                 })
             } else {
                 $selected=@($state.Rules | Where-Object { $_.Managed -and $_.Name -eq $Options.Name })
@@ -1495,12 +1536,14 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $ctx
     }
 
-    # Preserve ordering: only replace a contiguous tail of covered same-key blocks.
+    # Preserve ordering: replace a contiguous tail of covered same-key blocks,
+    # and insert newly created scoped rules ahead of trailing global (*/*) catch-all blocks.
     function MergeSshImport($Context, $Details, $Defaults) {
         $rules=$Context.State.Rules
         $nl=$Context.NL
         $key=$Context.KeyId
-        $same=@($rules | Where-Object { $_.KeyId -ceq $key })
+        $recovered=$Context.RecoveredKeyId
+        $same=@($rules | Where-Object { $_.KeyId -ceq $key -or ($recovered -and $_.Managed -and $_.KeyId -ceq $recovered) })
         $replace=@{}
         $covered=$false
         foreach ($r in $same) {
@@ -1509,6 +1552,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 $r.Name=$Context.Name
                 $r.Fingerprint=$Details.Fingerprint
                 $r.KeyType=$Details.KeyType
+                $replace[$r.Offset]=ConvertToSshIdentityBlock $r $nl
+            } elseif ($recovered -and $r.KeyId -ceq $recovered) {
+                $r.KeyId=$key
                 $replace[$r.Offset]=ConvertToSshIdentityBlock $r $nl
             }
             if (TestSshIdentityCoverage $r $Context) { $covered=$true }
@@ -1535,10 +1581,31 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $Context.Action='Consolidated'
         } elseif (!$covered) {
             $Context.Action='Created'
+            $isGlobal=($Context.HostName.Count -eq 1 -and $Context.HostName[0] -eq '*' -and
+                $Context.UserName.Count -eq 1 -and $Context.UserName[0] -eq '*')
+            $globalTail=@()
+            if (!$isGlobal) {
+                $gRight=$Context.Text.Length
+                for ($i=$rules.Count-1; $i -ge 0; $i--) {
+                    $r=$rules[$i]
+                    $end=$r.Offset+$r.Length
+                    $rGlobal=($r.HostName.Count -eq 1 -and $r.HostName[0] -eq '*' -and
+                        $r.UserName.Count -eq 1 -and $r.UserName[0] -eq '*')
+                    if (!$rGlobal -or $Context.Text.Substring($end,$gRight-$end).Trim()) { break }
+                    $globalTail+=$r
+                    $gRight=$r.Offset
+                }
+            }
+            if ($globalTail.Count) {
+                $anchor=$globalTail[-1]
+                $anchorText=if ($replace.ContainsKey($anchor.Offset)) { $replace[$anchor.Offset] } else { $Context.Text.Substring($anchor.Offset,$anchor.Length) }
+                $replace[$anchor.Offset]=(ConvertToSshIdentityBlock $new $nl)+$nl+$anchorText
+                return UpdateSshBlocks $Context $replace
+            }
             $prefix=UpdateSshBlocks $Context $replace
             if ($prefix.Length -and !$prefix.EndsWith("`n")) { $prefix+=$nl }
             return $prefix+(ConvertToSshIdentityBlock $new $nl)+$nl
-        } else { $Context.Action=if ($replace.Count) {'Migrated'} else {'Reused'} }
+        } else { $Context.Action=if ($recovered) {'Recovered'} elseif ($replace.Count) {'Migrated'} else {'Reused'} }
         UpdateSshBlocks $Context $replace
     }
 
@@ -1560,15 +1627,22 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 $created=$true
             }
             $details=GetSshKeyDetails $path $tools $Context.Options.Interactive
+            $Context.RecoveredKeyId=$null
             foreach ($r in $Context.State.Rules) {
                 if ($r.Managed -and $r.Fingerprint -ceq $details.Fingerprint) {
                     if ($Context.Options.Name -and $r.Name -ne $Context.Name) { throw 'Use Set-SshIdentity -NewName to rename this identity.' }
-                    $Context.KeyId=$r.KeyId
                     $Context.Name=$r.Name
+                    $recordedPath=Join-Path $root "import-$($r.KeyId).pem"
+                    if ([IO.File]::Exists($recordedPath)) {
+                        $Context.KeyId=$r.KeyId
+                    } elseif ($r.KeyId -cne $hash) {
+                        # MissingKey recovery: keep the newly installed backup and rewrite recorded rules to its hash.
+                        $Context.RecoveredKeyId=$r.KeyId
+                    }
                 }
             }
             foreach ($r in $Context.State.Rules) {
-                if ($r.Name -eq $Context.Name -and $r.KeyId -cne $Context.KeyId) { throw 'Identity name already used by another key.' }
+                if ($r.Name -eq $Context.Name -and $r.KeyId -cne $Context.KeyId -and $r.KeyId -cne $Context.RecoveredKeyId) { throw 'Identity name already used by another key.' }
                 if ($r.Managed -and $r.KeyId -ceq $Context.KeyId -and $r.Fingerprint -cne $details.Fingerprint) {
                     throw 'Recorded fingerprint differs from the key.'
                 }
@@ -1581,7 +1655,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 WriteSshIdentityConfig $Context $candidate
             }
             [pscustomobject]@{Action=$Context.Action; Name=$Context.Name; Fingerprint=$details.Fingerprint
-                KeyId=$Context.KeyId; Config=$Context.Config; Backup=$Context.Backup}
+                KeyId=$Context.KeyId; IdentityFile=(Join-Path $root "import-$($Context.KeyId).pem")
+                Config=$Context.Config; Backup=$Context.Backup}
         } finally {
             if ($created -and ($hash -cne $Context.KeyId -or (!$Context.Committed -and $Context.Action -ne 'Reused'))) {
                 # Cleanup must not mask the original error or report a committed change as failed.
@@ -4139,7 +4214,7 @@ Get-SshIdentity -Effective -HostName server1 -UserName alice
     [CmdletBinding(DefaultParameterSetName='Inventory')]
     param(
         [Parameter(ParameterSetName='Inventory')][string]$Name,
-        [Parameter(ParameterSetName='Inventory')][ValidatePattern('^[a-f0-9-]{8,36}$')][string]$RuleId,
+        [Parameter(ParameterSetName='Inventory')][ValidatePattern('\A[a-f0-9-]{8,36}\z')][string]$RuleId,
         [Parameter(ParameterSetName='Inventory')][switch]$IncludeUnmanaged,
         [Parameter(ParameterSetName='Inventory')][switch]$Verify,
         [Parameter(ParameterSetName='Effective',Mandatory)][switch]$Effective,

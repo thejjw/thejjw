@@ -40,6 +40,8 @@ Describe 'SSH private helpers' {
         GetSshNormalizedSddl 'O:S-1-5-21-1G:S-1-5-21-2D:AR(A;ID;FA;;;SY)' | Should -BeExactly $base
         GetSshNormalizedSddl 'O:S-1-5-21-1G:S-1-5-21-2D:PAI(A;ID;FA;;;SY)' | Should -BeExactly 'O:S-1-5-21-1G:S-1-5-21-2D:P(A;ID;FA;;;SY)'
         GetSshNormalizedSddl 'O:S-1-5-21-1G:S-1-5-21-2D:AI(A;ID;FA;;;SY)' | Should -Not -BeExactly 'O:S-1-5-21-1G:S-1-5-21-2D:(A;ID;FA;;;BA)'
+        # Empty DACL followed by a SACL must not strip flags from the SACL.
+        GetSshNormalizedSddl 'O:S-1-5-21-1G:S-1-5-21-2D:AIS:AI(AU;FA;;;WD)' | Should -BeExactly 'O:S-1-5-21-1G:S-1-5-21-2D:S:AI(AU;FA;;;WD)'
     }
 
     It 'passes empty arguments and paths with spaces to ssh-keygen' -Skip:$skipSsh {
@@ -163,7 +165,15 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
     }
 
     It 'imports a PEM with restricted ACL and preserves the original and default identities' {
-        $null = Import-SshIdentity -Path $pem
+        $imported = Import-SshIdentity -Path $pem
+        $imported.IdentityFile | Should -BeExactly $copy
+        $cfgAcl = Get-Acl -LiteralPath $config
+        $cfgAcl.AreAccessRulesProtected | Should -BeTrue
+        $cfgOwner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $cfgAllowed = @($cfgAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            Where-Object AccessControlType -eq Allow)
+        $cfgAllowed.Count | Should -Be 1
+        $cfgAllowed[0].IdentityReference.Value | Should -Be $cfgOwner.Value
         $rule = Get-SshIdentity -Verify
         $rule.Name | Should -Be 'sample'
         $rule.Managed | Should -BeTrue
@@ -507,5 +517,64 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         { Set-SshIdentity -Name sample -NewName other } | Should -Throw '*Include*'
         { Remove-SshIdentity -Name sample -Confirm:$false } | Should -Throw '*Include*'
         Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'rejects a BOM-prefixed PEM upfront with an encoding error without writing files' {
+        $bomPem = Join-Path $root 'bom.pem'
+        [IO.File]::WriteAllBytes($bomPem, [byte[]](239,187,191) + [IO.File]::ReadAllBytes($pem))
+        $snapshot = Get-FixtureSnapshot
+        { Import-SshIdentity -Path $bomPem } | Should -Throw '*BOM-free*'
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'accepts a trailing comment at EOF without a final newline' {
+        $null = Import-SshIdentity -Path $pem -HostName a
+        [IO.File]::AppendAllText($config, '# trailing note without newline')
+        (Get-SshIdentity).Status | Should -Be 'Ready'
+        $null = Set-SshIdentity -Name sample -HostName b
+        Get-FixtureOrder 'alice@b' | Should -Match $keyId
+    }
+
+    It 'places a newly imported scoped rule ahead of a trailing global rule' {
+        $null = Import-SshIdentity -Path $pem
+        $null = Import-SshIdentity -Path $other -Name second -HostName '*.corp.invalid'
+        $otherId = (Get-FileHash -LiteralPath $other).Hash
+        Get-FixtureOrder 'alice@app.corp.invalid' | Should -Match "$otherId.*$keyId"
+        Get-FixtureOrder 'alice@elsewhere.invalid' | Should -Not -Match $otherId
+        Get-FixtureOrder 'alice@elsewhere.invalid' | Should -Match $keyId
+    }
+
+    It 'recovers a MissingKey identity from a backup with different line endings' {
+        $null = Import-SshIdentity -Path $pem -HostName a -UserName alice
+        $origRuleId = (Get-SshIdentity).RuleId
+        Remove-Item -LiteralPath $copy
+        (Get-SshIdentity -Name sample).Status | Should -Be 'MissingKey'
+        $crlfBackup = Join-Path $root 'backup-crlf.pem'
+        [IO.File]::WriteAllText($crlfBackup, [IO.File]::ReadAllText($pem).Replace("`r`n","`n").Replace("`n","`r`n"))
+        $backupId = (Get-FileHash -LiteralPath $crlfBackup).Hash
+        $backupId | Should -Not -Be $keyId
+        $result = Import-SshIdentity -Path $crlfBackup -HostName a -UserName alice
+        $result.Action | Should -Be 'Recovered'
+        $result.KeyId | Should -Be $backupId
+        $result.IdentityFile | Should -Be (Join-Path $dir "import-$backupId.pem")
+        $recovered = Get-SshIdentity -Verify
+        $recovered.Status | Should -Be 'Ready'
+        $recovered.RuleId | Should -Be $origRuleId
+        $recovered.Name | Should -Be 'sample'
+        Get-FixtureOrder 'alice@a' | Should -Match $backupId
+    }
+
+    It 'deduplicates repeated piped RuleIds during DeleteKey removal' {
+        $null = Import-SshIdentity -Path $pem -HostName a
+        $rule = Get-SshIdentity
+        $result = @($rule, $rule) | Remove-SshIdentity -DeleteKey -Confirm:$false
+        @($result.RuleId).Count | Should -Be 1
+        Test-Path -LiteralPath $copy | Should -BeFalse
+    }
+
+    It 'rejects a trailing newline on Get-SshIdentity -RuleId' {
+        $null = Import-SshIdentity -Path $pem
+        $id = (Get-SshIdentity).RuleId
+        { Get-SshIdentity -RuleId "$id`n" } | Should -Throw
     }
 }
