@@ -1057,7 +1057,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 $proc.StandardInput.Close()
                 if (!$proc.WaitForExit(15000)) {
                     $proc.Kill()
-                    throw "$File timed out."
+                    throw "$File failed (timeout). $($errTask.Result.Trim())"
                 }
                 $err = $errTask.Result.Trim()
             }
@@ -1100,6 +1100,170 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 if ($path -cnotmatch '^~/\.ssh/id_[a-z0-9_]+$') { throw "Unexpected default: $line" }
                 $path
             }
+        }
+    }
+
+    # Keep user patterns case-sensitive. A literal '*' covers the entire dimension.
+    function GetSshPatterns([string[]]$Values, [switch]$UserPattern) {
+        $pattern = if ($UserPattern) { '\A[A-Za-z0-9._@*?-]+\z' } else { '\A[A-Za-z0-9._:*?-]+\z' }
+        if (!$Values.Count) { throw 'At least one SSH pattern is required.' }
+        $unique = @()
+        foreach ($v in $Values) {
+            if ($v -cnotmatch $pattern) { throw "Invalid SSH pattern: $v" }
+            if ($unique -cnotcontains $v) { $unique += $v }
+        }
+        if ($unique -contains '*') { return '*' }
+        $unique
+    }
+
+    # A checksum covers the whole body, including filters and explicit default paths.
+    function ConvertToSshIdentityBlock($Rule, $NL) {
+        $body = @(
+            "# Name: $($Rule.Name)"
+            "# KeyId: $($Rule.KeyId)"
+            "# Fingerprint: $($Rule.Fingerprint)"
+            "# Type: $($Rule.KeyType)"
+            "Match final originalhost $($Rule.HostName -join ',') user $($Rule.UserName -join ',')"
+            "    IdentityFile ~/.ssh/import-$($Rule.KeyId).pem"
+            foreach ($d in $Rule.Defaults) { "    IdentityFile $d" }
+        ) -join "`n"
+        $digest = GetSshTextDigest $body
+        @("# BEGIN thejjw SshIdentity v1 $($Rule.RuleId) $digest", $body.Replace("`n",$NL),
+          "# END thejjw SshIdentity $($Rule.RuleId)") -join $NL
+    }
+
+    # Parse only the two generated grammars. Offsets refer to the unmodified original text.
+    function ReadSshIdentityConfig($Root, $Text) {
+        $lines = [regex]::Matches($Text, '(?m)^[^\r\n]+(?=\r?$)')
+        $seen = @{}
+        $owned = @{}
+        $rules = @()
+        $foreign = @()
+        $unsafe = $false
+        $header = '^Match final originalhost ([A-Za-z0-9._:*?,-]+) user ([A-Za-z0-9._@*?,-]+)$'
+        $keyLine = '^    IdentityFile ~/\.ssh/import-([0-9A-F]{64})\.pem$'
+        $marker = '^# BEGIN thejjw SshIdentity v1 ([a-f0-9-]{36}) ([A-F0-9]{64})$'
+        for ($i=0; $i -lt $lines.Count; $i++) {
+            $line = $lines[$i].Value
+            $legacy = $false
+            $id = $null
+            $name = $null
+            $fp = $null
+            $type = $null
+            $offset = $lines[$i].Index
+            $next = $i+1
+            if ($line -cmatch $marker) {
+                $id = $Matches[1]
+                $sum = $Matches[2]
+                $end = $next
+                while ($end -lt $lines.Count -and $lines[$end].Value -cne "# END thejjw SshIdentity $id") { $end++ }
+                if ($end -ge $lines.Count -or $end -lt $i+7 -or $seen[$id] -or
+                    $id -cnotmatch '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$') { $unsafe=$true; continue }
+                $seen[$id]=$true
+                $body=$lines[$next..($end-1)].Value -join "`n"
+                if ((GetSshTextDigest $body) -cne $sum) { $unsafe=$true; continue }
+                $name=$lines[$next].Value -creplace '^# Name: ',''
+                $key=$lines[$i+2].Value -creplace '^# KeyId: ',''
+                $fp=$lines[$i+3].Value -creplace '^# Fingerprint: ',''
+                $type=$lines[$i+4].Value -creplace '^# Type: ',''
+                if ($fp -cnotmatch '^SHA256:[a-zA-Z0-9+/]{43}$' -or $type -cnotmatch '^[a-zA-Z0-9@._-]+$' -or
+                    $lines[$i+5].Value -cnotmatch $header) { $unsafe=$true; continue }
+                $hosts=$Matches[1].Split(',')
+                $users=$Matches[2].Split(',')
+                if ($lines[$i+6].Value -cnotmatch $keyLine -or $Matches[1] -cne $key) { $unsafe=$true; continue }
+                $defaults=@()
+                for ($j=$i+7; $j -lt $end; $j++) {
+                    if ($lines[$j].Value -cnotmatch '^    IdentityFile (~/\.ssh/id_[a-z0-9_]+)$') { $unsafe=$true; break }
+                    $defaults += $Matches[1]
+                }
+            } elseif ($line -cmatch $header -and $next -lt $lines.Count -and $lines[$next].Value -cmatch $keyLine) {
+                $key=$Matches[1]
+                $legacy=$true
+                $name='legacy-'+$key.Substring(0,12)
+                $null=$line -cmatch $header
+                $hosts=$Matches[1].Split(',')
+                $users=$Matches[2].Split(',')
+                $end=$next
+                $defaults=@()
+                while ($end+1 -lt $lines.Count -and $lines[$end+1].Value -cmatch '^    IdentityFile (~/\.ssh/id_[a-z0-9_]+) # Import-SshPem$') {
+                    $defaults += $Matches[1]
+                    $end++
+                }
+                # Untagged legacy pairs are indistinguishable from manual rules.
+                if (!$defaults.Count) { continue }
+            } else {
+                if ($line -match '^\s*#\s*(?:BEGIN|END) thejjw SshIdentity') { $unsafe=$true }
+                if ($line -match '^\s*IdentityFile[\s=]+(.+)$') {
+                    $foreign += [pscustomobject]@{ IdentityFile=$Matches[1]; Status='Unmanaged'; Managed=$false; Offset=$offset }
+                }
+                continue
+            }
+            $length=$lines[$end].Index+$lines[$end].Length-$offset
+            $path=Join-Path $Root "import-$key.pem"
+            $owned[$key]=$true
+            $status=if ($legacy) {'Legacy'} elseif (![IO.File]::Exists($path)) {'MissingKey'} else {'Ready'}
+            $r=[pscustomobject]@{
+                PSTypeName='thejjw.SshIdentity'; Name=$name; RuleId=$id; Fingerprint=$fp; KeyType=$type
+                KeyId=$key; HostName=$hosts; UserName=$users; IdentityFile=$path; Defaults=$defaults
+                Managed=(!$legacy); Status=$status; Offset=$offset; Length=$length
+            }
+            # Comments do not terminate Match. A following bare directive depends on this rule.
+            $tail=$Text.Substring($offset+$length)
+            if ($tail -notmatch '\A(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]*(?:(?:Host|Match)[\s=]|\z)') { $unsafe=$true; $r.Status='Modified' }
+            $raw=$Text.Substring($offset,$length).Replace("`r`n","`n")
+            if (!$legacy -and ![string]::Equals($raw,(ConvertToSshIdentityBlock $r "`n"),[StringComparison]::Ordinal)) { $unsafe=$true }
+            if ($legacy -and $raw.Split("`n").Length -ne 2+$defaults.Count) { $unsafe=$true }
+            $rules += $r
+            $i=$end
+        }
+        if ($unsafe) {
+            $rules += [pscustomobject]@{Status='Modified'; Managed=$false; Name='Review SSH configuration'}
+        }
+        $orphans=@()
+        if ([IO.Directory]::Exists($Root)) {
+            foreach ($file in [IO.Directory]::EnumerateFiles($Root,'import-*.pem')) {
+                if ([IO.Path]::GetFileName($file) -cmatch '^import-([A-F0-9]{64})\.pem$' -and !$owned[$Matches[1]]) {
+                    $orphans += [pscustomobject]@{Status='Orphaned'; IdentityFile=$file; KeyId=$Matches[1]; Managed=$false}
+                }
+            }
+        }
+        @{ Rules=$rules; Unsafe=$unsafe; Foreign=$foreign; Orphans=$orphans }
+    }
+
+    # Inventory reads metadata only unless verification or OpenSSH resolution is explicitly requested.
+    function GetSshInventory($Root, $Options) {
+        $ErrorActionPreference='Stop'
+        $config=Join-Path $Root 'config'
+        if ($Options.Effective) {
+            $tools=ResolveSshClientTools 'ssh'
+            $arguments=@('-T','-G')
+            if ($Options.UserName) { $arguments+=@('-l',$Options.UserName) }
+            $arguments+=@('--',$Options.HostName)
+            $result=InvokeSshTool $tools.ssh $arguments
+            $order=0
+            foreach ($line in $result -split '\r?\n') {
+                if ($line -match '^identityfile (.+)$') {
+                    [pscustomobject]@{Order=(++$order); IdentityFile=$Matches[1]; Status='Effective'}
+                }
+            }
+            return
+        }
+        $state=ReadSshIdentityConfig $Root (ReadSshText $config)
+        if ($Options.Verify) { $defaults=@(GetSshDefaults (ResolveSshClientTools 'ssh')) }
+        $rows=$state.Rules+$state.Orphans
+        if ($Options.IncludeUnmanaged) { $rows+=$state.Foreign }
+        foreach ($row in $rows) {
+            if ($Options.Name -and $row.Name -notlike $Options.Name) { continue }
+            if ($Options.RuleId -and $row.RuleId -notlike "$($Options.RuleId)*") { continue }
+            if ($Options.HostName -and !@($row.HostName | Where-Object {$_ -and $Options.HostName -like $_}).Count) { continue }
+            if ($Options.UserName -and !@($row.UserName | Where-Object {$_ -and $Options.UserName -clike $_}).Count) { continue }
+            if ($Options.Verify -and $row.KeyId) {
+                AssertSshPath $row.IdentityFile
+                if (![IO.File]::Exists($row.IdentityFile)) { $row.Status='MissingKey' }
+                elseif ((Get-FileHash -LiteralPath $row.IdentityFile).Hash -ne $row.KeyId) { $row.Status='IntegrityMismatch' }
+                elseif ($row.Defaults.Count -and ($row.Defaults -join ',') -cne ($defaults -join ',')) { $row.Status='DefaultsStale' }
+            }
+            $row
         }
     }
 
@@ -2372,6 +2536,7 @@ public class AiUsageTls {
         'GetJsoncText',
         'ShowFontArchive',
         'Expand7ZipArchive',
+        'GetSshInventory',
         'NewTemporarySshIdentity',
         'RemoveTemporarySshIdentity',
         'GetAppLockerRuleCollection',
@@ -3540,6 +3705,34 @@ function Save-Download {
     } finally {
         $file.Close()
     }
+}
+
+function Get-SshIdentity {
+    <#
+.SYNOPSIS
+Lists managed outbound SSH rules, legacy imports and unreferenced imported files.
+.DESCRIPTION
+-IncludeUnmanaged adds literal IdentityFile lines from the main config only.
+-Verify checks file hashes and recorded defaults. Filters match supplied literal targets.
+-Effective asks ssh -G for the configured identity order. This may run Match exec
+commands or DNS lookups. It does not test remote login or enumerate agent keys.
+.EXAMPLE
+Get-SshIdentity -Verify
+.EXAMPLE
+Get-SshIdentity -Effective -HostName server1 -UserName alice
+#>
+    [CmdletBinding(DefaultParameterSetName='Inventory')]
+    param(
+        [Parameter(ParameterSetName='Inventory')][string]$Name,
+        [Parameter(ParameterSetName='Inventory')][ValidatePattern('^[a-f0-9-]{8,36}$')][string]$RuleId,
+        [Parameter(ParameterSetName='Inventory')][switch]$IncludeUnmanaged,
+        [Parameter(ParameterSetName='Inventory')][switch]$Verify,
+        [Parameter(ParameterSetName='Effective',Mandatory)][switch]$Effective,
+        [Parameter(ParameterSetName='Effective',Mandatory)][Parameter(ParameterSetName='Inventory')]
+        [ValidatePattern('\A[a-zA-Z0-9._:][a-zA-Z0-9._:-]*\z')][string]$HostName,
+        [ValidatePattern('\A[a-zA-Z0-9._@-]+\z')][string]$UserName
+    )
+    $_ProfileHelpers.GetSshInventory((Join-Path $env:USERPROFILE '.ssh'), $PSBoundParameters)
 }
 
 function Send-SshKey {
