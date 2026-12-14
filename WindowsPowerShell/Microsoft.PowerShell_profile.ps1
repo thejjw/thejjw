@@ -1661,7 +1661,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             if (![string]::Equals($candidate,$Context.Text,[StringComparison]::Ordinal)) {
                 WriteSshIdentityConfig $Context $candidate
             }
-            [pscustomobject]@{Action=$Context.Action; Name=$Context.Name; Fingerprint=$details.Fingerprint
+            # A byte-identical backup can restore the file while reusing all existing rules.
+            $action = if ($created -and $hash -ceq $Context.KeyId -and $Context.Action -eq 'Reused') {
+                'Recovered'
+            } else { $Context.Action }
+            [pscustomobject]@{Action=$action; Name=$Context.Name; Fingerprint=$details.Fingerprint
                 KeyId=$Context.KeyId; IdentityFile=(Join-Path $root "import-$($Context.KeyId).pem")
                 Config=$Context.Config; Backup=$Context.Backup}
         } finally {

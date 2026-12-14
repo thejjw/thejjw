@@ -596,4 +596,13 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         $id = (Get-SshIdentity).RuleId
         { Get-SshIdentity -RuleId "$id`n" } | Should -Throw
     }
+
+    It 'reports recovery of an identical missing copy without changing the configuration' {
+        $null = Import-SshIdentity $pem
+        $before = Get-FixtureSnapshot
+        Remove-Item -LiteralPath $copy
+        (Import-SshIdentity $pem).Action | Should -Be 'Recovered'
+        Get-FixtureSnapshot | Should -BeExactly $before
+        (Import-SshIdentity $pem).Action | Should -Be 'Reused'
+    }
 }
