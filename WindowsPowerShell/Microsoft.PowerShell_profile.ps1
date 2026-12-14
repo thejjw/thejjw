@@ -1211,10 +1211,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 $users=$Matches[2].Split(',')
                 if ($lines[$i+6].Value -cnotmatch $keyLine -or $Matches[1] -cne $key) { $unsafe=$true; continue }
                 $defaults=@()
-                if ($pending.Count -and !(TestSshRuleGap $Text $rules[-1] $offset)) {
-                    $unsafe=$true
-                    $splitGroup=$true
-                }
+                # Tracked separately so specific guidance is shown only when this is the sole problem.
+                if ($pending.Count -and !(TestSshRuleGap $Text $rules[-1] $offset)) { $splitGroup=$true }
                 for ($j=$i+7; $j -lt $end; $j++) {
                     # The renderer below validates every repeated Match and default, in order.
                     if ($lines[$j].Value -ceq '# Deferred defaults') {
@@ -1271,10 +1269,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         }
         if ($pending.Count) { $unsafe=$true }
         $reason = $null
-        if ($unsafe) {
-            $reason = if ($splitGroup) {
+        if ($unsafe -or $splitGroup) {
+            $reason = if (!$unsafe) {
                 'Manual directives separate managed SSH rules that share default identities. Move the entire manual section, including its Host or Match header, before or after the linked group. Check identity order with Get-SshIdentity -Effective before retrying.'
             } else { 'Modified SSH block or dependent manual directives. Review config before editing.' }
+            $unsafe = $true
             $rules += [pscustomobject]@{Status='Modified'; Managed=$false; Name='Review SSH configuration'; Reason=$reason}
         }
         $orphans=@()

@@ -725,6 +725,21 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         (Import-SshIdentity $pem).Action | Should -Be 'Reused'
     }
 
+    It 'keeps generic guidance when headerless directives also split linked rules' {
+        $null = Import-SshIdentity $pem
+        $null = Import-SshIdentity $other -HostName a
+        $globalRule = Get-SshIdentity -Name sample
+        $text = [IO.File]::ReadAllText($config)
+        # A bare directive belongs to the preceding managed Match; there is no section to move.
+        [IO.File]::WriteAllText($config,$text.Insert($globalRule.Offset,"    User bob`n"))
+        $before = Get-FixtureSnapshot
+        $reason = (Get-SshIdentity | Where-Object Name -eq 'Review SSH configuration').Reason
+        $reason | Should -Match 'Modified SSH block'
+        $reason | Should -Not -Match 'Move the entire manual section'
+        { Import-SshIdentity $pem } | Should -Throw '*Modified SSH block*'
+        Get-FixtureSnapshot | Should -BeExactly $before
+    }
+
     It 'refuses inherited permission drift on a moved config and accepts a protected ACL' {
         $origin = Join-Path $root 'old'
         $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
