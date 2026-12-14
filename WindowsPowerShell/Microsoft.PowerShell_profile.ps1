@@ -1076,6 +1076,18 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $text
     }
 
+    # DACL auto-inherit flags (AI/AR) are inheritance provenance, not effective permissions.
+    function GetSshNormalizedSddl($Sddl) {
+        if (!$Sddl) { return $Sddl }
+        $dacl = $Sddl.IndexOf('D:')
+        if ($dacl -lt 0) { return $Sddl }
+        $tail = $Sddl.Substring($dacl+2)
+        $ace = $tail.IndexOf('(')
+        if ($ace -lt 0) { $ace = $tail.Length }
+        $flags = $tail.Substring(0,$ace) -replace '(AI|AR)',''
+        $Sddl.Substring(0,$dacl+2) + $flags + $tail.Substring($ace)
+    }
+
     # Return a SHA256 digest of canonical metadata and directives to detect manual edits.
     function GetSshTextDigest([string]$Text) {
         $sha = [Security.Cryptography.SHA256]::Create()
@@ -1346,7 +1358,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             }
             if ($Context.Exists) {
                 $acl = Get-Acl -LiteralPath $file
-                if ($acl.Sddl -cne $Context.Acl) { throw 'SSH configuration permissions changed.' }
+                if ((GetSshNormalizedSddl $acl.Sddl) -cne (GetSshNormalizedSddl $Context.Acl)) { throw 'SSH configuration permissions changed.' }
                 Set-Acl -LiteralPath $tmp -AclObject $acl
                 $Context.Backup = "$file.$([guid]::NewGuid().ToString('N')).bak"
                 try { [IO.File]::Replace($tmp,$file,$Context.Backup) }
@@ -1362,7 +1374,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             } else { [IO.File]::Move($tmp,$file) }
             $Context.Committed = $true
             if (![string]::Equals((ReadSshText $file),$Candidate,[StringComparison]::Ordinal) -or
-                ($Context.Exists -and (Get-Acl -LiteralPath $file).Sddl -cne $Context.Acl)) {
+                ($Context.Exists -and (GetSshNormalizedSddl (Get-Acl -LiteralPath $file).Sddl) -cne (GetSshNormalizedSddl $Context.Acl))) {
                 throw "SSH configuration committed but verification failed. Backup: $($Context.Backup)"
             }
         } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }

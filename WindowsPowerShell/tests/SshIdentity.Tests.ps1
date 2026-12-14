@@ -11,7 +11,7 @@ Describe 'SSH private helpers' {
         $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
         if ($errors) { throw "Profile parse failure: $($errors -join '; ')" }
-        foreach ($helper in 'InvokeSshTool','ReadSshText','ResolveSshClientTools','WriteSshIdentityConfig','ReadSshIdentityConfig','AssertSshPath') {
+        foreach ($helper in 'InvokeSshTool','ReadSshText','ResolveSshClientTools','WriteSshIdentityConfig','ReadSshIdentityConfig','AssertSshPath','GetSshNormalizedSddl') {
             $node = $ast.Find({
                 param($n)
                 $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $helper
@@ -32,6 +32,14 @@ Describe 'SSH private helpers' {
         ([IO.File]::ReadAllBytes($file) -join ',') | Should -Be '239,187,191,65'
         [IO.File]::WriteAllBytes($file, [byte[]](255,255))
         { ReadSshText $file } | Should -Throw
+    }
+
+    It 'ignores DACL auto-inherit provenance when comparing ACLs' {
+        $base = 'O:S-1-5-21-1G:S-1-5-21-2D:(A;ID;FA;;;SY)'
+        GetSshNormalizedSddl 'O:S-1-5-21-1G:S-1-5-21-2D:AI(A;ID;FA;;;SY)' | Should -BeExactly $base
+        GetSshNormalizedSddl 'O:S-1-5-21-1G:S-1-5-21-2D:AR(A;ID;FA;;;SY)' | Should -BeExactly $base
+        GetSshNormalizedSddl 'O:S-1-5-21-1G:S-1-5-21-2D:PAI(A;ID;FA;;;SY)' | Should -BeExactly 'O:S-1-5-21-1G:S-1-5-21-2D:P(A;ID;FA;;;SY)'
+        GetSshNormalizedSddl 'O:S-1-5-21-1G:S-1-5-21-2D:AI(A;ID;FA;;;SY)' | Should -Not -BeExactly 'O:S-1-5-21-1G:S-1-5-21-2D:(A;ID;FA;;;BA)'
     }
 
     It 'passes empty arguments and paths with spaces to ssh-keygen' -Skip:$skipSsh {
