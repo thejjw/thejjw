@@ -467,4 +467,21 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         Get-FixtureSnapshot | Should -BeExactly $snapshot
     }
 
+
+    It 'checks all piped IDs together before deleting the shared copy' {
+        $null = Import-SshIdentity $pem -HostName a
+        $null = Import-SshIdentity $pem -HostName b
+        $null = Get-SshIdentity -Name sample | Remove-SshIdentity -DeleteKey -Confirm:$false
+        Test-Path -LiteralPath $copy | Should -BeFalse
+        [IO.File]::ReadAllText($config).Length | Should -Be 0
+    }
+
+    It 'guards rename and removal when validation would evaluate Include' {
+        $null = Import-SshIdentity $pem
+        [IO.File]::AppendAllText($config,"`nHost demo`n    Include missing-*`n")
+        $snapshot = Get-FixtureSnapshot
+        { Set-SshIdentity -Name sample -NewName other } | Should -Throw '*Include*'
+        { Remove-SshIdentity -Name sample -Confirm:$false } | Should -Throw '*Include*'
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
 }

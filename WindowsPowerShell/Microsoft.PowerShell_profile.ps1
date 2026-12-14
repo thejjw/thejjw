@@ -1375,7 +1375,12 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $candidate = $Context.Text
         foreach ($r in $Context.State.Rules | Sort-Object Offset -Descending) {
             if ($Replacements.ContainsKey($r.Offset)) {
-                $candidate = $candidate.Remove($r.Offset,$r.Length).Insert($r.Offset,$Replacements[$r.Offset])
+                $length=$r.Length
+                if (!$Replacements[$r.Offset]) {
+                    # Consume only the deleted block's own line terminator.
+                    $length+=[regex]::Match($Context.Text.Substring($r.Offset+$length),'^\r?\n').Length
+                }
+                $candidate = $candidate.Remove($r.Offset,$length).Insert($r.Offset,$Replacements[$r.Offset])
             }
         }
         $candidate
@@ -1407,6 +1412,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $manual=$manual.Remove($r.Offset,$r.Length)
         }
         $ctx.Custom=($manual+"`n"+$system) -match '(?im)^\s*(?:IdentityFile|Include)[\s=]'
+        if ($manual -match '(?im)^\s*Include[\s=]' -and !$Options.AllowCustomConfig) {
+            throw 'Include may run commands during validation. Review included files before using -AllowCustomConfig.'
+        }
         if ($manual -match '(?im)^\s*Match[\s=].*\bexec\b') {
             throw 'Automatic validation could execute Match exec. Review this configuration manually.'
         }
@@ -1431,12 +1439,19 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $ctx.Description="Import $($ctx.Name) for hosts $($ctx.HostName -join ',') and users $($ctx.UserName -join ',')"
             if ($legacy.Count) { $ctx.Description+="; migrate $($legacy.Count) legacy rules and consolidate safe duplicates" }
         } else {
-            $selected=@($state.Rules | Where-Object {
-                $_.Managed -and $(if ($Options.RuleId) { $_.RuleId.StartsWith($Options.RuleId,[StringComparison]::OrdinalIgnoreCase) }
-                    else { $_.Name -eq $Options.Name })
-            })
+            if ($Options.RuleId) {
+                $selected=@(foreach ($prefix in $Options.RuleId) {
+                    $found=@($state.Rules | Where-Object {
+                        $_.Managed -and $_.RuleId.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)
+                    })
+                    if ($found.Count -ne 1) { throw "Expected exactly one managed rule for '$prefix'." }
+                    $found[0]
+                })
+            } else {
+                $selected=@($state.Rules | Where-Object { $_.Managed -and $_.Name -eq $Options.Name })
+            }
             if (!$selected.Count) { throw 'No matching managed SSH rule.' }
-            if ($selected.Count -gt 1 -and ($Options.RuleId -or ($Action -eq 'Set' -and !$Options.NewName))) {
+            if ($selected.Count -gt 1 -and $Action -eq 'Set' -and !$Options.NewName) {
                 throw 'Ambiguous selection. Supply a unique RuleId.'
             }
             $ctx.Selected=$selected
@@ -1453,8 +1468,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             if ($ctx.UserName) { $ctx.Description+="; users $($ctx.UserName -join ',')" }
             if ($Options.DeleteKey) { $ctx.Description+="; delete import-$($ctx.KeyId).pem" }
         }
-        if ($ctx.Name -notmatch '\A[\p{L}\p{M}\p{N}_. -]+\z' -or $ctx.Name.Trim() -cne $ctx.Name) {
-            throw 'Specify an identity name containing letters, numbers, spaces, dots, underscores or hyphens.'
+        if ($ctx.Name -notmatch '\A[\p{L}\p{M}\p{N}_. ()-]+\z' -or $ctx.Name.Trim() -cne $ctx.Name) {
+            throw 'Specify an identity name containing letters, numbers, spaces, dots, parentheses, underscores or hyphens.'
         }
         $ctx
     }
@@ -1499,7 +1514,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $Context.Action='Consolidated'
         } elseif (!$covered) {
             $Context.Action='Created'
-            return (UpdateSshBlocks $Context $replace)+$nl+(ConvertToSshIdentityBlock $new $nl)+$nl
+            $prefix=UpdateSshBlocks $Context $replace
+            if ($prefix.Length -and !$prefix.EndsWith("`n")) { $prefix+=$nl }
+            return $prefix+(ConvertToSshIdentityBlock $new $nl)+$nl
         } else { $Context.Action=if ($replace.Count) {'Migrated'} else {'Reused'} }
         UpdateSshBlocks $Context $replace
     }
@@ -4108,6 +4125,7 @@ Changes one managed SSH rule or renames an identity across all its rules.
 .DESCRIPTION
 Omitted dimensions stay unchanged. Use '*' explicitly to broaden coverage.
 Use a unique RuleId prefix (at least eight characters) for multi-rule names.
+-AllowCustomConfig acknowledges that included files may run commands during validation.
 .EXAMPLE
 Set-SshIdentity -Name work -HostName server1 -UserName alice
 .EXAMPLE
@@ -4136,7 +4154,10 @@ function Remove-SshIdentity {
 Removes one managed SSH rule by ID or all rules for a name. Keeps key files by default.
 .DESCRIPTION
 -DeleteKey also removes the verified installed copy if no other references are possible.
-This does not revoke keys on servers or change the agent. Reimport an orphan to manage it again.
+Pipe rules for only one identity at a time with -DeleteKey. Removal does not revoke
+remote access or change the agent. Reimport an orphan to manage it again.
+-AllowCustomConfig acknowledges that included files may execute commands during validation.
+It never bypasses key deletion checks.
 .EXAMPLE
 Get-SshIdentity -Name work | Remove-SshIdentity -WhatIf
 .EXAMPLE
@@ -4147,11 +4168,24 @@ Remove-SshIdentity -Name office -DeleteKey -WhatIf
         [Parameter(Mandatory,ParameterSetName='ByName')][string]$Name,
         [Parameter(Mandatory,ParameterSetName='ById',ValueFromPipelineByPropertyName)]
         [ValidatePattern('\A[a-f0-9-]{8,36}\z')][string]$RuleId,
-        [switch]$DeleteKey
+        [switch]$DeleteKey,
+        [switch]$AllowCustomConfig
     )
+    begin { $ids=@() }
     process {
-        $ctx=$_ProfileHelpers.NewSshChange((Join-Path $env:USERPROFILE '.ssh'),'Remove',$PSBoundParameters)
-        if ($PSCmdlet.ShouldProcess($ctx.Config,$ctx.Description)) { $_ProfileHelpers.EditSshRules($ctx) }
+        # Resolve all piped IDs for one key together before checking the last reference.
+        if ($DeleteKey -and $RuleId) { $ids+=$RuleId }
+        else {
+            $ctx=$_ProfileHelpers.NewSshChange((Join-Path $env:USERPROFILE '.ssh'),'Remove',$PSBoundParameters)
+            if ($PSCmdlet.ShouldProcess($ctx.Config,$ctx.Description)) { $_ProfileHelpers.EditSshRules($ctx) }
+        }
+    }
+    end {
+        if ($ids.Count) {
+            $options=@{RuleId=$ids; DeleteKey=$true; AllowCustomConfig=$AllowCustomConfig}
+            $ctx=$_ProfileHelpers.NewSshChange((Join-Path $env:USERPROFILE '.ssh'),'Remove',$options)
+            if ($PSCmdlet.ShouldProcess($ctx.Config,$ctx.Description)) { $_ProfileHelpers.EditSshRules($ctx) }
+        }
     }
 }
 
