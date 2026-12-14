@@ -1422,7 +1422,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 $staged = [IO.File]::GetAccessControl($tmp,$access)
                 if ((GetSshNormalizedSddl $staged.GetSecurityDescriptorSddlForm($access)) -cne
                     (GetSshNormalizedSddl $acl.GetSecurityDescriptorSddlForm($access))) {
-                    throw 'Could not preserve the SSH configuration permissions.'
+                    throw "Could not preserve permissions on '$file'. Windows may have recalculated inherited permissions after a move. The original config is unchanged. Review the file and parent folder ACLs. If the current grants are intended, convert inherited permissions to explicit entries on the file before retrying."
                 }
                 $Context.Backup = "$file.$([guid]::NewGuid().ToString('N')).bak"
                 try { [IO.File]::Replace($tmp,$file,$Context.Backup) }

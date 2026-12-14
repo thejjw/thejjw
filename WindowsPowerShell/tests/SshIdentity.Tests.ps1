@@ -724,4 +724,32 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         [IO.File]::WriteAllText($config,$text+$manual)
         (Import-SshIdentity $pem).Action | Should -Be 'Reused'
     }
+
+    It 'refuses inherited permission drift on a moved config and accepts a protected ACL' {
+        $origin = Join-Path $root 'old'
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $security = [Security.AccessControl.DirectorySecurity]::new()
+        $security.SetAccessRuleProtection($true,$false)
+        $security.SetOwner($sid)
+        $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+        $null = [IO.Directory]::CreateDirectory($origin)
+        [IO.Directory]::SetAccessControl($dir,$security)
+        $old = Join-Path $origin 'config'
+        [IO.File]::WriteAllText($old,'# moved')
+        [IO.File]::Move($old,$config)
+        $before = Get-Acl -LiteralPath $config
+        $before.Access[0].IsInherited | Should -BeTrue
+        $snapshot = Get-FixtureSnapshot
+        { Import-SshIdentity $pem } | Should -Throw '*inherited permissions*original config*'
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+        (Get-Acl -LiteralPath $config).Sddl | Should -BeExactly $before.Sddl
+
+        # Simulate an operator choosing to preserve the original grants explicitly.
+        $before.SetAccessRuleProtection($true,$true)
+        [IO.File]::SetAccessControl($config,$before)
+        $before = Get-Acl -LiteralPath $config
+        $result = Import-SshIdentity $pem
+        (Get-Acl -LiteralPath $config).Sddl | Should -BeExactly $before.Sddl
+        [IO.File]::ReadAllText($result.Backup) | Should -BeExactly '# moved'
+    }
 }
