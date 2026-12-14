@@ -1548,6 +1548,54 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         }
     }
 
+    # Refuse deletion if even a literal unmanaged reference or an include might rely on this file.
+    function AssertSshDeletion($Context, $Candidate) {
+        $key=$Context.KeyId
+        $system=ReadSshText (Join-Path $env:ProgramData 'ssh\ssh_config')
+        if ($Context.Custom -or $system -cne $Context.System -or ($Candidate+"`n"+$system) -match [regex]::Escape("import-$key.pem")) {
+            throw 'The installed key may still be referenced. Remove only the rule or review the other configuration.'
+        }
+        AssertSshCopy $Context.Root $key $Context.Tools -Deleting
+    }
+
+    # Commit configuration first; a failed final unlink leaves a recoverable orphan.
+    function EditSshRules($Context) {
+        $ErrorActionPreference='Stop'
+        $replace=@{}
+        $options=$Context.Options
+        if ($options.NewName) {
+            foreach ($other in $Context.State.Rules) {
+                if ($other.KeyId -cne $Context.KeyId -and $other.Name -eq $Context.Name) { throw 'Identity name already in use.' }
+            }
+        }
+        if ($Context.Action -eq 'Set' -and !$options.NewName) {
+            if (!$Context.HostName -and !$Context.UserName) { throw 'Specify HostName, UserName or NewName.' }
+            if ($Context.Custom -and !$options.AllowCustomConfig) { throw 'Review custom configuration before using -AllowCustomConfig.' }
+            AssertSshCopy $Context.Root $Context.KeyId $Context.Tools
+        }
+        foreach ($rule in $Context.Selected) {
+            if ($Context.Action -eq 'Remove') { $replace[$rule.Offset]=''; continue }
+            $rule.Name=$Context.Name
+            if ($Context.HostName) { $rule.HostName=$Context.HostName }
+            if ($Context.UserName) { $rule.UserName=$Context.UserName }
+            $replace[$rule.Offset]=ConvertToSshIdentityBlock $rule $Context.NL
+        }
+        $candidate=UpdateSshBlocks $Context $replace
+        if ($options.DeleteKey) { AssertSshDeletion $Context $candidate }
+        if (![string]::Equals($candidate,$Context.Text,[StringComparison]::Ordinal)) {
+            WriteSshIdentityConfig $Context $candidate
+        }
+        if ($options.DeleteKey) {
+            try {
+                if (![string]::Equals($candidate,(ReadSshText $Context.Config),[StringComparison]::Ordinal)) { throw 'Config changed.' }
+                AssertSshDeletion $Context $candidate
+                [IO.File]::Delete($Context.Selected[0].IdentityFile)
+            } catch { throw "Rules removed but key deletion failed. Backup: $($Context.Backup). $_" }
+        }
+        [pscustomobject]@{Action=$Context.Action; Name=$Context.Name; KeyId=$Context.KeyId
+            RuleId=$Context.Selected.RuleId; Config=$Context.Config; Backup=$Context.Backup; KeyDeleted=[bool]$options.DeleteKey}
+    }
+
     # Removes a temporary SSH identity directory created by NewTemporarySshIdentity.
     function RemoveTemporarySshIdentity {
         param([Parameter(Mandatory = $true)]$Identity)
@@ -2817,6 +2865,7 @@ public class AiUsageTls {
         'GetJsoncText',
         'ShowFontArchive',
         'Expand7ZipArchive',
+        'EditSshRules',
         'NewSshChange',
         'ImportSshCopy',
         'GetSshInventory',
@@ -4046,6 +4095,60 @@ Get-SshIdentity -Effective -HostName server1 -UserName alice
         [ValidatePattern('\A[a-zA-Z0-9._@-]+\z')][string]$UserName
     )
     $_ProfileHelpers.GetSshInventory((Join-Path $env:USERPROFILE '.ssh'), $PSBoundParameters)
+}
+
+function Set-SshIdentity {
+    <#
+.SYNOPSIS
+Changes one managed SSH rule or renames an identity across all its rules.
+.DESCRIPTION
+Omitted dimensions stay unchanged. Use '*' explicitly to broaden coverage.
+Use a unique RuleId prefix (at least eight characters) for multi-rule names.
+.EXAMPLE
+Set-SshIdentity -Name work -HostName server1 -UserName alice
+.EXAMPLE
+Set-SshIdentity -Name work -NewName office
+#>
+    [CmdletBinding(SupportsShouldProcess,DefaultParameterSetName='ByName')]
+    param(
+        [Parameter(Mandatory,ParameterSetName='ByName')][string]$Name,
+        [Parameter(Mandatory,ParameterSetName='ById',ValueFromPipelineByPropertyName)]
+        [ValidatePattern('\A[a-f0-9-]{8,36}\z')][string]$RuleId,
+        [ValidateNotNullOrEmpty()][string[]]$HostName,
+        [ValidateNotNullOrEmpty()][string[]]$UserName,
+        [ValidateNotNullOrEmpty()][string]$NewName,
+        [switch]$AllowCustomConfig
+    )
+    process {
+        if ($NewName -and ($HostName -or $UserName)) { throw 'Rename separately from scope changes.' }
+        $ctx=$_ProfileHelpers.NewSshChange((Join-Path $env:USERPROFILE '.ssh'),'Set',$PSBoundParameters)
+        if ($PSCmdlet.ShouldProcess($ctx.Config,$ctx.Description)) { $_ProfileHelpers.EditSshRules($ctx) }
+    }
+}
+
+function Remove-SshIdentity {
+    <#
+.SYNOPSIS
+Removes one managed SSH rule by ID or all rules for a name. Keeps key files by default.
+.DESCRIPTION
+-DeleteKey also removes the verified installed copy if no other references are possible.
+This does not revoke keys on servers or change the agent. Reimport an orphan to manage it again.
+.EXAMPLE
+Get-SshIdentity -Name work | Remove-SshIdentity -WhatIf
+.EXAMPLE
+Remove-SshIdentity -Name office -DeleteKey -WhatIf
+#>
+    [CmdletBinding(SupportsShouldProcess,ConfirmImpact='High',DefaultParameterSetName='ByName')]
+    param(
+        [Parameter(Mandatory,ParameterSetName='ByName')][string]$Name,
+        [Parameter(Mandatory,ParameterSetName='ById',ValueFromPipelineByPropertyName)]
+        [ValidatePattern('\A[a-f0-9-]{8,36}\z')][string]$RuleId,
+        [switch]$DeleteKey
+    )
+    process {
+        $ctx=$_ProfileHelpers.NewSshChange((Join-Path $env:USERPROFILE '.ssh'),'Remove',$PSBoundParameters)
+        if ($PSCmdlet.ShouldProcess($ctx.Config,$ctx.Description)) { $_ProfileHelpers.EditSshRules($ctx) }
+    }
 }
 
 function Send-SshKey {

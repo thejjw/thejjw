@@ -74,7 +74,7 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         # Isolate the system configuration guard as well as the user profile.
         $sandbox = "'" + $TestDrive.Replace("'", "''") + "'"
         . ([scriptblock]::Create($module.Extent.Text.Replace('$env:ProgramData', $sandbox)))
-        $definitions = foreach ($command in 'Import-SshIdentity','Get-SshIdentity') {
+        $definitions = foreach ($command in 'Import-SshIdentity','Get-SshIdentity','Set-SshIdentity','Remove-SshIdentity') {
             $functionAst = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $command
@@ -200,5 +200,191 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         $null = Import-SshIdentity -Path $pem
         @(Get-SshIdentity).Count | Should -Be 1
         Get-FixtureOrder 'bob@c' | Should -Match $keyId
+    }
+
+    It 'keeps independent pairs separate and rejects an ambiguous name update' {
+        $null = Import-SshIdentity -Path $pem -HostName a -UserName alice
+        $null = Import-SshIdentity -Path $pem -HostName b -UserName bob
+        $rules = @(Get-SshIdentity -Name sample)
+        $rules.Count | Should -Be 2
+        Get-FixtureOrder 'bob@a' | Should -Not -Match $keyId
+        Get-FixtureOrder 'alice@b' | Should -Not -Match $keyId
+        { Set-SshIdentity -Name sample -HostName '*' -ErrorAction Stop } | Should -Throw
+        $null = Set-SshIdentity -Name sample -NewName renamed
+        @(Get-SshIdentity -Name renamed).Count | Should -Be 2
+        $null = Set-SshIdentity -RuleId $rules[0].RuleId -UserName admin
+        (Get-SshIdentity -RuleId $rules[0].RuleId).UserName[0] | Should -Be 'admin'
+    }
+
+    It 'keeps the original key priority when a second key intervenes' {
+        $null = Import-SshIdentity -Path $pem -HostName a
+        $null = Import-SshIdentity -Path $other -Name second
+        $old = Get-FixtureOrder 'alice@a'
+        $null = Import-SshIdentity -Path $pem
+        Get-FixtureOrder 'alice@a' | Should -BeExactly $old
+        $otherId = (Get-FileHash -LiteralPath $other).Hash
+        Get-FixtureOrder 'alice@b' | Should -Match "$otherId.*$keyId"
+    }
+
+    It 'updates only the supplied dimension and accepts an unambiguous GUID prefix' {
+        $null = Import-SshIdentity -Path $pem -HostName a -UserName alice
+        $id = [string](Get-SshIdentity).RuleId
+        $null = Set-SshIdentity -RuleId $id.Substring(0,8) -HostName b
+        Get-FixtureOrder 'alice@b' | Should -Match $keyId
+        Get-FixtureOrder 'bob@b' | Should -Not -Match $keyId
+        Get-FixtureOrder 'alice@a' | Should -Not -Match $keyId
+        $null = Set-SshIdentity -Name sample -UserName '*'
+        Get-FixtureOrder 'bob@b' | Should -Match $keyId
+    }
+
+    It 'migrates both adjacent prototype blocks, preserving all five identity orders' {
+        $null = Import-SshIdentity -Path $pem
+        $lines = foreach ($scope in 'originalhost demo user alice', 'originalhost * user *') {
+            ''
+            "Match final $scope"
+            "    IdentityFile $identity"
+            foreach ($option in $defaults) { "    IdentityFile $($option.Substring(13)) # Import-SshPem" }
+        }
+        [IO.File]::WriteAllText($config, ($lines -join "`r`n") + "`r`n")
+        $snapshot = Get-FixtureSnapshot
+        @(Get-SshIdentity | Where-Object Status -eq 'Legacy').Count | Should -Be 2
+        $targets = 'alice@demo','bob@demo','alice@elsewhere.invalid','bob@elsewhere.invalid','elsewhere.invalid'
+        $orders = foreach ($target in $targets) { Get-FixtureOrder $target }
+        $null = Import-SshIdentity -Path $pem -WhatIf
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+        $null = Import-SshIdentity -Path $pem
+        $rules = @(Get-SshIdentity)
+        $rules.Count | Should -Be 1
+        $rules[0].Status | Should -Be 'Ready'
+        for ($i = 0; $i -lt $targets.Count; $i++) {
+            Get-FixtureOrder $targets[$i] | Should -BeExactly $orders[$i]
+        }
+        @(Get-ChildItem -LiteralPath $dir -Filter 'import-*.pem').Count | Should -Be 1
+    }
+
+    It 'reuses an existing identity when only the source encoding changes' {
+        $null = Import-SshIdentity -Path $pem
+        $alternate = Join-Path $root 'sample.pem'
+        [IO.File]::WriteAllText($alternate, [IO.File]::ReadAllText($pem).Replace("`r`n","`n").Replace("`n","`r`n"))
+        (Get-FileHash -LiteralPath $alternate).Hash | Should -Not -Be $keyId
+        $null = Import-SshIdentity -Path $alternate
+        @(Get-SshIdentity).Count | Should -Be 1
+        @(Get-ChildItem -LiteralPath $dir -Filter 'import-*.pem').Count | Should -Be 1
+        (Get-FileHash -LiteralPath $copy).Hash | Should -Be $keyId
+    }
+
+    It 'keeps every write operation free of file changes under WhatIf' {
+        $null = Import-SshIdentity -Path $pem -WhatIf
+        @(Get-ChildItem -LiteralPath $dir -Force).Count | Should -Be 0
+        $null = Import-SshIdentity -Path $pem
+        $snapshot = Get-FixtureSnapshot
+        $null = Set-SshIdentity -Name sample -HostName a -WhatIf
+        $null = Remove-SshIdentity -Name sample -DeleteKey -WhatIf
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'rejects configuration injection and incomplete pattern lists before writing' {
+        foreach ($bad in "a`n    User root",'a,b','a b','!a','x#comment','"a"','') {
+            { Import-SshIdentity -Path $pem -HostName $bad -ErrorAction Stop } | Should -Throw
+            { Import-SshIdentity -Path $pem -UserName $bad -ErrorAction Stop } | Should -Throw
+        }
+        { Import-SshIdentity -Path $pem -Name "name`nHost evil" -ErrorAction Stop } | Should -Throw
+        @(Get-ChildItem -LiteralPath $dir -Force).Count | Should -Be 0
+    }
+
+    It 'rejects invalid key files and preserves the previous configuration' {
+        $bad = Join-Path $root 'broken.pem'
+        [IO.File]::WriteAllText($bad, 'invalid private key')
+        [IO.File]::WriteAllText($config, "# comment`n")
+        $snapshot = Get-FixtureSnapshot
+        { Import-SshIdentity -Path $bad -ErrorAction Stop } | Should -Throw
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'rolls back key and staging files when candidate validation fails' {
+        [IO.File]::WriteAllText($config, "BadFixtureDirective yes`n")
+        $snapshot = Get-FixtureSnapshot
+        { Import-SshIdentity -Path $pem -ErrorAction Stop } | Should -Throw
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'reports a manual IdentityFile and requires explicit opt-in for custom config' {
+        $prefix = "Host example`n    IdentityFile ~/.ssh/manual`n"
+        [IO.File]::WriteAllText($config, $prefix)
+        $manual = @(Get-SshIdentity -IncludeUnmanaged | Where-Object { !$_.Managed })
+        $manual.Count | Should -Be 1
+        { Import-SshIdentity -Path $pem -ErrorAction Stop } | Should -Throw
+        [IO.File]::ReadAllText($config) | Should -BeExactly $prefix
+        $null = Import-SshIdentity -Path $pem -AllowCustomConfig -WarningAction SilentlyContinue
+        [IO.File]::ReadAllText($config).StartsWith($prefix) | Should -BeTrue
+        Get-FixtureOrder 'alice@example' | Should -Match "manual.*$keyId"
+    }
+
+    It 'protects an unmanaged directive still governed by the managed Match' {
+        $null = Import-SshIdentity -Path $pem -HostName a
+        $id = (Get-SshIdentity).RuleId
+        [IO.File]::AppendAllText($config, "`n# still under Match`n    IdentityFile ~/.ssh/foreign`n")
+        $snapshot = Get-FixtureSnapshot
+        (Get-SshIdentity -RuleId $id).Status | Should -Be 'Modified'
+        { Remove-SshIdentity -RuleId $id -Confirm:$false -ErrorAction Stop } | Should -Throw
+        { Set-SshIdentity -RuleId $id -HostName '*' -ErrorAction Stop } | Should -Throw
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+        Get-FixtureOrder 'alice@b' | Should -Not -Match 'foreign'
+    }
+
+    It 'reports missing keys without changing configuration' {
+        $null = Import-SshIdentity -Path $pem
+        Remove-Item -LiteralPath $copy
+        $snapshot = Get-FixtureSnapshot
+        (Get-SshIdentity -Name sample).Status | Should -Be 'MissingKey'
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'removes only the selected rule via pipeline and keeps the key by default' {
+        $null = Import-SshIdentity -Path $pem -HostName a
+        $null = Import-SshIdentity -Path $pem -HostName b
+        $selected = Get-SshIdentity | Where-Object { $_.HostName -contains 'a' }
+        $null = $selected | Remove-SshIdentity -Confirm:$false
+        Test-Path -LiteralPath $copy | Should -BeTrue
+        Get-FixtureOrder 'alice@a' | Should -Not -Match $keyId
+        Get-FixtureOrder 'alice@b' | Should -Match $keyId
+        $null = Remove-SshIdentity -Name sample -Confirm:$false
+        Test-Path -LiteralPath $copy | Should -BeTrue
+        @(Get-SshIdentity | Where-Object Status -eq 'Orphaned').Count | Should -Be 1
+    }
+
+    It 'deletes the managed copy only on explicit request, leaving the original intact' {
+        $null = Import-SshIdentity -Path $pem
+        $null = Remove-SshIdentity -Name sample -DeleteKey -Confirm:$false
+        Test-Path -LiteralPath $copy | Should -BeFalse
+        (Get-FileHash -LiteralPath $pem).Hash | Should -BeExactly $keyId
+    }
+
+    It 'refuses deletion when a second rule still depends on the key' {
+        $null = Import-SshIdentity -Path $pem -HostName a
+        $null = Import-SshIdentity -Path $pem -HostName b
+        $id = @(Get-SshIdentity)[0].RuleId
+        { Remove-SshIdentity -RuleId $id -DeleteKey -Confirm:$false -ErrorAction Stop } | Should -Throw
+        Test-Path -LiteralPath $copy | Should -BeTrue
+        Get-FixtureOrder 'alice@b' | Should -Match $keyId
+    }
+
+    It 'rejects a tampered installed file both on reimport and on deletion' {
+        $null = Import-SshIdentity -Path $pem
+        [IO.File]::AppendAllText($copy, 'tampered')
+        $snapshot = Get-FixtureSnapshot
+        (Get-SshIdentity -Verify).Status | Should -Be 'IntegrityMismatch'
+        { Import-SshIdentity -Path $pem -ErrorAction Stop } | Should -Throw
+        { Remove-SshIdentity -Name sample -DeleteKey -Confirm:$false -ErrorAction Stop } | Should -Throw
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'refuses to delete a hard-linked key' {
+        $null = Import-SshIdentity -Path $pem
+        $link = Join-Path $root 'hardlinked.pem'
+        $null = New-Item -ItemType HardLink -Path $link -Target $copy
+        { Remove-SshIdentity -Name sample -DeleteKey -Confirm:$false -ErrorAction Stop } | Should -Throw
+        Test-Path -LiteralPath $copy | Should -BeTrue
+        Test-Path -LiteralPath $link | Should -BeTrue
     }
 }
