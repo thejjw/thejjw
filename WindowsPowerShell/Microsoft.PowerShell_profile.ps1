@@ -1070,7 +1070,7 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     function ReadSshText($Path) {
         if (![IO.File]::Exists($Path)) { return '' }
         $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($Path))
-        if ($text.Contains([char]0) -or $text[0] -eq [char]0xfeff) {
+        if ($text.Contains([char]0) -or ($text.Length -and $text[0] -eq [char]0xfeff)) {
             throw "Expected ASCII or BOM-free UTF-8 in $Path"
         }
         $text
@@ -1085,8 +1085,10 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Restrict paths to ordinary items, including when a broken link exists.
     function AssertSshPath($Path) {
-        $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-        if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        # Windows PowerShell 5.1 Get-Item cannot see dangling links; GetAttributes does not follow them.
+        try { $attributes = [IO.File]::GetAttributes($Path) }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "Refusing linked path: $Path"
         }
     }
@@ -1512,6 +1514,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $created=$false
         [void][IO.Directory]::CreateDirectory($root)
         try {
+            # File.Exists is false for a dangling link that CreateNew could follow.
+            AssertSshPath $path
             if ([IO.File]::Exists($path)) { AssertSshCopy $root $hash $tools }
             else {
                 InstallSshIdentityFile $Context.Source $root $hash $tools

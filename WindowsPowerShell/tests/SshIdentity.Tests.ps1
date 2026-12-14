@@ -48,6 +48,19 @@ Describe 'SSH private helpers' {
         { InvokeSshTool $keygen @('-y','-P','','-f',$file) } | Should -Throw '*failed*'
     }
 
+    It 'accepts an empty file and refuses live or dangling links' {
+        $empty = Join-Path $TestDrive 'empty'
+        [IO.File]::WriteAllBytes($empty, [byte[]]@())
+        ReadSshText $empty | Should -BeExactly ''
+        { AssertSshPath (Join-Path $TestDrive 'absent\child') } | Should -Not -Throw
+        $target = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'link target')
+        $junction = Join-Path $TestDrive 'junction'
+        $null = New-Item -ItemType Junction -Path $junction -Target $target.FullName
+        { AssertSshPath $junction } | Should -Throw '*linked*'
+        Remove-Item -LiteralPath $target.FullName
+        { AssertSshPath $junction } | Should -Throw '*linked*'
+    }
+
     It 'refuses to overwrite a concurrent edit during candidate validation' -Skip:$skipSsh {
         $file = Join-Path $TestDrive 'config'
         [IO.File]::WriteAllText($file,"# concurrent edit")
@@ -262,6 +275,30 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         @(Get-ChildItem -LiteralPath $dir -Filter 'import-*.pem').Count | Should -Be 1
     }
 
+    It 'imports into an existing empty configuration file' {
+        [IO.File]::WriteAllBytes($config, [byte[]]@())
+        $null = Import-SshIdentity -Path $pem
+        (Get-SshIdentity).Status | Should -Be 'Ready'
+        Get-FixtureOrder 'alice@a' | Should -Match $keyId
+    }
+
+    It 'rejects name collisions across keys without changing files' {
+        $null = Import-SshIdentity -Path $pem
+        $null = Import-SshIdentity -Path $other -Name second
+        $snapshot = Get-FixtureSnapshot
+        { Set-SshIdentity -Name second -NewName sample -ErrorAction Stop } | Should -Throw
+        { Import-SshIdentity -Path $pem -Name second -ErrorAction Stop } | Should -Throw
+        { Import-SshIdentity -Path $pem -Name renamed -ErrorAction Stop } | Should -Throw '*NewName*'
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'leaves an untagged prototype pair unmanaged' {
+        $text = "Match final originalhost * user *`r`n    IdentityFile $identity`r`n"
+        [IO.File]::WriteAllText($config, $text)
+        @(Get-SshIdentity | Where-Object Status -eq 'Legacy').Count | Should -Be 0
+        @(Get-SshIdentity -IncludeUnmanaged | Where-Object { !$_.Managed -and $_.IdentityFile -eq $identity }).Count | Should -Be 1
+    }
+
     It 'reuses an existing identity when only the source encoding changes' {
         $null = Import-SshIdentity -Path $pem
         $alternate = Join-Path $root 'sample.pem'
@@ -387,4 +424,47 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         Test-Path -LiteralPath $copy | Should -BeTrue
         Test-Path -LiteralPath $link | Should -BeTrue
     }
+
+    It 'renames all rules by identity and preserves membership, IDs and scopes' {
+        $null = Import-SshIdentity $pem -HostName a -UserName alice
+        $null = Import-SshIdentity $pem -HostName b -UserName bob
+        $before = @(Get-SshIdentity -Name sample)
+        $null = Set-SshIdentity -Name sample -NewName changed
+        $after = @(Get-SshIdentity -Name changed -Verify)
+        $after.Count | Should -Be 2
+        ($after.RuleId -join ',') | Should -BeExactly ($before.RuleId -join ',')
+        @(Get-SshIdentity -Name sample).Count | Should -Be 0
+        (Get-SshIdentity -HostName a -UserName alice).Name | Should -Be 'changed'
+        @(Get-SshIdentity -HostName b -UserName alice).Count | Should -Be 0
+        $null = Import-SshIdentity $other -Name another
+        { Set-SshIdentity -Name changed -NewName another } | Should -Throw
+    }
+
+    It 'does not trust a scope edited inside the markers or duplicate rule IDs' {
+        $null = Import-SshIdentity $pem -HostName a
+        $original = [IO.File]::ReadAllText($config)
+        foreach ($changed in @($original.Replace('originalhost a ', 'originalhost * '), ($original + $original))) {
+            [IO.File]::WriteAllText($config,$changed)
+            $snapshot = Get-FixtureSnapshot
+            @(Get-SshIdentity | Where-Object Status -eq Modified).Count | Should -BeGreaterThan 0
+            { Remove-SshIdentity -Name sample -DeleteKey -Confirm:$false } | Should -Throw
+            Get-FixtureSnapshot | Should -BeExactly $snapshot
+        }
+    }
+
+    It 'blocks key deletion with a config include and leaves all files intact' {
+        $null = Import-SshIdentity $pem
+        [IO.File]::AppendAllText($config,"`nHost dependency`n    Include missing-*`n")
+        $snapshot = Get-FixtureSnapshot
+        { Remove-SshIdentity -Name sample -DeleteKey -Confirm:$false } | Should -Throw
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
+    It 'keeps the existing identity on a name collision and leaves no stray key' {
+        $null = Import-SshIdentity $pem
+        $snapshot = Get-FixtureSnapshot
+        { Import-SshIdentity $other -Name sample } | Should -Throw
+        Get-FixtureSnapshot | Should -BeExactly $snapshot
+    }
+
 }
