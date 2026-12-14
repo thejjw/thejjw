@@ -749,6 +749,10 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
         $null = [IO.Directory]::CreateDirectory($origin)
         [IO.Directory]::SetAccessControl($dir,$security)
+        # Define both parents explicitly so the test does not depend on TEMP permissions.
+        $systemSid = [Security.Principal.SecurityIdentifier]::new([Security.Principal.WellKnownSidType]::LocalSystemSid,$null)
+        $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($systemSid,'Read','ContainerInherit,ObjectInherit','None','Allow'))
+        [IO.Directory]::SetAccessControl($origin,$security)
         $old = Join-Path $origin 'config'
         [IO.File]::WriteAllText($old,'# moved')
         [IO.File]::Move($old,$config)
