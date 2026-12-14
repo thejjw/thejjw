@@ -605,4 +605,23 @@ Describe 'Windows OpenSSH client identities' -Tag Integration -Skip:$skipSsh {
         Get-FixtureSnapshot | Should -BeExactly $before
         (Import-SshIdentity $pem).Action | Should -Be 'Reused'
     }
+
+    It 'consolidates scoped rules before global rules without disturbing comments' {
+        $null = Import-SshIdentity $pem
+        [IO.File]::AppendAllText($config, '# trailing comment')
+        $null = Import-SshIdentity $other -HostName demo
+        $first = Get-SshIdentity -Name second
+        $otherId = $first.KeyId
+        Get-FixtureOrder 'alice@demo' | Should -Match "$otherId.*$keyId"
+        $global = Get-SshIdentity -Name sample
+        $text = [IO.File]::ReadAllText($config).Insert($global.Offset,"  # keep this`r`n")
+        [IO.File]::WriteAllText($config,$text)
+        (Import-SshIdentity $other -HostName demo,other).Action | Should -Be 'Consolidated'
+        $rules = @(Get-SshIdentity -Name second)
+        $rules.Count | Should -Be 1
+        $rules[0].RuleId | Should -Be $first.RuleId
+        Get-FixtureOrder 'alice@other' | Should -Match "$otherId.*$keyId"
+        [IO.File]::ReadAllText($config).EndsWith('# trailing comment') | Should -BeTrue
+        [IO.File]::ReadAllText($config).Contains("  # keep this`r`n") | Should -BeTrue
+    }
 }

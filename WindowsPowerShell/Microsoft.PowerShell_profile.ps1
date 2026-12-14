@@ -1543,8 +1543,18 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         $ctx
     }
 
-    # Preserve ordering: replace a contiguous tail of covered same-key blocks,
-    # and insert newly created scoped rules ahead of trailing global (*/*) catch-all blocks.
+    # A global rule matches every original host and remote user.
+    function TestSshGlobalRule($Rule) {
+        $Rule.HostName -contains '*' -and $Rule.UserName -contains '*'
+    }
+
+    # Ignore whitespace and full-line comments for adjacency without dropping their text.
+    function TestSshRuleGap($Text, $Rule, $Right) {
+        $end=$Rule.Offset+$Rule.Length
+        $Text.Substring($end,$Right-$end) -notmatch '(?m)^[ \t]*[^# \t\r\n]'
+    }
+
+    # Consolidate at the same gap where a new rule would be inserted.
     function MergeSshImport($Context, $Details, $Defaults) {
         $rules=$Context.State.Rules
         $nl=$Context.NL
@@ -1571,13 +1581,22 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             KeyType=$Details.KeyType; KeyId=$key; HostName=$Context.HostName; UserName=$Context.UserName
             Defaults=$Defaults
         }
-        $tail=@()
+        # Find the insertion gap first. Neither ordering nor coverage crosses manual directives.
+        $index=$rules.Count
         $right=$Context.Text.Length
-        for ($i=$rules.Count-1; $i -ge 0; $i--) {
+        if (!(TestSshGlobalRule $Context)) {
+            while ($index -gt 0) {
+                $r=$rules[$index-1]
+                if (!(TestSshGlobalRule $r) -or !(TestSshRuleGap $Context.Text $r $right)) { break }
+                $index--
+                $right=$r.Offset
+            }
+        }
+        $tail=@()
+        for ($i=$index-1; $i -ge 0; $i--) {
             $r=$rules[$i]
-            $end=$r.Offset+$r.Length
             if ($r.KeyId -cne $key -or ($r.Defaults -join ',') -cne ($Defaults -join ',') -or
-                $Context.Text.Substring($end,$right-$end).Trim() -or !(TestSshIdentityCoverage $Context $r)) { break }
+                !(TestSshRuleGap $Context.Text $r $right) -or !(TestSshIdentityCoverage $Context $r)) { break }
             $tail+=$r
             $right=$r.Offset
         }
@@ -1588,23 +1607,8 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
             $Context.Action='Consolidated'
         } elseif (!$covered) {
             $Context.Action='Created'
-            $isGlobal=($Context.HostName.Count -eq 1 -and $Context.HostName[0] -eq '*' -and
-                $Context.UserName.Count -eq 1 -and $Context.UserName[0] -eq '*')
-            $globalTail=@()
-            if (!$isGlobal) {
-                $gRight=$Context.Text.Length
-                for ($i=$rules.Count-1; $i -ge 0; $i--) {
-                    $r=$rules[$i]
-                    $end=$r.Offset+$r.Length
-                    $rGlobal=($r.HostName.Count -eq 1 -and $r.HostName[0] -eq '*' -and
-                        $r.UserName.Count -eq 1 -and $r.UserName[0] -eq '*')
-                    if (!$rGlobal -or $Context.Text.Substring($end,$gRight-$end).Trim()) { break }
-                    $globalTail+=$r
-                    $gRight=$r.Offset
-                }
-            }
-            if ($globalTail.Count) {
-                $anchor=$globalTail[-1]
+            if ($index -lt $rules.Count) {
+                $anchor=$rules[$index]
                 $anchorText=if ($replace.ContainsKey($anchor.Offset)) { $replace[$anchor.Offset] } else { $Context.Text.Substring($anchor.Offset,$anchor.Length) }
                 $replace[$anchor.Offset]=(ConvertToSshIdentityBlock $new $nl)+$nl+$anchorText
                 return UpdateSshBlocks $Context $replace
