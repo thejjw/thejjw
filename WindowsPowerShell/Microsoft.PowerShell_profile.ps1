@@ -1349,7 +1349,16 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 if ($acl.Sddl -cne $Context.Acl) { throw 'SSH configuration permissions changed.' }
                 Set-Acl -LiteralPath $tmp -AclObject $acl
                 $Context.Backup = "$file.$([guid]::NewGuid().ToString('N')).bak"
-                [IO.File]::Replace($tmp,$file,$Context.Backup)
+                try { [IO.File]::Replace($tmp,$file,$Context.Backup) }
+                catch {
+                    # Win32 error 1177 can leave only the backup at its new name.
+                    $failure=$_
+                    if (![IO.File]::Exists($file) -and [IO.File]::Exists($Context.Backup)) {
+                        try { [IO.File]::Move($Context.Backup,$file) }
+                        catch { throw "Config replacement and recovery failed. Recover from $($Context.Backup). $_" }
+                    }
+                    throw $failure
+                }
             } else { [IO.File]::Move($tmp,$file) }
             $Context.Committed = $true
             if (![string]::Equals((ReadSshText $file),$Candidate,[StringComparison]::Ordinal) -or
@@ -1563,8 +1572,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
                 KeyId=$Context.KeyId; Config=$Context.Config; Backup=$Context.Backup}
         } finally {
             if ($created -and ($hash -cne $Context.KeyId -or (!$Context.Committed -and $Context.Action -ne 'Reused'))) {
-                AssertSshCopy $root $hash $tools
-                [IO.File]::Delete($path)
+                # Cleanup must not mask the original error or report a committed change as failed.
+                try {
+                    AssertSshCopy $root $hash $tools
+                    [IO.File]::Delete($path)
+                } catch { Write-Warning "Unused key copy was kept for review: $path. $_" }
             }
         }
     }

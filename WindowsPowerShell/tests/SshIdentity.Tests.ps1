@@ -61,6 +61,19 @@ Describe 'SSH private helpers' {
         { AssertSshPath $junction } | Should -Throw '*linked*'
     }
 
+    It 'restores the original after a partial ReplaceFile failure' -Skip:$skipSsh {
+        $file = Join-Path $TestDrive 'partial'
+        [IO.File]::WriteAllText($file,'# original')
+        $ctx = @{Root=$TestDrive; Config=$file; Text='# original'; Exists=$true
+            Acl=(Get-Acl -LiteralPath $file).Sddl; Tools=(ResolveSshClientTools 'ssh')}
+        # Inject Win32 1177 after the original was renamed, using only disposable files.
+        $body = (Get-Command WriteSshIdentityConfig).Definition.Replace(
+            '[IO.File]::Replace($tmp,$file,$Context.Backup)',
+            '[IO.File]::Move($file,$Context.Backup); throw "simulated 1177"')
+        { & ([scriptblock]::Create($body)) $ctx '# replacement' } | Should -Throw '*simulated 1177*'
+        [IO.File]::ReadAllText($file) | Should -BeExactly '# original'
+        $ctx.Committed | Should -Not -BeTrue
+    }
     It 'refuses to overwrite a concurrent edit during candidate validation' -Skip:$skipSsh {
         $file = Join-Path $TestDrive 'config'
         [IO.File]::WriteAllText($file,"# concurrent edit")
