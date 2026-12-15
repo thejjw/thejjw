@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.8
+// @version      1.0.9
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -538,6 +538,19 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     return button;
   }
 
+  /** Returns the last wrapper in a consecutive run of double-dccon siblings. */
+  function getDoubleGroupAnchor(wrapper) {
+    let anchor = wrapper;
+    for (let node = wrapper.nextElementSibling; node; node = node.nextElementSibling) {
+      if (node.classList.contains("comment_dccon") && node.classList.contains("double")) {
+        anchor = node;
+      } else if (!node.classList.contains("pop_wrap")) {
+        break;
+      }
+    }
+    return anchor;
+  }
+
   /** Returns or creates the row that holds ZIP buttons for a dccon container. */
   function getButtonRow(el) {
     if (location.hostname === MOBILE_HOST) {
@@ -563,12 +576,13 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
 
     const wrapper = el.closest(".comment_dccon");
     if (wrapper) {
-      const next = wrapper.nextElementSibling;
+      const target = wrapper.classList.contains("double") ? getDoubleGroupAnchor(wrapper) : wrapper;
+      const next = target.nextElementSibling;
       if (next && next.classList.contains(ROW_CLASS)) return next;
       const row = document.createElement("div");
       row.className = ROW_CLASS;
-      row.style.cssText = "display:block;margin:4px 0 6px;line-height:1;";
-      wrapper.insertAdjacentElement("afterend", row);
+      row.style.cssText = "display:block;clear:both;margin:4px 0 6px;line-height:1;";
+      target.insertAdjacentElement("afterend", row);
       return row;
     }
 
@@ -577,7 +591,7 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     if (next && next.classList.contains(ROW_CLASS)) return next;
     const row = document.createElement("div");
     row.className = ROW_CLASS;
-    row.style.cssText = "display:block;margin:4px 0 6px;line-height:1;";
+    row.style.cssText = "display:block;clear:both;margin:4px 0 6px;line-height:1;";
     anchor.insertAdjacentElement("afterend", row);
     return row;
   }
@@ -585,10 +599,13 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
   /** Ensures every dccon element on the page has a visible ZIP button below it. */
   function ensureButtons() {
     const elements = document.querySelectorAll(".written_dccon:not(.txtdccon)");
+    const liveOwners = new Set();
+    const lastButtons = new Map();
     for (const el of elements) {
       const code = extractCode(el);
       if (!code) continue;
       const ownerId = getOwnerId(el);
+      liveOwners.add(ownerId);
       const row = getButtonRow(el);
       let button = row.querySelector("." + BUTTON_CLASS + '[data-dc-owner="' + ownerId + '"]');
       if (!button) {
@@ -604,7 +621,22 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
         }
         button.dataset.dcCode = code;
       } else {
-        row.appendChild(createButton(ownerId, code));
+        button = row.appendChild(createButton(ownerId, code));
+      }
+      const previous = lastButtons.get(row);
+      if (previous && previous.parentElement === row) {
+        if (previous.nextElementSibling !== button) row.insertBefore(button, previous.nextElementSibling);
+      } else if (row.firstElementChild !== button) {
+        row.insertBefore(button, row.firstElementChild);
+      }
+      lastButtons.set(row, button);
+    }
+    for (const stale of document.querySelectorAll("." + BUTTON_CLASS)) {
+      if (liveOwners.has(stale.dataset.dcOwner)) continue;
+      const oldRow = stale.parentElement;
+      stale.remove();
+      if (oldRow && oldRow.classList.contains(ROW_CLASS) && !oldRow.children.length) {
+        oldRow.remove();
       }
     }
   }
