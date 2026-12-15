@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.3
+// @version      1.0.4
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -44,6 +44,42 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const BUTTON_CLASS = "dc-dccon-zip-btn";
   const ROW_CLASS = "dc-dccon-zip-row";
   const FETCH_CONCURRENCY = 4;
+  const DEBUG = true;
+
+  /** Logs diagnostic detail while DEBUG is on. */
+  function debug(...args) {
+    if (DEBUG) console.info("[dccon-zip]", ...args);
+  }
+
+  /** Reports whether Firefox still treats this call as a user gesture. */
+  function activation() {
+    const state = navigator.userActivation;
+    if (!state) return "unsupported";
+    return "active=" + state.isActive + " been=" + state.hasBeenActive;
+  }
+
+  /** Reports the userscript realm. wrappedJSObject exists only in a content script. */
+  function realm() {
+    const info = typeof GM_info === "undefined" ? null : GM_info;
+    return {
+      handler: info && info.scriptHandler,
+      ext: info && info.version,
+      script: info && info.script && info.script.version,
+      injectInto: info && info.injectInto,
+      wrappedJSObject: typeof window.wrappedJSObject === "object",
+      unsafeSame: typeof unsafeWindow !== "undefined" && unsafeWindow === window
+    };
+  }
+
+  /** Host and path only, so console logs omit the long dccon token. */
+  function debugUrl(url) {
+    try {
+      const parsed = new URL(url, location.href);
+      return parsed.host + parsed.pathname;
+    } catch (err) {
+      return "unparsed";
+    }
+  }
 
   const ownerIds = new WeakMap();
   let nextOwnerId = 0;
@@ -167,13 +203,22 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           headers: { referer: location.origin + "/" },
           onload: async (res) => {
             try {
+              const body = res && res.response;
+              debug("xhr", res && res.status, body && body.byteLength, debugUrl(url), res && res.finalUrl && debugUrl(res.finalUrl));
               done(await normalizeBinaryResponse(res, url));
             } catch (err) {
+              debug("xhr fail", debugUrl(url), err && err.message);
               fail(err);
             }
           },
-          onerror: () => fail(new Error("Network error: " + url)),
-          ontimeout: () => fail(new Error("Timeout: " + url))
+          onerror: (res) => {
+            debug("xhr error", debugUrl(url), res && res.status, res && res.error);
+            fail(new Error("Network error: " + url));
+          },
+          ontimeout: () => {
+            debug("xhr timeout", debugUrl(url));
+            fail(new Error("Timeout: " + url));
+          }
         };
         try {
           const maybePromise = legacy ? legacy(details) : modern.call(GM, details);
@@ -344,7 +389,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const a = document.createElementNS("http://www.w3.org/1999/xhtml", "a");
     a.href = url;
     a.download = filename;
-    a.dispatchEvent(new MouseEvent("click"));
+    const click = new MouseEvent("click");
+    const dispatched = a.dispatchEvent(click);
+    debug("save", {
+      filename: filename,
+      bytes: blob.size,
+      type: blob.type,
+      url: url.slice(0, 40),
+      dispatched: dispatched,
+      defaultPrevented: click.defaultPrevented,
+      trusted: click.isTrusted,
+      activation: activation(),
+      realm: realm()
+    });
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
@@ -380,6 +437,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   /** Downloads every image in a package and saves it as a ZIP. */
   async function downloadPackage(code, button) {
     if (button.disabled) return;
+    debug("download", code.slice(0, 12), activation(), realm());
     button.disabled = true;
     button.style.opacity = "0.65";
     button.textContent = "ZIP ...";
@@ -387,6 +445,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     try {
       const pkg = await fetchPackage(code);
       const total = pkg.items.length;
+      debug("package", pkg.title, total, debugUrl(pkg.items[0] && pkg.items[0].url), activation());
       button.textContent = "ZIP 0/" + total;
 
       const width = indexPadWidth(pkg.items);
@@ -399,10 +458,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           extFromBytes(bytes) ||
           "img";
         const index = String(item.index || i + 1).padStart(width, "0");
-        return {
-          name: index + "_" + sanitizeName(item.title, "icon") + "." + ext,
-          data: bytes
-        };
+        const name = index + "_" + sanitizeName(item.title, "icon") + "." + ext;
+        debug("file", i, name, bytes.byteLength, bin.contentType);
+        return { name: name, data: bytes };
       }, (done, count) => {
         button.textContent = "ZIP " + done + "/" + count;
       });
@@ -414,10 +472,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
       const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
       const zipName = sanitizeName(pkg.title, "dccon") + ".zip";
+      debug("zip", zipName, blob.size, blob.type, files.length, activation());
       triggerDownload(blob, zipName);
       button.textContent = "ZIP";
       button.title = "Downloaded " + zipName;
     } catch (err) {
+      debug("fail", err && err.stack || err);
       console.error("[dccon-zip]", err);
       button.textContent = "ZIP !";
       button.title = String(err && err.message ? err.message : err);
@@ -528,6 +588,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   document.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target.closest("." + BUTTON_CLASS) : null;
     if (!target) return;
+    debug("click", event.isTrusted, activation());
     event.preventDefault();
     event.stopPropagation();
     const code = target.dataset.dcCode;
@@ -545,6 +606,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }, 100);
   }
 
+  debug("boot", realm(), activation(), location.host);
   ensureButtons();
   setTimeout(ensureButtons, 500);
   setTimeout(ensureButtons, 1500);
