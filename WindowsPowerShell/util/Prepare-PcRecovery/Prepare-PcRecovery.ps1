@@ -529,7 +529,7 @@ function Get-TopicReadmeMeta([string]$Topic) {
             [pscustomobject]@{ Package = 'ImgBurn'; Version = $script:ImgBurnVersion; Released = $script:ImgBurnReleased; Source = $script:ImgBurnUrl; Trust = 'payload SHA-256 pin; see INTEGRITY'; Note = '' }
         }
         'llamafile' {
-            [pscustomobject]@{ Package = 'llamafile (offline local LLM)'; Version = $script:LlamaFileVersion; Released = $script:LlamaFileReleased; Source = ('https://huggingface.co/' + $script:LlamaFileRepo + '/tree/' + $script:LlamaFileRevision + ' and https://huggingface.co/' + $script:LlamaFileQwen4Repo + '/tree/' + $script:LlamaFileQwen4Revision); Trust = ('Hugging Face LFS SHA-256 (lfs.oid) pins at Mozilla commit ' + $script:LlamaFileRevision.Substring(0, 7) + ' and jjwsl commit ' + $script:LlamaFileQwen4Revision.Substring(0, 7) + ', platform digests of the uploads, not publisher-signed checksums; see INTEGRITY'); Note = 'Bonsai-8B is the default model; Gemma 4 E4B is the mid-size model and needs about 8 GB of RAM or VRAM; Qwen4-35B-A3B is the large model (patched engine required on Windows) and needs about 40 GB of RAM or VRAM.' }
+            [pscustomobject]@{ Package = 'llamafile (offline local LLM)'; Version = $script:LlamaFileVersion; Released = $script:LlamaFileReleased; Source = ('https://huggingface.co/' + $script:LlamaFileRepo + '/tree/' + $script:LlamaFileRevision + ' and https://huggingface.co/' + $script:LlamaFileQwen4Repo + '/tree/' + $script:LlamaFileQwen4Revision); Trust = ('Hugging Face LFS SHA-256 (lfs.oid) pins at Mozilla commit ' + $script:LlamaFileRevision.Substring(0, 7) + ' and jjwsl commit ' + $script:LlamaFileQwen4Revision.Substring(0, 7) + ', platform digests of the uploads, not publisher-signed checksums; see INTEGRITY'); Note = 'Bonsai-8B is the default model; Gemma 4 E4B is the mid-size model and needs about 8 GB of RAM or VRAM; Qwen4-35B-A3B is the large model (patched engine required on Windows) and needs about 40 GB of RAM or RAM + VRAM.' }
         }
         'libarchive' { Get-LibarchiveReadmeMeta }
         'vcredist' { Get-VcRedistReadmeMeta }
@@ -727,9 +727,9 @@ LOCAL LLM (OFFLINE)
   no network: llamafile.exe -m Bonsai-8B.llamafile is the default (about
   1.2 GB, any AVX x86-64 PC with 4 GB of RAM); Gemma 4 E4B is the mid-size
   option (about 6.7 GB, about 8 GB of RAM or VRAM); Qwen4-35B-A3B is the large
-  option (about 36.1 GB, about 40 GB of RAM or VRAM; Windows runs it through
-  llamafile-qwen4.exe). The topic README has the Windows and Linux commands,
-  the GPU notes, and the antivirus caveat.
+  option (about 36.1 GB, about 40 GB of RAM or RAM + VRAM; Windows runs it
+  through llamafile-qwen4.exe). The topic README has the Windows and Linux
+  commands, the GPU notes, and the antivirus caveat.
 
 ARCHIVE TOOL (BSDTAR)
   content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
@@ -2051,9 +2051,10 @@ FILES
               files (model and n-gram table), and an F16 image projector.
   ggml-cuda.dll  ggml-vulkan.dll  ggml-cuda.so  ggml-vulkan.so
               Standalone GPU backends: the same bytes LFEXE bundles. They
-              serve a model bundle that runs directly, because llamafile
-              looks for ggml-<backend>.dll or .so next to the executable
-              before anything else.
+              serve a model bundle that runs directly (untested with the
+              Qwen4 bundle on Linux), because llamafile looks for
+              ggml-<backend>.dll or .so next to the executable before
+              anything else.
   ggml-rocm.dll  ggml-rocm.so
               AMD HIP backend, experimental. Not bundled in any engine; it
               needs the ROCm runtime on the host (see GPU).
@@ -2128,9 +2129,11 @@ GPU
   llamafile loads ggml-(cuda|rocm|vulkan).(so|dll) from, in order: the
   folder of the executable, the engine bundle, ~/.llamafile/v/<version>,
   then the home folder. LFEXE and QWEN4EXE carry CUDA and Vulkan for
-  Windows and Linux; the Qwen4 bundle's own Linux engine does not, so the
-  standalone Linux backends beside this README serve it. NVIDIA needs
-  compute capability 7.5 or newer (RTX 20, GTX 16) and only the driver.
+  Windows and Linux. The Qwen4 bundle's own Linux engine carries no GPU
+  backends: the stock 0.10.7 Linux .so files beside this README are
+  untested with it, while QWEN4EXE uses its own bundled backends and skips
+  the bundle defaults. NVIDIA needs compute capability 7.5 or newer
+  (RTX 20, GTX 16) and only the driver.
   AMD without the HIP SDK: use Vulkan. Pass -ngl 999 to offload;
   --gpu nvidia, amd, or vulkan turns a silent CPU fallback into an error;
   --gpu disable forces CPU. On Windows, Qwen4 on AMD Vulkan also needs
@@ -2173,10 +2176,10 @@ LICENSE
 
 NOTES
   - The Gemma bundle embeds the Linux ggml-cuda.so and ggml-vulkan.so; the
-    Qwen4 bundle's own engine carries no GPU backends, so on Linux run it
-    from this folder beside the standalone .so files. On Windows the GPU
-    path is LFEXE for Gemma and QWEN4EXE for Qwen4, which carry the .dll
-    files. The Qwen4 build does not include ROCm.
+    Qwen4 bundle's own engine carries no GPU backends, and the stock 0.10.7
+    Linux .so files beside this README were not tested with it. On Windows
+    the GPU path is LFEXE for Gemma and QWEN4EXE for Qwen4, which carry the
+    .dll files. The Qwen4 build does not include ROCm.
   - The large model's native context is 1048576 tokens and the mid-size
     model's is 131072; an engine's default (-c 0) uses the model's own, so
     pass -c explicitly through an engine (32768 for Qwen4, 16384 for Gemma).
