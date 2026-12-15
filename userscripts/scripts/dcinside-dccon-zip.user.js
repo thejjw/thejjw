@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.1
+// @version      1.0.2
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -340,10 +340,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const a = document.createElement("a");
     a.href = url;
     a.download = filename;
-    a.style.display = "none";
-    document.body.appendChild(a);
+    // The blob URL belongs to the userscript compartment. Firefox drops the
+    // download once this anchor is inserted into the page, and it reports nothing.
     a.click();
-    a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
