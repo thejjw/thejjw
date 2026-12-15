@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.4
+// @version      1.0.5
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -79,6 +79,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     } catch (err) {
       return "unparsed";
     }
+  }
+
+  /** Resolves a page-relative URL against the page, not the extension script. */
+  function pageUrl(url) {
+    return new URL(url, location.href).href;
   }
 
   const ownerIds = new WeakMap();
@@ -175,6 +180,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /** Fetches binary data using GM_xmlhttpRequest when available, else fetch. */
   function fetchBinary(url) {
+    url = pageUrl(url);
     const legacy = typeof GM_xmlhttpRequest === "function" ? GM_xmlhttpRequest : null;
     const modern = !legacy && typeof GM !== "undefined" && GM && typeof GM.xmlHttpRequest === "function" ? GM.xmlHttpRequest : null;
     const fn = legacy || modern;
@@ -269,7 +275,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const ci = getCookie("ci_c");
     if (ci) body.set("ci_t", ci);
 
-    const res = await fetch("/dccon/package_detail", {
+    const res = await fetch(pageUrl("/dccon/package_detail"), {
       method: "POST",
       credentials: "include",
       headers: {
@@ -312,7 +318,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const confirmId = document.querySelector("#confirm_id");
     if (confirmId && confirmId.value) body.set("confirm_id", confirmId.value);
 
-    const res = await fetch("/dccon/getDcconDetail", {
+    const res = await fetch(pageUrl("/dccon/getDcconDetail"), {
       method: "POST",
       credentials: "include",
       headers: {
@@ -335,7 +341,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     doc.querySelectorAll(".dccon-img-lst li img").forEach((img, i) => {
       let url = img.getAttribute("data-src") || img.getAttribute("src") || "";
       if (!/dccon\.php\?no=/i.test(url)) return;
-      if (url.startsWith("//")) url = "https:" + url;
+      url = pageUrl(url);
       items.push({
         title: img.getAttribute("alt") || String(i + 1),
         index: i + 1,
