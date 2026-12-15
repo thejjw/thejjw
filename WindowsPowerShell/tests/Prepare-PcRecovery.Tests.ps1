@@ -45,23 +45,23 @@ Describe 'Prepare-PcRecovery.ps1' {
                 FileMaker = 'tiny11maker.ps1'; FileAnswer = 'autounattend.xml'; FileOscdimg = 'oscdimg.exe'
                 FileFacts = 'filefacts.json'; FileReadme = 'README.txt'
                 FileCopypartySfx = 'copyparty-sfx.py'; FileCopypartyExe = 'copyparty.exe'; FileCopypartyTag = '.release'
-                PyVersion = '3.15.2'; FilePythonInstaller = 'python-3.15.2-amd64.exe'; FilePythonEmbed = 'python-3.15.2-embed-amd64.zip'
+                PyVersion = '3.15.3'; FilePythonInstaller = 'python-3.15.3-amd64.exe'; FilePythonEmbed = 'python-3.15.3-embed-amd64.zip'
                 DirSevenZip = '7zip'; SevenZipVersion = '26.06'; FileSevenZipInstaller = '7z2606-x64.exe'; FileSevenZipExtra = '7z2606-extra.7z'; FileSevenZipBootstrap = '7zr-2606.exe'
                 DirPutty = 'putty'; PuttyVersion = '0.85'; FilePuttyZip = 'putty-0.85.zip'; FilePuttySums = 'putty-0.85-sha256sums.txt'
-                DirWinScp = 'winscp'; WinScpVersion = '6.7.1'; FileWinScpPortable = 'WinSCP-6.7.1-Portable.zip'
+                DirWinScp = 'winscp'; WinScpVersion = '6.7.2'; FileWinScpPortable = 'WinSCP-6.7.2-Portable.zip'
                 DirCyberduck = 'cyberduck'; CyberduckVersion = '9.6.0.46406'; FileCyberduckInstaller = 'Cyberduck-Installer-9.6.0.46406.exe'; FileCyberduckDuck = 'duck_9.6.0.46406_amd64.deb'; FileCyberduckDuckRpm = 'duck-9.6.0.46406-1.x86_64.rpm'
                 DirTabby = 'tabby'; TabbyVersion = '1.0.238'; FileTabbyZip = 'tabby-1.0.238-portable-x64.zip'; FileTabbyDeb = 'tabby-1.0.238-linux-x64.deb'; FileTabbyRpm = 'tabby-1.0.238-linux-x64.rpm'
-                DirGolang = 'golang'; GoVersion = '1.27.4'; GoReleased = '2026-11-10'; GoUrlBase = 'https://go.dev/dl/'; FileGoWindows = 'go1.27.4.windows-amd64.zip'; FileGoLinux = 'go1.27.4.linux-amd64.tar.gz'; GoWindowsSha256 = '178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e'; GoLinuxSha256 = '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840'
-                DirNodeJs = 'nodejs'; NodeVersion = '26.14.0'; NodeLtsName = 'Lithium'; NodeReleased = '2026-11-30'; NodeUrlBase = 'https://nodejs.org/dist/v26.14.0/'; NodeSumsUrl = 'https://nodejs.org/dist/v26.14.0/SHASUMS256.txt'; FileNodeWindows = 'node-v26.14.0-win-x64.zip'; FileNodeLinux = 'node-v26.14.0-linux-x64.tar.gz'; FileNodeSums = 'SHASUMS256-node-v26.14.0.txt'; NodeWindowsSha256 = '3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c'; NodeLinuxSha256 = 'a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c'
+                DirGolang = 'golang'; GoVersion = '1.27.5'; GoReleased = '2026-12-08'; GoUrlBase = 'https://go.dev/dl/'; FileGoWindows = 'go1.27.5.windows-amd64.zip'; FileGoLinux = 'go1.27.5.linux-amd64.tar.gz'; GoWindowsSha256 = 'd32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847'; GoLinuxSha256 = '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91'
+                DirNodeJs = 'nodejs'; NodeVersion = '26.15.0'; NodeLtsName = 'Lithium'; NodeReleased = '2026-12-07'; NodeUrlBase = 'https://nodejs.org/dist/v26.15.0/'; NodeSumsUrl = 'https://nodejs.org/dist/v26.15.0/SHASUMS256.txt'; FileNodeWindows = 'node-v26.15.0-win-x64.zip'; FileNodeLinux = 'node-v26.15.0-linux-x64.tar.gz'; FileNodeSums = 'SHASUMS256-node-v26.15.0.txt'; NodeWindowsSha256 = '879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53'; NodeLinuxSha256 = 'a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0'
                 DirTigerVnc = 'tigervnc'; TigerVncVersion = '1.16.2'; TigerVncReleased = '2026-03-26'; TigerVncUrlBase = 'https://sourceforge.net/projects/tigervnc/files/stable/1.16.2/'; FileTigerVncWindows = 'vncviewer64-1.16.2.exe'; FileTigerVncLinux = 'tigervnc-1.16.2.x86_64.tar.gz'; TigerVncViewerSha256 = '58396d99556026da6b906c9ed51ad6cb5c840cc3fb65e53653c52ca5a80bfad9'; TigerVncLinuxSha256 = '5b70c84baefc09a030cfc78315c34ccb55b2a0dde4092b7da67a1962c5f0dea6'
                 DirUltraVnc = 'ultravnc'; UltraVncVersion = '1.8.3.4'; UltraVncReleased = '2026-11-24'; UltraVncUrlBase = 'https://uvnc.eu/download/1800/'; FileUltraVncZip = 'UltraVNC_1834.zip'; FileUltraVncInstaller = 'UltraVNC_1834_x64_Setup.exe'; UltraVncZipSha256 = '9d38bde8c23af5950809948c06910e05fbfc908bd9593118dea060e74470a323'; UltraVncInstallerSha256 = '3efc59a8ceb362813869d27f7839a580e4f18b5297eeb3c95452dcd31d8eedab'
                 DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
-                DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.8.0esr'; FirefoxFallbackReleased = '2026-11-24'; ImgBurnReleased = '2013-06-16'
+                DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.9.0esr'; FirefoxFallbackReleased = '2026-12-08'; ImgBurnReleased = '2013-06-16'
                 DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'; FontVersion = '2.004'; FontReleased = '2021-04-30'
                 DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.7'; LlamaFileReleased = '2026-12-04'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/63665790973b3c12a799a450b1b9570be72f1eba/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.7'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
                 FileLlamaFileGemma = 'gemma-4-E4B-it-Q5_K_M.llamafile'; FileLlamaFileGemmaGguf = 'gemma-4-E4B-it-Q5_K_M.gguf'; FileLlamaFileGemmaMmproj = '6d521435bed84c9aade3685f4bc3bce5898dec2b1f1d17f7452ebfaeedc375fb.gguf'
                 DirLibarchive = 'libarchive'; LibarchiveRepo = 'libarchive/libarchive'; LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'; FileLibarchiveBuild = '.build'; FileBsdtarExe = 'bsdtar.exe'
-                DirCurl = 'curl'; StaticCurlVersion = '8.23.0'; StaticCurlTag = '8.23.0-1'; StaticCurlReleased = '2026-10-22'; StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/8.23.0-1/'; StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/8.23.0-1'; StaticCurlCaBundleSha256 = '796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe'; FileCurlWinX64 = 'curl-windows-x86_64-8.23.0-1.tar.xz'; FileCurlWinArm64 = 'curl-windows-aarch64-8.23.0-1.tar.xz'; FileCurlLinuxX64 = 'curl-linux-x86_64-musl-8.23.0-1.tar.xz'; FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-8.23.0-1.tar.xz'; StaticCurlWinX64Sha256 = 'dbe9115e709d96b7997a65b381e6faffee86b6c482cc09f23f69bae482740f9e'; StaticCurlWinArm64Sha256 = 'b3c149c5d662a862aeeb25b30e510e5035b24c2445008b36a97a69259acf9754'; StaticCurlLinuxX64Sha256 = '2e0c54ba696afd0df1e899e4344fa63d53d73107f9ac08173314d9be85bc76fd'; StaticCurlLinuxArm64Sha256 = 'e20f26e5b87c1883608f286f86bdabf39d3b8556e8a8e75dfe205e14bd206199'
+                DirCurl = 'curl'; StaticCurlVersion = '8.24.0'; StaticCurlTag = '8.24.0'; StaticCurlReleased = '2026-12-09'; StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/8.24.0/'; StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/8.24.0'; StaticCurlCaBundleSha256 = 'e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12'; FileCurlWinX64 = 'curl-windows-x86_64-8.24.0.tar.xz'; FileCurlWinArm64 = 'curl-windows-aarch64-8.24.0.tar.xz'; FileCurlLinuxX64 = 'curl-linux-x86_64-musl-8.24.0.tar.xz'; FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-8.24.0.tar.xz'; StaticCurlWinX64Sha256 = 'a152cd48890aedf4a4671186732a37b6720d8033f4304f5c8c38986223e5cba4'; StaticCurlWinArm64Sha256 = '6b8726c7cc9d7d0c4c9fd501310fff41e3b8b0fd41359e0b32db88f24c644ae9'; StaticCurlLinuxX64Sha256 = 'baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6'; StaticCurlLinuxArm64Sha256 = '1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0'
                 DirBusybox = 'busybox'; BusyboxVersion = '1.35.0'; BusyboxReleased = '2022-01-17'; BusyboxSourceUrl = 'https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/'; FileBusyboxLinuxX64 = 'busybox-1.35.0-x86_64-linux-musl'; BusyboxLinuxX64Sha256 = '6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348'
             }
             foreach ($name in $expected.Keys) {
@@ -111,9 +111,9 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'wires the stable Clonezilla checksum sidecar' {
-            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-3-amd64.iso' } | Select-Object -First 1
+            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-7-amd64.iso' } | Select-Object -First 1
             $clone.SidecarUrl | Should -Be 'https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT'
-            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-3.txt'
+            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-7.txt'
             $hiren = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64.iso' } | Select-Object -First 1
             $hiren.SidecarUrl | Should -BeNullOrEmpty
             $hiren.SidecarName | Should -BeNullOrEmpty
@@ -840,8 +840,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://www\.python\.org/ftp/python/3\.15\.2/'
-                $row.FileName | Should -Match '^python-3\.15\.2-(amd64\.exe|embed-amd64\.zip)$'
+                $row.Url | Should -Match '^https://www\.python\.org/ftp/python/3\.15\.3/'
+                $row.FileName | Should -Match '^python-3\.15\.3-(amd64\.exe|embed-amd64\.zip)$'
                 $row.SidecarName | Should -BeNullOrEmpty
             }
             $rows.FileName | Should -Contain $script:FilePythonInstaller
@@ -946,7 +946,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $go) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://go\.dev/dl/go1\.27\.4\.(windows-amd64\.zip|linux-amd64\.tar\.gz)$'
+                $row.Url | Should -Match '^https://go\.dev/dl/go1\.27\.5\.(windows-amd64\.zip|linux-amd64\.tar\.gz)$'
                 $row.SidecarName | Should -BeNullOrEmpty
             }
             $go.FileName | Should -Contain $script:FileGoWindows
@@ -956,7 +956,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $node) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://nodejs\.org/dist/v26\.14\.0/node-v26\.14\.0-(win-x64\.zip|linux-x64\.tar\.gz)$'
+                $row.Url | Should -Match '^https://nodejs\.org/dist/v26\.15\.0/node-v26\.15\.0-(win-x64\.zip|linux-x64\.tar\.gz)$'
                 $row.SidecarUrl | Should -Be $script:NodeSumsUrl
                 $row.SidecarName | Should -Be $script:FileNodeSums
             }
@@ -1306,8 +1306,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $row.Count | Should -Be 1
             $row[0].HashKind | Should -Be 'Pinned'
             $row[0].Hash | Should -Match '^[0-9a-f]{64}$'
-            $row[0].Url | Should -Be ('https://sourceforge.net/projects/winscp/files/WinSCP/6.7.1/WinSCP-6.7.1-Portable.zip/download')
-            $row[0].FileName | Should -Be 'WinSCP-6.7.1-Portable.zip'
+            $row[0].Url | Should -Be ('https://sourceforge.net/projects/winscp/files/WinSCP/6.7.2/WinSCP-6.7.2-Portable.zip/download')
+            $row[0].FileName | Should -Be 'WinSCP-6.7.2-Portable.zip'
             $row[0].SidecarName | Should -BeNullOrEmpty
         }
 
@@ -1679,8 +1679,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $release.Source | Should -Be 'fallback'
             $release.Version | Should -Be $script:FirefoxFallbackVersion
             $release.FallbackHash | Should -Be $script:FirefoxFallbackSha256
-            $release.Url | Should -Match '153\.8\.0esr/win64/en-US/Firefox%20Setup%20153\.8\.0esr\.exe$'
-            $release.ChecksumPath | Should -Be 'win64/en-US/Firefox Setup 153.8.0esr.exe'
+            $release.Url | Should -Match '153\.9\.0esr/win64/en-US/Firefox%20Setup%20153\.9\.0esr\.exe$'
+            $release.ChecksumPath | Should -Be 'win64/en-US/Firefox Setup 153.9.0esr.exe'
         }
 
         It 'accepts a two-component FIREFOX_ESR version' {
@@ -1738,7 +1738,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
             Should -Invoke -CommandName Save-VerifiedFile -Times 1 -Exactly -ParameterFilter {
-                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.8.0esr/win64/en-US/*'
+                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.9.0esr/win64/en-US/*'
             }
             $script:FirefoxRelease.Source | Should -Be 'fallback'
             $script:FirefoxRelease.Version | Should -Be $script:FirefoxFallbackVersion
@@ -1753,7 +1753,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
             Should -Invoke -CommandName Save-VerifiedFile -Times 1 -Exactly -ParameterFilter {
-                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.8.0esr/win64/en-US/*'
+                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.9.0esr/win64/en-US/*'
             }
             $script:FirefoxRelease.Source | Should -Be 'fallback'
             $script:FirefoxRelease.Hash | Should -Be $script:FirefoxFallbackSha256
@@ -1769,7 +1769,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
             Should -Invoke -CommandName Save-VerifiedFile -Times 1 -Exactly -ParameterFilter {
-                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.8.0esr/win64/en-US/*'
+                $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.9.0esr/win64/en-US/*'
             }
             $script:FirefoxRelease.Source | Should -Be 'fallback'
             $script:Failures.Count | Should -Be 0
@@ -2075,16 +2075,16 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'derives pinned release dates from the catalog' {
-            (Get-TopicReadmeMeta -Topic 'python').Released | Should -Be 'October 2026'
+            (Get-TopicReadmeMeta -Topic 'python').Released | Should -Be 'December 2026'
             (Get-TopicReadmeMeta -Topic '7zip').Released | Should -Be 'November 2026'
-            (Get-TopicReadmeMeta -Topic 'golang').Released | Should -Be '2026-11-10'
-            (Get-TopicReadmeMeta -Topic 'nodejs').Released | Should -Be '2026-11-30'
+            (Get-TopicReadmeMeta -Topic 'golang').Released | Should -Be '2026-12-08'
+            (Get-TopicReadmeMeta -Topic 'nodejs').Released | Should -Be '2026-12-07'
             (Get-TopicReadmeMeta -Topic 'tigervnc').Released | Should -Be '2026-03-26'
             (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be '2026-11-24'
             (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be '2013-06-16'
             (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-12-04'
             (Get-TopicReadmeMeta -Topic 'libarchive').Version | Should -Be 'not verified this run'
-            (Get-TopicReadmeMeta -Topic 'curl').Released | Should -Be '2026-10-22'
+            (Get-TopicReadmeMeta -Topic 'curl').Released | Should -Be '2026-12-09'
             (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be '2022-01-17'
             (Get-TopicReadmeMeta -Topic 'curl').Note | Should -Match 'x86_64 BusyBox'
             (Get-TopicReadmeMeta -Topic 'busybox').Note | Should -Match 'x86_64 only'
@@ -2700,7 +2700,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText | Should -Match 'Tiny11 ISO \(not present\)'
             $contentText | Should -Match '04-etc\\copyparty\\copyparty\.exe'
             $contentText | Should -Match '04-etc\\imgburn\\bin\\ImgBurn\.exe'
-            $contentText | Should -Match '04-etc\\firefox\\Firefox Setup 153\.8\.0esr\.exe'
+            $contentText | Should -Match '04-etc\\firefox\\Firefox Setup 153\.9\.0esr\.exe'
             $contentText | Should -Match '04-etc\\fonts\\NotoSansMonoCJKkr-Regular\.otf'
             $contentText | Should -Match '04-etc\\fonts\\OFL\.txt'
             $fontsDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'fonts'
@@ -2711,13 +2711,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText.Contains('SHA-256 (verified this run): ' + $script:FontSha256) | Should -BeTrue
             $contentText.Contains('SHA-256 (verified this run): ' + $script:FontLicenseSha256) | Should -BeTrue
             $contentText | Should -Match 'pinned fallback; live lookup failed'
-            $contentText | Should -Match '04-etc\\python\\python-3\.15\.2-amd64\.exe'
-            $contentText | Should -Match '04-etc\\python\\python-3\.15\.2-embed-amd64\.zip'
-            $contentText | Should -Match '04-etc\\golang\\go1\.27\.4\.windows-amd64\.zip'
-            $contentText | Should -Match '04-etc\\golang\\go1\.27\.4\.linux-amd64\.tar\.gz'
-            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.14\.0-win-x64\.zip'
-            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.14\.0-linux-x64\.tar\.gz'
-            $contentText | Should -Match 'Checksum file \(shipped alongside\): SHASUMS256-node-v26\.14\.0\.txt'
+            $contentText | Should -Match '04-etc\\python\\python-3\.15\.3-amd64\.exe'
+            $contentText | Should -Match '04-etc\\python\\python-3\.15\.3-embed-amd64\.zip'
+            $contentText | Should -Match '04-etc\\golang\\go1\.27\.5\.windows-amd64\.zip'
+            $contentText | Should -Match '04-etc\\golang\\go1\.27\.5\.linux-amd64\.tar\.gz'
+            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.15\.0-win-x64\.zip'
+            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.15\.0-linux-x64\.tar\.gz'
+            $contentText | Should -Match 'Checksum file \(shipped alongside\): SHASUMS256-node-v26\.15\.0\.txt'
             $contentText | Should -Match '04-etc\\tigervnc\\vncviewer64-1\.16\.2\.exe'
             $contentText | Should -Match '04-etc\\tigervnc\\tigervnc-1\.16\.2\.x86_64\.tar\.gz'
             $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1834\.zip'
@@ -2726,7 +2726,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText | Should -Match '04-etc\\7zip\\7z2606-extra\.7z'
             $contentText | Should -Match '04-etc\\7zip\\7zr-2606\.exe'
             $contentText | Should -Match '04-etc\\putty\\putty-0\.85\.zip'
-            $contentText | Should -Match '04-etc\\winscp\\WinSCP-6\.7\.1-Portable\.zip'
+            $contentText | Should -Match '04-etc\\winscp\\WinSCP-6\.7\.2-Portable\.zip'
             $rootText | Should -Match 'llamafile'
             $rootText | Should -Match 'LOCAL LLM'
             $contentText | Should -Match 'llamafile'
