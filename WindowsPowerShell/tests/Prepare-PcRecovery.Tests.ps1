@@ -114,7 +114,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-7-amd64.iso' } | Select-Object -First 1
             $clone.SidecarUrl | Should -Be 'https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT'
             $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-7.txt'
-            $hiren = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64.iso' } | Select-Object -First 1
+            $hiren = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.0.iso' } | Select-Object -First 1
+            $hiren.FileName | Should -Be 'HBCD_PE_x64_v2.0.0.iso'
+            $hiren.Url | Should -Be 'https://www.hirensbootcd.org/files/HBCD_PE_x64_v2.0.0.iso'
             $hiren.SidecarUrl | Should -BeNullOrEmpty
             $hiren.SidecarName | Should -BeNullOrEmpty
         }
@@ -1733,7 +1735,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'uses the pinned fallback when the checksum entry is missing' {
             Reset-State
             $root = Join-Path $TestDrive 'firefox-nosum'
-            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
+            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.10.0esr' } }
             Mock Invoke-WebText { 'deadbeef  win64/en-US/other.exe' }
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
@@ -1743,6 +1745,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:FirefoxRelease.Source | Should -Be 'fallback'
             $script:FirefoxRelease.Version | Should -Be $script:FirefoxFallbackVersion
             $script:FirefoxRelease.Hash | Should -Be $script:FirefoxFallbackSha256
+            $script:FirefoxRelease.FileName | Should -Be ('Firefox Setup ' + $script:FirefoxFallbackVersion + '.exe')
+            Split-Path -Leaf $script:FirefoxRelease.OutFile | Should -Be $script:FirefoxRelease.FileName
             $script:Failures.Count | Should -Be 0
         }
 
@@ -1764,7 +1768,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'falls back when the checksum list cannot be downloaded' {
             Reset-State
             $root = Join-Path $TestDrive 'firefox-nosums'
-            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.9.0esr' } }
+            Mock Invoke-RestMethod { [pscustomobject]@{ FIREFOX_ESR = '153.10.0esr' } }
             Mock Invoke-WebText { throw 'offline' }
             Mock Save-VerifiedFile { Set-Content -LiteralPath $OutFile -Value 'firefox' -NoNewline; return $true }
             Save-FirefoxEsr -Root $root | Should -BeTrue
@@ -1772,6 +1776,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $ExpectedHash -eq $script:FirefoxFallbackSha256 -and $Url -like '*153.9.0esr/win64/en-US/*'
             }
             $script:FirefoxRelease.Source | Should -Be 'fallback'
+            $script:FirefoxRelease.FileName | Should -Be ('Firefox Setup ' + $script:FirefoxFallbackVersion + '.exe')
+            Split-Path -Leaf $script:FirefoxRelease.OutFile | Should -Be $script:FirefoxRelease.FileName
             $script:Failures.Count | Should -Be 0
         }
 
@@ -2441,7 +2447,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'readme'
             $hbcdDir = Join-Path (Join-Path $root 'content') '02-Rescue'
             New-Item -ItemType Directory -Path $hbcdDir -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path $hbcdDir 'HBCD_PE_x64.iso') -Value 'bytes' -NoNewline
+            Set-Content -LiteralPath (Join-Path $hbcdDir 'HBCD_PE_x64_v2.0.0.iso') -Value 'bytes' -NoNewline
             Mock Invoke-WebText { 'ab' * 32 + '  b.zip' }
             Mock Install-Ventoy { return $true }
             Mock Save-RufusTools { return $true }
@@ -2468,7 +2474,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 return $true
             }
             Mock Save-CatalogContent {
-                $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'content') '02-Rescue') 'HBCD_PE_x64.iso')] = ('ab' * 32)
+                $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'content') '02-Rescue') 'HBCD_PE_x64_v2.0.0.iso')] = ('ab' * 32)
                 $script:SignedFiles[(Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirVcRedist) $script:FileVcRedistX64)] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation'; FileVersion = '14.52.37029.0'; SignedBy = $true }
                 $fontDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'fonts'
                 New-Item -ItemType Directory -Path $fontDir -Force | Out-Null
@@ -2692,9 +2698,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue
             }
-            $contentText | Should -Match 'HBCD_PE_x64.iso'
+            $contentText | Should -Match 'HBCD_PE_x64_v2\.0\.0\.iso'
             $contentText | Should -Match 'Windows PE rescue environment'
-            $contentText | Should -Match 'Unversioned URL'
+            $contentText | Should -Match 'Versioned URL'
             $contentText | Should -Match 'SHA-256 \(verified this run\)'
             $contentText | Should -Match 'Official Windows 11 ISO \(not present\)'
             $contentText | Should -Match 'Tiny11 ISO \(not present\)'
@@ -2979,10 +2985,10 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'fmt'
             $dir = Join-Path (Join-Path $root 'content') '02-Rescue'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
-            $file = Join-Path $dir 'HBCD_PE_x64.iso'
+            $file = Join-Path $dir 'HBCD_PE_x64_v2.0.0.iso'
             Set-Content -LiteralPath $file -Value 'bytes' -NoNewline
             $sha = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64.iso' } | Select-Object -First 1
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.0.iso' } | Select-Object -First 1
             $script:VerifiedHashes[$file] = $sha
             $block = Format-IsoReadmeEntry -Row $row -Root $root
             $block | Should -Match 'Windows PE rescue environment'
