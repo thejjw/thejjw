@@ -3186,6 +3186,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileExe }).About | Should -Match 'bundle@gguf-member'
             ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileQwen4Exe }).About | Should -Match 'unknown pre-tokenizer type'
             ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileQwen4 }).About | Should -Match 'bundle@gguf-member'
+            foreach ($row in $qwen4Rows) { $row.About | Should -Match 'untested' }
             ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileGemma }).About | Should -Match 'bundle@gguf-member'
         }
 
@@ -3214,6 +3215,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'load before the engine''s bundled backends'
             $text | Should -Match 'newly named bundle'
             $text | Should -Match 'not delete files that left the catalog'
+            $text | Should -Match 'Qwen4 direct run'
             (Get-TopicReadmeMeta -Topic 'llamafile').Note | Should -Match '40 GB of RAM or RAM \+ VRAM'
             $text | Should -Match 'lfs\.oid'
             $text | Should -Match 'not\s+publisher-signed checksums'
