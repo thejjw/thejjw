@@ -14,6 +14,8 @@
 // @noframes
 // ==/UserScript==
 
+// Works as of 2026/12. DCInside does not version its page markup, so the
+// selectors and endpoints here may need updating if the site changes.
 // Self-contained: JSZip is embedded inline; no @require or CDN dependency is needed.
 // JSZip v3.10.2 (MIT OR GPL-3.0-or-later). The copyright block below is the attribution.
 /*!
