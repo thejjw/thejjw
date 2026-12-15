@@ -1651,6 +1651,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:FileImgBurnExe) | Should -BeTrue
             $text.Contains($script:FileImgBurnIni) | Should -BeTrue
             $text.Contains($script:ImgBurnPayload[$script:FileImgBurnExe]) | Should -BeTrue
+            foreach ($ibName in $script:ImgBurnPayload.Keys) {
+                $text.Contains($ibName + ': ' + $script:ImgBurnPayload[$ibName]) | Should -BeTrue
+            }
             $text | Should -Match '/PORTABLE /SETTINGS'
             $text | Should -Match 'OpenCandy'
             $text | Should -Match 'isoburn\.exe'
@@ -2580,6 +2583,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'static x86_64 BusyBox'
             $rootText | Should -Match '7za from content\\04-etc\\7zip\\'
             $rootText | Should -Match 'see content\\04-etc\\curl\\README\.txt'
+            $rootText | Should -Match 'CHECKSUMS'
+            $rootText | Should -Match 'sha256sum <file>'
+            $rootText | Should -Match 'Ventoy GitHub release'
+            $rootText | Should -Match 'rufus-\*\.exe'
+            $rootText | Should -Match 'content\\README\.txt records its on-disk'
             $vcrDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirVcRedist
             $vcrText = [IO.File]::ReadAllText((Join-Path $vcrDir 'README.txt'))
             $vcrText | Should -Match 'Version:\s+14\.52\.37029\.0'
@@ -2591,6 +2599,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $imgburnText = [IO.File]::ReadAllText((Join-Path $imgburnDir 'README.txt'))
             $imgburnText | Should -Match '/PORTABLE /SETTINGS'
             $imgburnText.Contains($script:ImgBurnPayload[$script:FileImgBurnExe]) | Should -BeTrue
+            foreach ($ibName in $script:ImgBurnPayload.Keys) {
+                $imgburnText.Contains($ibName + ': ' + $script:ImgBurnPayload[$ibName]) | Should -BeTrue
+            }
             $imgburnText | Should -Match 'OpenCandy'
             $firefoxDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'firefox'
             $firefoxText = [IO.File]::ReadAllText((Join-Path $firefoxDir 'README.txt'))
@@ -2615,6 +2626,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $pythonText.Contains($script:FilePythonInstaller) | Should -BeTrue
             $pythonText.Contains($script:FilePythonEmbed) | Should -BeTrue
             $pythonText | Should -Match 'start "" /wait'
+            $pythonText.Contains('Get-FileHash .\' + $script:FilePythonInstaller + ' -Algorithm SHA256') | Should -BeTrue
+            $pythonText.Contains('Get-FileHash .\' + $script:FilePythonEmbed + ' -Algorithm SHA256') | Should -BeTrue
             $rootText | Should -Match '7zip'
             $rootText | Should -Match 'putty'
             $sevenDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') '7zip'
@@ -2623,6 +2636,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $sevenText.Contains($script:FileSevenZipExtra) | Should -BeTrue
             $sevenText.Contains($script:FileSevenZipBootstrap) | Should -BeTrue
             $sevenText | Should -Match '/S'
+            $sevenText.Contains('Get-FileHash .\' + $script:FileSevenZipInstaller + ' -Algorithm SHA256') | Should -BeTrue
+            $sevenText.Contains('Get-FileHash .\' + $script:FileSevenZipExtra + ' -Algorithm SHA256') | Should -BeTrue
+            $sevenText.Contains('Get-FileHash .\' + $script:FileSevenZipBootstrap + ' -Algorithm SHA256') | Should -BeTrue
             $puttyDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'putty'
             $puttyText = [IO.File]::ReadAllText((Join-Path $puttyDir 'README.txt'))
             $puttyText.Contains($script:FilePuttyZip) | Should -BeTrue
@@ -2689,6 +2705,22 @@ Describe 'Prepare-PcRecovery.ps1' {
             $winScpText.Contains($script:FileWinScpPortable) | Should -BeTrue
             $winScpText | Should -Match '/script=job\.txt'
             $winScpText | Should -Match 'Tools > Clean Up'
+            $winScpText | Should -Match 'winscp\.net or \.\.\\\.\.\\README\.txt'
+            $mtrText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'mtr') 'README.txt'))
+            $mtrText | Should -Match 'INTEGRITY'
+            $mtrText | Should -Match 'Get-FileHash \.\\mtr-0\.96-windows-x64\.zip'
+            $mtrText | Should -Match 'sha256sum \./mtr-0\.96-x86_64-linux-musl\.tar\.gz'
+            $mtrText.Contains('..\..\README.txt') | Should -BeTrue
+            $testsslText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'testssl') 'README.txt'))
+            $testsslText | Should -Match 'INTEGRITY'
+            $testsslText | Should -Match 'sha256sum \./testssl\.sh-3\.2\.5\.tar\.gz'
+            $testsslText.Contains('..\..\README.txt') | Should -BeTrue
+            $nmapText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'nmap') 'README.txt'))
+            $nmapText | Should -Match 'INTEGRITY'
+            $nmapText | Should -Match 'Get-FileHash \.\\nmap-7\.993-setup\.exe'
+            $nmapText | Should -Match 'Get-AuthenticodeSignature'
+            $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
+            $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
             $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+mtr\\, nmap\\, testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
@@ -2794,6 +2826,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $text = [IO.File]::ReadAllText($path)
                 $text | Should -Match 'Run started:'
                 $text | Should -Not -Match '\{HEADER\}'
+                $text | Should -Match 'SHA-256|SHA256SUMS|sha256sum|Get-FileHash|checksum'
                 $bytes = [IO.File]::ReadAllBytes($path)
                 ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) | Should -BeFalse
                 (@($bytes | Where-Object { $_ -gt 127 }).Count) | Should -Be 0

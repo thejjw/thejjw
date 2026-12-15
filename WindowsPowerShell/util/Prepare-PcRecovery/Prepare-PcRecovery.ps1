@@ -669,7 +669,34 @@ STRUCTURE
                         Windows and Linux), busybox\ (static BusyBox for Linux
                         x64; its tar reads .tar.xz without a system xz),
                         mtr\, nmap\, and testssl\ (network diagnostics).
-  content\README.txt    Per-folder contents, sizes, and re-verify notes.
+  content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
+                        re-verify notes.
+
+CHECKSUMS
+  content\README.txt is the verification sheet for everything under
+  content\. Each entry records the file's SHA-256 (verified this run, the
+  catalog pin, or the on-disk hash for hand-placed/local files), the size,
+  and a Re-verify note naming the upstream source. Hash a file by hand and
+  compare:
+    powershell -NoProfile -Command "Get-FileHash <file> -Algorithm SHA256"
+    sha256sum <file>                         (Linux)
+  Topic READMEs under content\04-etc\ repeat their file names and explain
+  whether the hash is a publisher checksum, a GitHub asset digest, or a
+  first-download pin.
+  Tools:
+  - ventoy\ventoy-*-windows.zip (kept unless -CleanDownloads) is checked
+    against the sha256.txt asset on the Ventoy GitHub release before
+    Ventoy2Disk.exe is extracted.
+  - tools\Tiny11Builder-*-win-x64.zip is checked against its published
+    .sha256 sidecar before extraction.
+  - tools\rufus-*.exe, tools\Fido.ps1, tiny11maker.ps1, autounattend.xml,
+    and oscdimg.exe have no published checksum in the script; review them
+    before running them elevated and compare with the upstream release or
+    publisher page when available.
+  - content\03-Installers\Win11_*.iso is not hash-verified in the catalog
+    because Microsoft links expire; content\README.txt records its on-disk
+    SHA-256 at write time. tiny11.iso is built locally and gets the same
+    on-disk hash entry.
 
 WINDOWS 11 ISO
   Resolved in English (en-US) through Fido headless. Microsoft links expire,
@@ -896,9 +923,13 @@ EMBEDDABLE (no installer)
   PSF-signed-binary alternative to the unsigned copyparty.exe.
 
 INTEGRITY
-  The prep script pins SHA-256 for both files. python.org publishes SPDX
-  sidecars (PYINST.spdx.json and PYEMBED.spdx.json); their CPython package
-  entry carries the same hash. The independent check is Authenticode:
+  The prep script pins SHA-256 for both files and ..\..\README.txt records
+  the verified values. Check by hand:
+    Get-FileHash .\PYINST -Algorithm SHA256
+    Get-FileHash .\PYEMBED -Algorithm SHA256
+  python.org publishes SPDX sidecars (PYINST.spdx.json and
+  PYEMBED.spdx.json); their CPython package entry carries the same hash.
+  The independent check is Authenticode:
   Get-AuthenticodeSignature on the installer, and on python.exe inside the zip,
   should report Valid with the Python Software Foundation as signer. Sigstore
   bundles are published next to each artifact. After a version bump, old
@@ -955,7 +986,11 @@ INTEGRITY
   installer, that digest also equals the winget 7zip.7zip InstallerSha256 and
   the bytes served by 7-zip.org. The installer and the portables are unsigned:
   Authenticode reports NotSigned, which is expected; the hash is the check.
-  7ZEXTRA and 7ZR are GitHub-only. Verify by hand with Get-FileHash.
+  7ZEXTRA and 7ZR are GitHub-only. ..\..\README.txt records the verified
+  values. Check by hand:
+    Get-FileHash .\7ZINST -Algorithm SHA256
+    Get-FileHash .\7ZEXTRA -Algorithm SHA256
+    Get-FileHash .\7ZR -Algorithm SHA256
 
 NOTES
   - Check 7-zip.org for a newer build before installing on a networked PC; the
@@ -1096,7 +1131,7 @@ INTEGRITY
   is unsigned; WinSCP.exe and WinSCP.com inside are Authenticode-valid with
   Martin Prikryl as signer. Check by hand with
     Get-FileHash .\WINSZIP -Algorithm SHA256
-  and compare with the release ReadMe at winscp.net.
+  and compare with the release ReadMe at winscp.net or ..\..\README.txt.
 
 NOTES
   - GPLv3. The x86 portable build runs on x64 and on Windows 11 ARM through
@@ -1926,7 +1961,7 @@ SETTINGS AND CLEANUP
 INTEGRITY
   The files were extracted from the official {IBINST} installer and
   verified against these SHA-256 values:
-    {IBEXE}: {IBHASH}
+{IBHASHES}
   The installer's SHA-256 is pinned in the prep script; it also matches the
   CRC32/MD5/SHA-1 published on imgburn.com. The extracted binaries are
   unsigned (Authenticode NotSigned), so the hash is the check. The installer
@@ -1939,7 +1974,8 @@ NOTES
   - Windows-only; WinPE is untested. x86 runs on x64 and on Windows 11 ARM
     through emulation.
 '@
-    return Add-TopicReadmeHeader -Text $text.Replace('{IBVER}', $script:ImgBurnVersion).Replace('{IBEXE}', $script:FileImgBurnExe).Replace('{IBINST}', $script:FileImgBurnInstaller).Replace('{IBLAUNCH}', $script:FileImgBurnLauncher).Replace('{IBINI}', $script:FileImgBurnIni).Replace('{IBHASH}', $script:ImgBurnPayload[$script:FileImgBurnExe]) -Meta (Get-TopicReadmeMeta -Topic 'imgburn') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    $ibHashes = (@($script:ImgBurnPayload.Keys | ForEach-Object { '    ' + $_ + ': ' + $script:ImgBurnPayload[$_] }) -join "`r`n")
+    return Add-TopicReadmeHeader -Text $text.Replace('{IBVER}', $script:ImgBurnVersion).Replace('{IBEXE}', $script:FileImgBurnExe).Replace('{IBINST}', $script:FileImgBurnInstaller).Replace('{IBLAUNCH}', $script:FileImgBurnLauncher).Replace('{IBINI}', $script:FileImgBurnIni).Replace('{IBHASHES}', $ibHashes) -Meta (Get-TopicReadmeMeta -Topic 'imgburn') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline Firefox ESR sheet for content\04-etc\firefox\. The live flow resolves
@@ -5131,14 +5167,49 @@ function Invoke-PreparePcRecovery {
         $networkRoot = Join-Path (Join-Path $Root $script:DirContent) '04-etc'
         $mtrDir = Join-Path $networkRoot 'mtr'
         Initialize-Directory -Path $mtrDir
-        $mtrHeader = Get-ReadmeHeader -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc -Package 'MTR (Linux and Windows x86-64)' -Version '0.96' -Released 'thejjw builds v0.96-1 and v0.96-1-windows' -Source 'https://github.com/thejjw/mtr-static/releases' -Trust 'Pinned SHA-256 from the thejjw release'
-        Write-ReadmeFile -Path (Join-Path $mtrDir $script:FileReadme) -Text ($mtrHeader + "`r`n`r`n" + 'Extract the archive to a Linux filesystem and use run-mtr. Keep mtr-packet beside the launcher. The packet helper needs raw socket privileges. Run with sudo for a one-off report if needed. On Windows, extract the ZIP and use run-mtr.cmd --report 127.0.0.1 for an ICMP loopback report. Keep the helper and DLLs together.')
+        $mtrHeader = Get-ReadmeHeader -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc -Package 'MTR (Linux and Windows x86-64)' -Version '0.96' -Released 'thejjw builds v0.96-1 and v0.96-1-windows' -Source 'https://github.com/thejjw/mtr-static/releases' -Trust 'Pinned SHA-256 from the thejjw release; see INTEGRITY'
+        $mtrBody = @(
+            'Extract the archive to a Linux filesystem and use run-mtr. Keep mtr-packet beside the launcher. The packet helper needs raw socket privileges. Run with sudo for a one-off report if needed. On Windows, extract the ZIP and use run-mtr.cmd --report 127.0.0.1 for an ICMP loopback report. Keep the helper and DLLs together.'
+            ''
+            'INTEGRITY'
+            '  The SHA-256 values are pinned from the thejjw/mtr-static release assets'
+            '  and compared with the release SHA256SUMS; ..\..\README.txt records the'
+            '  verified values. Check by hand:'
+            '    Get-FileHash .\mtr-0.96-windows-x64.zip -Algorithm SHA256'
+            '    sha256sum ./mtr-0.96-x86_64-linux-musl.tar.gz'
+        ) -join "`r`n"
+        Write-ReadmeFile -Path (Join-Path $mtrDir $script:FileReadme) -Text ($mtrHeader + "`r`n`r`n" + $mtrBody)
         $testsslDir = Join-Path $networkRoot 'testssl'
         $nmapDir = Join-Path $networkRoot 'nmap'
         Initialize-Directory -Path $testsslDir
         Initialize-Directory -Path $nmapDir
-        Write-ReadmeFile -Path (Join-Path $testsslDir $script:FileReadme) -Text ((Get-ReadmeHeader -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc -Package 'testssl.sh (Linux)' -Version '3.2.5' -Released '2026-11-04' -Source 'https://github.com/testssl/testssl.sh/releases/tag/v3.2.5' -Trust 'First-download SHA-256 pin of the release commit archive') + "`r`n`r`n" + 'testssl.sh 3.2.5 (Linux). Extract testssl.sh-3.2.5.tar.gz to a Linux filesystem. From the extracted directory, run bash testssl.sh --help. Keep the full distribution together. Use a regular ps implementation and a DNS lookup utility (dig, host, drill, or nslookup). See the content README for the pinned SHA-256.')
-        Write-ReadmeFile -Path (Join-Path $nmapDir $script:FileReadme) -Text ((Get-ReadmeHeader -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc -Package 'Nmap (Linux x86-64 and Windows)' -Version '7.993' -Released 'Upstream 7.993 and thejjw build v7.993-1' -Source 'https://nmap.org/download.html and https://github.com/thejjw/nmap-static/releases/tag/v7.993-1' -Trust 'Pinned release SHA-256; Authenticode on the Windows installer') + "`r`n`r`n" + 'Linux: extract the x86-64 tarball to a Linux filesystem. Use run-nmap to locate the included data. Ncat and Nping are under usr/bin. For Ncat TLS verification with the supplied CA file, pass --ssl-trustfile with the extracted usr/share/ncat/ca-bundle.crt path. Windows: run nmap-7.993-setup.exe to install Nmap. The upstream setup includes Npcap and Zenmap. Obtain upstream permission before redistributing media containing this installer. See the content README for the pinned SHA-256.')
+        $testsslHeader = Get-ReadmeHeader -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc -Package 'testssl.sh (Linux)' -Version '3.2.5' -Released '2026-11-04' -Source 'https://github.com/testssl/testssl.sh/releases/tag/v3.2.5' -Trust 'First-download SHA-256 pin of the release commit archive; see INTEGRITY'
+        $testsslBody = @(
+            'testssl.sh 3.2.5 (Linux). Extract testssl.sh-3.2.5.tar.gz to a Linux filesystem. From the extracted directory, run bash testssl.sh --help. Keep the full distribution together. Use a regular ps implementation and a DNS lookup utility (dig, host, drill, or nslookup).'
+            ''
+            'INTEGRITY'
+            '  SHA-256 is a first-download pin of the release commit archive (GitHub'
+            '  codeload tar.gz for the v3.2.5 tag commit), not a publisher-signed'
+            '  checksum; ..\..\README.txt records the verified value. Check by hand:'
+            '    sha256sum ./testssl.sh-3.2.5.tar.gz'
+        ) -join "`r`n"
+        Write-ReadmeFile -Path (Join-Path $testsslDir $script:FileReadme) -Text ($testsslHeader + "`r`n`r`n" + $testsslBody)
+        $nmapHeader = Get-ReadmeHeader -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc -Package 'Nmap (Linux x86-64 and Windows)' -Version '7.993' -Released 'Upstream 7.993 and thejjw build v7.993-1' -Source 'https://nmap.org/download.html and https://github.com/thejjw/nmap-static/releases/tag/v7.993-1' -Trust 'Pinned release SHA-256; Authenticode on the Windows installer; see INTEGRITY'
+        $nmapBody = @(
+            'Linux: extract the x86-64 tarball to a Linux filesystem. Use run-nmap to locate the included data. Ncat and Nping are under usr/bin. For Ncat TLS verification with the supplied CA file, pass --ssl-trustfile with the extracted usr/share/ncat/ca-bundle.crt path. Windows: run nmap-7.993-setup.exe to install Nmap. The upstream setup includes Npcap and Zenmap. Obtain upstream permission before redistributing media containing this installer.'
+            ''
+            'INTEGRITY'
+            '  The Linux tarball is pinned from the thejjw/nmap-static release asset'
+            '  digest (compare with its release SHA256SUMS). The Windows installer is'
+            '  pinned from nmap.org''s digest file and carries an Authenticode'
+            '  signature from Nmap Software LLC. ..\..\README.txt records the verified'
+            '  SHA-256 values. Check by hand:'
+            '    sha256sum ./nmap-7.993-x86_64-linux-musl.tar.gz'
+            '    Get-FileHash .\nmap-7.993-setup.exe -Algorithm SHA256'
+            '    Get-AuthenticodeSignature .\nmap-7.993-setup.exe'
+            '  Upstream Windows digest: https://nmap.org/dist/sigs/nmap-7.993-setup.exe.digest.txt'
+        ) -join "`r`n"
+        Write-ReadmeFile -Path (Join-Path $nmapDir $script:FileReadme) -Text ($nmapHeader + "`r`n`r`n" + $nmapBody)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBusybox)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
