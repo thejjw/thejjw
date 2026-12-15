@@ -58,7 +58,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
                 DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.9.0esr'; FirefoxFallbackReleased = '2026-12-08'; ImgBurnReleased = '2013-06-16'
                 DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = 'f8d157532fbfaeda587e826d4cd5b21a49186f7c'; FontVersion = '2.004'; FontReleased = '2021-04-30'
-                DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.7'; LlamaFileReleased = '2026-12-04'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/63665790973b3c12a799a450b1b9570be72f1eba/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.7'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
+                DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.7'; LlamaFileReleased = '2026-12-04'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/63665790973b3c12a799a450b1b9570be72f1eba/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.7'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; LlamaFileQwen4Repo = 'jjwsl/qwen4-35b-a3b-llamafile'; LlamaFileQwen4Revision = '1d541d039ed05505ff5270522916d9da670947ff'; LlamaFileQwen4Released = '2026-12-07'; LlamaFileQwen4UrlBase = 'https://huggingface.co/jjwsl/qwen4-35b-a3b-llamafile/resolve/1d541d039ed05505ff5270522916d9da670947ff/'; LlamaFileQwen4TreeUrl = 'https://huggingface.co/api/models/jjwsl/qwen4-35b-a3b-llamafile/tree/1d541d039ed05505ff5270522916d9da670947ff'; FileLlamaFileQwen4Exe = 'llamafile-qwen4.exe'; FileLlamaFileQwen4 = 'Qwen4-35B-A3B-UD-Q4_K_M.llamafile'; FileLlamaFileQwen4Gguf = 'Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf'; FileLlamaFileQwen4Mmproj = 'mmproj-Qwen4-35B-A3B-F16.gguf'
                 FileLlamaFileGemma = 'gemma-4-E4B-it-Q5_K_M.llamafile'; FileLlamaFileGemmaGguf = 'gemma-4-E4B-it-Q5_K_M.gguf'; FileLlamaFileGemmaMmproj = '6d521435bed84c9aade3685f4bc3bce5898dec2b1f1d17f7452ebfaeedc375fb.gguf'
                 DirLibarchive = 'libarchive'; LibarchiveRepo = 'libarchive/libarchive'; LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'; FileLibarchiveBuild = '.build'; FileBsdtarExe = 'bsdtar.exe'
                 DirCurl = 'curl'; StaticCurlVersion = '8.24.0'; StaticCurlTag = '8.24.0'; StaticCurlReleased = '2026-12-09'; StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/8.24.0/'; StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/8.24.0'; StaticCurlCaBundleSha256 = 'e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12'; FileCurlWinX64 = 'curl-windows-x86_64-8.24.0.tar.xz'; FileCurlWinArm64 = 'curl-windows-aarch64-8.24.0.tar.xz'; FileCurlLinuxX64 = 'curl-linux-x86_64-musl-8.24.0.tar.xz'; FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-8.24.0.tar.xz'; StaticCurlWinX64Sha256 = 'a152cd48890aedf4a4671186732a37b6720d8033f4304f5c8c38986223e5cba4'; StaticCurlWinArm64Sha256 = '6b8726c7cc9d7d0c4c9fd501310fff41e3b8b0fd41359e0b32db88f24c644ae9'; StaticCurlLinuxX64Sha256 = 'baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6'; StaticCurlLinuxArm64Sha256 = '1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0'
@@ -894,11 +894,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             $ultraZip = [array]::IndexOf($script:order, $script:FileUltraVncZip)
             $ultraInstaller = [array]::IndexOf($script:order, $script:FileUltraVncInstaller)
             $lfEngine = [array]::IndexOf($script:order, $script:FileLlamaFileExe)
+            $lfQwen4Exe = [array]::IndexOf($script:order, $script:FileLlamaFileQwen4Exe)
             $lfCudaSo = [array]::IndexOf($script:order, 'ggml-cuda.so')
             $lfCudaDll = [array]::IndexOf($script:order, 'ggml-cuda.dll')
             $lfVulkanDll = [array]::IndexOf($script:order, 'ggml-vulkan.dll')
             $lfBonsai = [array]::IndexOf($script:order, $script:FileLlamaFileBonsai)
-            $lfQwen = [array]::IndexOf($script:order, $script:FileLlamaFileQwen)
+            $lfQwen = [array]::IndexOf($script:order, $script:FileLlamaFileQwen4)
             $lfGemma = [array]::IndexOf($script:order, $script:FileLlamaFileGemma)
             $sevenZip | Should -BeGreaterThan $fedora
             $sevenZip | Should -BeLessThan $pythonEmbed
@@ -929,6 +930,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $winScp | Should -BeGreaterThan $pythonInstaller
             $lfEngine | Should -BeGreaterThan $goWin
             $lfEngine | Should -BeLessThan $nodeWin
+            $lfQwen4Exe | Should -BeGreaterThan $lfEngine
+            $lfQwen4Exe | Should -BeLessThan $lfCudaSo
             $lfCudaSo | Should -BeGreaterThan $lfEngine
             $lfCudaDll | Should -BeGreaterThan $lfCudaSo
             $lfVulkanDll | Should -BeGreaterThan $lfCudaDll
@@ -2746,7 +2749,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lfText.Contains($script:FileLlamaFileExe) | Should -BeTrue
             $lfText.Contains($script:FileLlamaFileEngine) | Should -BeTrue
             $lfText.Contains($script:FileLlamaFileBonsai) | Should -BeTrue
-            $lfText.Contains($script:FileLlamaFileQwen) | Should -BeTrue
+            $lfText.Contains($script:FileLlamaFileQwen4) | Should -BeTrue
+            $lfText.Contains($script:FileLlamaFileQwen4Exe) | Should -BeTrue
             $lfText.Contains($script:FileLlamaFileGemma) | Should -BeTrue
             $lfText | Should -Match 'Package:\s+llamafile'
             $lfText | Should -Match ('Version:\s+' + [regex]::Escape($script:LlamaFileVersion))
@@ -3130,14 +3134,19 @@ Describe 'Prepare-PcRecovery.ps1' {
     }
 
     Context 'llamafile kit' {
-        It 'pins the engine, all three model bundles, and six GPU backends to one commit' {
+        It 'pins the engines, all three model bundles, and six GPU backends to their commits' {
             $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })
-            $rows.Count | Should -Be 10
-            $base = [regex]::Escape($script:LlamaFileUrlBase)
+            $rows.Count | Should -Be 11
+            $mozillaBase = [regex]::Escape($script:LlamaFileUrlBase)
+            $qwen4Base = [regex]::Escape($script:LlamaFileQwen4UrlBase)
+            $mozillaRows = @($rows | Where-Object { $_.Url -match ('^' + $mozillaBase) })
+            $qwen4Rows = @($rows | Where-Object { $_.Url -match ('^' + $qwen4Base) })
+            $mozillaRows.Count | Should -Be 9
+            $qwen4Rows.Count | Should -Be 2
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match ('^' + $base)
+                $row.Url | Should -Match ('^(' + $mozillaBase + '|' + $qwen4Base + ')')
                 $row.Url | Should -Not -Match '/main/'
                 $row.AlternateUrl | Should -BeNullOrEmpty
                 $row.SidecarUrl | Should -BeNullOrEmpty
@@ -3149,55 +3158,75 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $row.Check.Contains($row.FileName) | Should -BeTrue
                 $row.Check.Contains('content\04-etc\' + $script:DirLlamaFile + '\ by hand') | Should -BeTrue
             }
+            foreach ($row in $mozillaRows) {
+                $row.Check.Contains($script:LlamaFileRevision) | Should -BeTrue
+                $row.Check.Contains($script:LlamaFileQwen4Revision) | Should -BeFalse
+            }
+            foreach ($row in $qwen4Rows) {
+                $row.Check.Contains($script:LlamaFileQwen4Revision) | Should -BeTrue
+                $row.Check.Contains($script:LlamaFileRevision) | Should -BeFalse
+            }
             $engine = @($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileExe })
             $engine.Count | Should -Be 1
             $engine[0].Url | Should -Be ($script:LlamaFileUrlBase + $script:FileLlamaFileEngine)
             $engine[0].Check | Should -Match ('save it as ' + [regex]::Escape($script:FileLlamaFileExe))
+            $qwen4Engine = @($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileQwen4Exe })
+            $qwen4Engine.Count | Should -Be 1
+            $qwen4Engine[0].Url | Should -Be ($script:LlamaFileQwen4UrlBase + $script:FileLlamaFileQwen4Exe)
             $rows.FileName | Should -Contain $script:FileLlamaFileBonsai
-            $rows.FileName | Should -Contain $script:FileLlamaFileQwen
+            $rows.FileName | Should -Contain $script:FileLlamaFileQwen4
             $rows.FileName | Should -Contain $script:FileLlamaFileGemma
+            $rows.FileName | Should -Not -Contain 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'
             foreach ($backend in @('ggml-cuda.dll', 'ggml-cuda.so', 'ggml-vulkan.dll', 'ggml-vulkan.so', 'ggml-rocm.dll', 'ggml-rocm.so')) {
                 $rows.FileName | Should -Contain $backend
             }
             $rows.FileName | Should -Not -Contain 'llamafile-0.10.7-thin'
             $rows.FileName | Should -Not -Contain 'ggml-cuda-cublas.dll'
             ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileExe }).About | Should -Match 'bundle@gguf-member'
-            ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileQwen }).About | Should -Match 'bundle@gguf-member'
+            ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileQwen4Exe }).About | Should -Match 'unknown pre-tokenizer type'
+            ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileQwen4 }).About | Should -Match 'bundle@gguf-member'
             ($rows | Where-Object { $_.FileName -eq $script:FileLlamaFileGemma }).About | Should -Match 'bundle@gguf-member'
         }
 
-        It 'documents all three models, the engine, GPU lookup order, and the trust boundary' {
+        It 'documents all three models, both engines, GPU lookup order, and the trust boundary' {
             $text = Get-LlamaFileReadmeText -RunStartedUtc '2026-11-29 00:00 UTC' -WrittenUtc '2026-11-29 00:00 UTC'
             $text.Contains($script:FileLlamaFileExe) | Should -BeTrue
             $text.Contains($script:FileLlamaFileEngine) | Should -BeTrue
+            $text.Contains($script:FileLlamaFileQwen4Exe) | Should -BeTrue
             $text.Contains($script:FileLlamaFileBonsai) | Should -BeTrue
-            $text.Contains($script:FileLlamaFileQwen) | Should -BeTrue
+            $text.Contains($script:FileLlamaFileQwen4) | Should -BeTrue
             $text.Contains($script:FileLlamaFileGemma) | Should -BeTrue
             $text.Contains($script:LlamaFileRevision) | Should -BeTrue
             $text.Contains($script:LlamaFileTreeUrl) | Should -BeTrue
+            $text.Contains($script:LlamaFileQwen4Revision) | Should -BeTrue
+            $text.Contains($script:LlamaFileQwen4TreeUrl) | Should -BeTrue
             $text.Contains($script:LlamaFileDocUrl) | Should -BeTrue
             $text | Should -Match '--cli'
             $text | Should -Match 'cannot execute a file over 4 GB'
             $text | Should -Match 'next to the executable'
             $text | Should -Match '-ngl 999'
+            $text | Should -Match 'per_layer_token_embd=CPU'
+            $text | Should -Match 'unknown pre-tokenizer type'
+            $text | Should -Match 'reasoning_effort'
+            $text | Should -Match 'Verified locally on Windows 11'
             $text | Should -Match 'lfs\.oid'
             $text | Should -Match 'not\s+publisher-signed checksums'
-            $text | Should -Match 'producer of the UD-Q4_K_XL quant is unconfirmed'
+            $text | Should -Match 'unofficial jjwsl'
             $text | Should -Match 'Defender'
-            $text | Should -Not -CMatch 'LFEXE|LFENGINE|BONSAI|QWEN|GEMMA|LFREV|LFTREE|LFDOC'
+            $text | Should -Not -CMatch 'LFEXE|LFENGINE|BONSAI|QWEN4EXE|QWEN4REV|QWEN4TREE|QWENGGUF|QWENMM|QWEN|GEMMA|LFREV|LFTREE|LFDOC'
             # The engine cannot pick between the two GGUF members of the large bundle.
-            $text.Contains('$q = ''.\' + $script:FileLlamaFileQwen + '@' + $script:FileLlamaFileQwenGguf + '''') | Should -BeTrue
-            $text.Contains('.\' + $script:FileLlamaFileExe + ' -m $q -c 16384 --cli -p "Your question"') | Should -BeTrue
-            $text.Contains('-m .\' + $script:FileLlamaFileQwen + ' ') | Should -BeFalse
+            $text.Contains('$q = ''.\' + $script:FileLlamaFileQwen4 + '@' + $script:FileLlamaFileQwen4Gguf + '''') | Should -BeTrue
+            $text.Contains('.\' + $script:FileLlamaFileQwen4Exe + ' -m $q -c 32768 --temp 1.0 --top-p 0.95 --top-k 20 --cli -p "Your question"') | Should -BeTrue
+            $text.Contains('-m .\' + $script:FileLlamaFileQwen4 + ' ') | Should -BeFalse
             # The engine cannot pick between the two GGUF members of the mid-size bundle either.
             $text.Contains('$g = ''.\' + $script:FileLlamaFileGemma + '@' + $script:FileLlamaFileGemmaGguf + '''') | Should -BeTrue
             $text.Contains('.\' + $script:FileLlamaFileExe + ' -m $g -c 16384 --cli -p "Your question"') | Should -BeTrue
             $text.Contains('-m .\' + $script:FileLlamaFileGemma + ' ') | Should -BeFalse
             $text | Should -Match 'multiple \.gguf files'
-            $text.Contains('tar -xf ' + $script:FileLlamaFileQwen + ' ' + $script:FileLlamaFileQwenMmproj) | Should -BeTrue
-            $text.Contains('$m = ''.\' + $script:FileLlamaFileQwenMmproj + '''') | Should -BeTrue
-            $text.Contains('--mmproj $m -c 16384 --image pic.jpg') | Should -BeTrue
-            $text | Should -Match '262144'
+            $text.Contains('tar -xf ' + $script:FileLlamaFileQwen4 + ' ' + $script:FileLlamaFileQwen4Mmproj) | Should -BeTrue
+            $text.Contains('$m = ''.\' + $script:FileLlamaFileQwen4Mmproj + '''') | Should -BeTrue
+            $text.Contains('--mmproj $m -c 32768 --temp 1.0 --top-p 0.95 --top-k 20 --image pic.png') | Should -BeTrue
+            $text | Should -Match '1048576'
             $text.Contains('tar -xf ' + $script:FileLlamaFileGemma + ' ' + $script:FileLlamaFileGemmaMmproj) | Should -BeTrue
             $text.Contains('$gm = ''.\' + $script:FileLlamaFileGemmaMmproj + '''') | Should -BeTrue
             $text.Contains('--mmproj $gm -c 16384 --image pic.jpg') | Should -BeTrue
@@ -3212,6 +3241,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lines = $script:planLines -join "`n"
             $lines | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
             $lines | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
+            $lines | Should -Match ([regex]::Escape($script:LlamaFileQwen4Revision.Substring(0, 7)))
         }
     }
 
