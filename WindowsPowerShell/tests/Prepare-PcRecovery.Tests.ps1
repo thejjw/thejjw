@@ -3216,6 +3216,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'newly named bundle'
             $text | Should -Match 'not delete files that left the catalog'
             $text | Should -Match 'Qwen4 direct run'
+            $text | Should -Match 'Qwen4 bundle should too, but its Linux direct run is untested'
             (Get-TopicReadmeMeta -Topic 'llamafile').Note | Should -Match '40 GB of RAM or RAM \+ VRAM'
             $text | Should -Match 'lfs\.oid'
             $text | Should -Match 'not\s+publisher-signed checksums'

@@ -2103,8 +2103,9 @@ IMAGE INPUT (THE MID-SIZE AND LARGE MODELS, WINDOWS)
     tar -xf GEMMA GEMMAMM
     $gm = '.\GEMMAMM'
     .\LFEXE -m $g --mmproj $gm -c 16384 --image pic.jpg --cli -p "Describe this picture"
-  On Linux the Gemma and Qwen4 bundles load their projector by themselves
-  when they run directly.
+  On Linux the Gemma bundle loads its projector by itself when it runs
+  directly; the Qwen4 bundle should too, but its Linux direct run is untested
+  (see NOTES).
 
 LINUX
     chmod +x LFEXE BONSAI GEMMA QWEN
