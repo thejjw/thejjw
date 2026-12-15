@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -82,6 +82,14 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['TmuxReleasesUrl'] = 'https://github.com/tmux/tmux-builds/releases/tag/v3.8a'
             $expected['FileTmuxLinuxX64'] = 'tmux-3.8a-linux-x86_64.tar.gz'
             $expected['TmuxLinuxX64Sha256'] = '246a351ab97115f5ed73b76e34cf483e7fdfbee36ba0b1d2ccac6b3210b59c20'
+            $expected['DirBtop'] = 'btop'
+            $expected['BtopVersion'] = '1.4.8'
+            $expected['BtopTag'] = 'v1.4.8'
+            $expected['BtopReleased'] = '2026-10-25'
+            $expected['BtopUrlBase'] = 'https://github.com/aristocratos/btop/releases/download/v1.4.8/'
+            $expected['BtopReleasesUrl'] = 'https://github.com/aristocratos/btop/releases/tag/v1.4.8'
+            $expected['FileBtopLinuxX64'] = 'btop-x86_64-unknown-linux-musl.tar.gz'
+            $expected['BtopLinuxX64Sha256'] = 'af589cf82cc9ea9c29ce050b9239a13bef2d1492256d476156e1054a42ce89ad'
             foreach ($name in $expected.Keys) {
                 $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
                 $actual | Should -Be $expected[$name]
@@ -157,6 +165,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\busybox'
             $names | Should -Contain '04-etc\edit'
             $names | Should -Contain '04-etc\tmux'
+            $names | Should -Contain '04-etc\btop'
             foreach ($name in $names) { $name | Should -Match '^\d\d-[A-Za-z]+(\\[a-z0-9-]+)?$' }
         }
 
@@ -1252,6 +1261,49 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'btop tools' {
+        It 'pins the official static btop Linux x64 build under 04-etc\btop' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\btop' })
+            $rows.Count | Should -Be 1
+            $row = $rows[0]
+            $row.HashKind | Should -Be 'Pinned'
+            $row.FileName | Should -Be $script:FileBtopLinuxX64
+            $row.Url | Should -Be ($script:BtopUrlBase + $script:FileBtopLinuxX64)
+            $row.Hash | Should -Be $script:BtopLinuxX64Sha256
+            $row.SidecarUrl | Should -BeNullOrEmpty
+            $row.SidecarName | Should -BeNullOrEmpty
+            $row.About | Should -Match 'static musl'
+            $row.Check | Should -Match 'aristocratos/btop'
+            $row.Check | Should -Match 'publishes no separate checksum file'
+            $row.Check.Contains('content\04-etc\btop\ by hand') | Should -BeTrue
+        }
+
+        It 'builds the btop sheet with extraction, options, caveats, and hashes' {
+            $text = Get-BtopReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $text.Contains($script:FileBtopLinuxX64) | Should -BeTrue
+            $text.Contains($script:BtopLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:BtopReleasesUrl) | Should -BeTrue
+            $text.Contains($script:BtopVersion) | Should -BeTrue
+            $text | Should -Match 'tar -xzf'
+            $text | Should -Match 'chmod \+x btop/bin/btop'
+            $text | Should -Match 'btop --version'
+            $text | Should -Match '--themes-dir'
+            $text | Should -Match 'static musl'
+            $text | Should -Match 'no GPU monitoring support'
+            $text | Should -Match 'no native Windows build'
+            $text | Should -Match 'publishes no separate checksum file'
+            $text | Should -Not -Match 'BTFILE|BTVER|BTHASH|BTSOURCE'
+        }
+
+        It 'names btop in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('btop ' + [regex]::Escape($script:BtopVersion))
+        }
+    }
+
     Context 'vnc tools' {
         It 'pins TigerVNC and UltraVNC artifacts under 04-etc' {
             $tiger = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\tigervnc' })
@@ -2167,7 +2219,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -2204,6 +2256,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'busybox').Note | Should -Match 'x86_64 only'
             (Get-TopicReadmeMeta -Topic 'edit').Released | Should -Be '2026-04-28'
             (Get-TopicReadmeMeta -Topic 'tmux').Released | Should -Be '2026-12-10'
+            (Get-TopicReadmeMeta -Topic 'btop').Released | Should -Be '2026-10-25'
         }
 
         It 'parses published_at as string or datetime' {
@@ -2318,7 +2371,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-CurlReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-BusyboxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-EditReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-TmuxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-TmuxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-BtopReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2612,7 +2666,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirBusybox; Name = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirEdit; Name = $script:FileEditWindows; Hash = $script:EditWindowsSha256; Sidecar = '' },
                     @{ Dir = $script:DirEdit; Name = $script:FileEditLinuxX64; Hash = $script:EditLinuxX64Sha256; Sidecar = '' },
-                    @{ Dir = $script:DirTmux; Name = $script:FileTmuxLinuxX64; Hash = $script:TmuxLinuxX64Sha256; Sidecar = '' }
+                    @{ Dir = $script:DirTmux; Name = $script:FileTmuxLinuxX64; Hash = $script:TmuxLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirBtop; Name = $script:FileBtopLinuxX64; Hash = $script:BtopLinuxX64Sha256; Sidecar = '' }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -2686,6 +2741,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'busybox'
             $rootText | Should -Match 'Microsoft Edit'
             $rootText | Should -Match 'tmux'
+            $rootText | Should -Match 'btop'
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
             $rootText | Should -Match 'static x86_64 BusyBox'
@@ -2833,7 +2889,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+edit\\, tmux\\,\s+mtr\\, nmap\\, testssl\\\.'
+            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+edit\\, tmux\\, btop\\,\s+mtr\\, nmap\\, testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
@@ -2854,7 +2910,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $tmuxText | Should -Match 'Package:\s+tmux \(static Linux build\)'
             $tmuxText.Contains($script:FileTmuxLinuxX64) | Should -BeTrue
             $tmuxText.Contains($script:TmuxLinuxX64Sha256) | Should -BeTrue
+            $contentText.Contains('04-etc\btop\' + $script:FileBtopLinuxX64) | Should -BeTrue
+            $btopText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirBtop) $script:FileReadme))
+            $btopText | Should -Match 'Package:\s+btop \(static Linux build\)'
+            $btopText.Contains($script:FileBtopLinuxX64) | Should -BeTrue
+            $btopText.Contains($script:BtopLinuxX64Sha256) | Should -BeTrue
             $rootText | Should -Match 'TERMINAL EDITOR AND MULTIPLEXER'
+            $rootText | Should -Match 'RESOURCE MONITOR \(BTOP\)'
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue

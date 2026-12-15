@@ -24,6 +24,8 @@
     content\04-etc\edit\ carries Microsoft Edit for Windows x64 and Linux
     x86-64 from its official GitHub release; content\04-etc\tmux\ carries the
     official static Linux x86-64 tmux binary from tmux/tmux-builds.
+    content\04-etc\btop\ carries the official static Linux x86-64 btop binary
+    from aristocratos/btop.
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -111,6 +113,9 @@
     tmux rows: tmux/tmux releases remain source-only; tmux/tmux-builds is the
     tmux organization's binary channel. The Linux x86_64 build is static musl
     and its hash is the GitHub asset digest (no checksum file published).
+    btop rows: aristocratos/btop v1.4.8 publishes static musl Linux archives
+    and no checksum file, so the x86_64 hash is the GitHub asset digest. The
+    static release has no GPU monitoring support and no native Windows build.
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -295,6 +300,18 @@ $script:TmuxUrlBase = 'https://github.com/tmux/tmux-builds/releases/download/' +
 $script:TmuxReleasesUrl = 'https://github.com/tmux/tmux-builds/releases/tag/' + $script:TmuxTag
 $script:FileTmuxLinuxX64 = 'tmux-' + $script:TmuxVersion + '-linux-x86_64.tar.gz'
 $script:TmuxLinuxX64Sha256 = '246a351ab97115f5ed73b76e34cf483e7fdfbee36ba0b1d2ccac6b3210b59c20'
+# btop: aristocratos/btop publishes static musl Linux archives for several
+# architectures, including x86_64. No checksum file accompanies the release,
+# so the hash is a GitHub asset digest. The static build has no GPU monitoring
+# support and upstream offers no native Windows build.
+$script:DirBtop = 'btop'
+$script:BtopVersion = '1.4.8'
+$script:BtopTag = 'v1.4.8'
+$script:BtopReleased = '2026-10-25'
+$script:BtopUrlBase = 'https://github.com/aristocratos/btop/releases/download/' + $script:BtopTag + '/'
+$script:BtopReleasesUrl = 'https://github.com/aristocratos/btop/releases/tag/' + $script:BtopTag
+$script:FileBtopLinuxX64 = 'btop-x86_64-unknown-linux-musl.tar.gz'
+$script:BtopLinuxX64Sha256 = 'af589cf82cc9ea9c29ce050b9239a13bef2d1492256d476156e1054a42ce89ad'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -557,6 +574,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'tmux' {
             [pscustomobject]@{ Package = 'tmux (static Linux build)'; Version = $script:TmuxVersion; Released = $script:TmuxReleased; Source = $script:TmuxReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Official static musl Linux x86_64 binary from tmux/tmux-builds; the main tmux/tmux releases are source-only.' }
         }
+        'btop' {
+            [pscustomobject]@{ Package = 'btop (static Linux build)'; Version = $script:BtopVersion; Released = $script:BtopReleased; Source = $script:BtopReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Official static musl Linux x86_64 archive; the static build has no GPU monitoring and upstream has no native Windows build.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -710,8 +730,9 @@ STRUCTURE
                         Windows and Linux), busybox\ (static BusyBox for Linux
                         x64; its tar reads .tar.xz without a system xz),
                         edit\ (Microsoft Edit for Windows and Linux), tmux\
-                        (static tmux for Linux x64), mtr\, nmap\, and testssl\
-                        (network diagnostics).
+                        (static tmux for Linux x64), btop\ (static btop for
+                        Linux x64), mtr\, nmap\, and testssl\ (network
+                        diagnostics).
   content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
                         re-verify notes.
 
@@ -797,6 +818,13 @@ TERMINAL EDITOR AND MULTIPLEXER
   Linux x86-64 binary from tmux/tmux-builds. Each README has the exact
   commands and SHA-256 values.
 
+RESOURCE MONITOR (BTOP)
+  content\04-etc\btop\ carries btop++ 1.4.8 as an official static musl Linux
+  x86-64 tarball from aristocratos/btop. It extracts btop/bin/btop, the
+  themes, README.md, and LICENSE (Apache-2.0); no installer is needed. The
+  static release has no GPU monitoring support, and btop has no native
+  Windows build. See its README for commands and the SHA-256 value.
+
 REMOTE DESKTOP (VNC)
   content\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
   content\04-etc\ultravnc\ has the Windows server and viewer, portable ZIP plus
@@ -861,7 +889,7 @@ FOLDERS
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
-                 edit\, tmux\, mtr\, nmap\, testssl\.
+                 edit\, tmux\, btop\, mtr\, nmap\, testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1825,6 +1853,59 @@ INTEGRITY
   Release page: TMSOURCE
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('TMFILE', $script:FileTmuxLinuxX64).Replace('TMVER', $script:TmuxVersion).Replace('TMHASH', $script:TmuxLinuxX64Sha256).Replace('TMSOURCE', $script:TmuxReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'tmux') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline btop sheet for content\04-etc\btop\. The archive is the official
+# static musl Linux x86_64 build from aristocratos/btop; the hash is the GitHub
+# asset digest because the release publishes no checksum file.
+function Get-BtopReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+BTOP++ (STATIC LINUX X64)
+=========================
+{HEADER}
+
+FILES
+  BTFILE   btop++ BTVER for Linux x86_64 (static musl tar.gz, 1,068,255
+           bytes): extracts btop/bin/btop (2,392,136 bytes uncompressed),
+           btop/themes/*.theme, btop/README.md, btop/LICENSE (Apache-2.0),
+           and btop/install.sh plus Makefile. No installer is required.
+
+HOW TO RUN (copy to a Linux filesystem first)
+    tar -xzf BTFILE
+    chmod +x btop/bin/btop
+    ./btop/bin/btop --version
+    ./btop/bin/btop
+  On exFAT or FAT the executable bit cannot be stored, so copy the extracted
+  tree to a Linux filesystem before running it. To use the themes shipped in
+  the archive:
+    ./btop/bin/btop --themes-dir ./btop/themes
+  The archive's install.sh runs "sudo make install" from the extracted tree;
+  running btop/bin/btop directly is simpler when only the monitor is needed.
+
+REQUIREMENTS AND NOTES
+  - The release asset is a static musl Linux x86_64 build that works on
+    kernel 2.6.39 and newer. It is x86_64 only; the release also publishes
+    aarch64, arm, armv7, i586, i686, m68k, mips64, powerpc64, riscv64, and
+    s390x Linux archives, which this kit does not carry.
+  - The statically linked release has no GPU monitoring support: Nvidia/AMD
+    GPU stats require a dynamically linked build or a distribution package.
+  - Upstream does not provide a native Windows build; use the Linux binary
+    in a Linux environment.
+  - Upstream is Apache-2.0 licensed; see LICENSE in the extracted archive.
+
+INTEGRITY
+  The GitHub release publishes no separate checksum file, so the pinned
+  SHA-256 is the GitHub release asset digest for BTFILE (a platform-computed
+  digest, not a publisher-signed checksum):
+    BTFILE  BTHASH
+    sha256sum BTFILE
+  Verify the version with ./btop/bin/btop --version after extraction (expect
+  btop version BTVER).
+  The archive is unsigned.
+  Release page: BTSOURCE
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('BTFILE', $script:FileBtopLinuxX64).Replace('BTVER', $script:BtopVersion).Replace('BTHASH', $script:BtopLinuxX64Sha256).Replace('BTSOURCE', $script:BtopReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'btop') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
@@ -3200,6 +3281,10 @@ function Get-RecoveryCatalog {
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag with an -N suffix marks a rebuild that supersedes the plain tag: re-pin to the newest tag. Download '
     $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
+        # btop: official static musl Linux archives from aristocratos/btop.
+        # The x86_64 asset is pinned by its GitHub asset digest; the release
+        # publishes no checksum file. The static build has no GPU support.
+        [pscustomobject]@{ Name = ('btop ' + $script:BtopVersion + ' Linux x64 (static musl)'); Category = '04-etc\btop'; FileName = $script:FileBtopLinuxX64; Url = ($script:BtopUrlBase + $script:FileBtopLinuxX64); AlternateUrl = ''; Hash = $script:BtopLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'btop++ 1.4.8 resource monitor for Linux x86-64 (static musl build): CPU, memory, disks, network, and process TUI; extracts btop/bin/btop plus themes and documentation; no installer required.'; Released = 'Version 1.4.8, October 2026 (GitHub release published 2026-10-25; 1,068,255 bytes; unsigned).'; SizeNote = 'About 1.0 MB (binary 2,392,136 bytes uncompressed).'; Check = ('GitHub release asset digest (aristocratos/btop ' + $script:BtopTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file. Download ' + $script:BtopUrlBase + $script:FileBtopLinuxX64 + ' into content\04-etc\btop\ by hand; the next run verifies it against the pinned hash and skips it.') },
         # Microsoft Edit: official GitHub binary release for Windows and Linux.
         # Hashes are GitHub asset digests; the release publishes no checksum
         # file. The Linux GNU tarball is dynamically linked, not static.
@@ -5226,6 +5311,7 @@ function Write-PlanTable {
     Write-Detail "BusyBox $($script:BusyboxVersion): official static x86_64 Linux binary under 04-etc; its tar reads .tar.xz without a system xz."
     Write-Detail "Microsoft Edit $($script:EditVersion): Windows x64 ZIP and Linux x64 GNU tarball under 04-etc (no installer)."
     Write-Detail "tmux $($script:TmuxVersion): official static Linux x64 tarball from tmux/tmux-builds under 04-etc."
+    Write-Detail "btop $($script:BtopVersion): official static Linux x64 tarball from aristocratos/btop under 04-etc (no GPU support in static build)."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2} and {3})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7))
@@ -5388,6 +5474,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBusybox)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEdit)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTmux)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBtop)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -5406,6 +5493,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLlamaFile) $script:FileReadme) -Text (Get-LlamaFileReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEdit) $script:FileReadme) -Text (Get-EditReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTmux) $script:FileReadme) -Text (Get-TmuxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBtop) $script:FileReadme) -Text (Get-BtopReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.
