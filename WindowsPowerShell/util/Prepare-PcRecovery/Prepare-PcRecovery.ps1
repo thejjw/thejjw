@@ -14,8 +14,9 @@
 
     content\04-etc\llamafile\ carries an offline local LLM: the stock
     llamafile engine plus a patched engine for the large model, a small
-    default model bundle (Bonsai-8B), a mid-size one (Gemma 4 E4B), a large
-    one (Qwen4-35B-A3B), and the standalone GPU backends.
+    default model bundle (Bonsai-8B), a mid-size one (Gemma 4 E4B), a 27B
+    ternary one (Ternary Bonsai 2.5 27B), a large one (Qwen4-35B-A3B), and
+    the standalone GPU backends.
     content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
     Windows, built by the libarchive project's own CI.
     content\04-etc\curl\ carries static cURL for Windows (x64, ARM64) and
@@ -156,18 +157,25 @@
     lookup fails; refresh that pin when ESR 153 leaves support. The EXE is
     about 86 MB; old installers stay in content\04-etc\firefox\ and are deleted
     by hand after a newer one verifies.
-    llamafile rows: two Hugging Face repos pinned to commits
+    llamafile rows: three Hugging Face repos pinned to commits
     (mozilla-ai/llamafile_0.10 for the stock engine, backends, Bonsai-8B,
     and Gemma 4 E4B; jjwsl/qwen4-35b-a3b-llamafile for the large Qwen4
-    bundle and its patched engine). No publisher checksum file exists, so
-    Hash is the platform LFS digest (lfs.oid), not a publisher-signed
-    checksum. Both repos replace files in place on every release (the
-    Mozilla README table lags behind), so never point a row at main. Windows
-    executes a llamafile directly only under 4 GB: Bonsai-8B yes; Gemma 4
-    E4B and Qwen4-35B-A3B need an engine -m with the GGUF member named as
-    bundle@gguf-name (each bundle holds more than one GGUF file). Stock
-    llamafile 0.10.7 cannot run Qwen4 (unknown pre-tokenizer type qwen4),
-    so the large bundle uses the patched llamafile-qwen4.exe on Windows.
+    bundle and its patched engine; jjwsl/ternary-bonsai-2.5-27b-llamafile
+    for the Ternary Bonsai 2.5 27B bundle). The Mozilla and Qwen4 repos
+    publish no checksum file, so their Hash is the platform LFS digest
+    (lfs.oid), not a publisher-signed checksum. The Ternary Bonsai 2.5 repo's
+    model-card README publishes the bundle SHA-256, and the pin matches that
+    value and its LFS lfs.oid. All three repos replace files in place on
+    every release (the Mozilla README table lags behind), so never point a
+    row at main. Windows executes a llamafile directly only under 4 GB:
+    Bonsai-8B yes; Gemma 4 E4B, Ternary Bonsai 2.5 27B, and Qwen4-35B-A3B
+    need an engine -m with the GGUF member named as bundle@gguf-name (each
+    bundle holds more than one GGUF file). Stock llamafile 0.10.7 runs
+    Ternary Bonsai 2.5 27B unmodified; it cannot run Qwen4 (unknown
+    pre-tokenizer type qwen4), so the large bundle uses the patched
+    llamafile-qwen4.exe on Windows. The Ternary Bonsai repo also ships
+    llamafile-0.10.7.exe, byte-identical to the existing stock engine, so no
+    duplicate engine row is cataloged.
     GPU libraries are found by exact name next to the executable first, so
     their file names never change.
     Suite: Invoke-Pester .\tests\Prepare-PcRecovery.Tests.ps1 (offline).
@@ -472,6 +480,20 @@ $script:FileLlamaFileQwen4Mmproj = 'mmproj-Qwen4-35B-A3B-F16.gguf'
 $script:FileLlamaFileGemma = 'gemma-4-E4B-it-Q5_K_M.llamafile'
 $script:FileLlamaFileGemmaGguf = 'gemma-4-E4B-it-Q5_K_M.gguf'
 $script:FileLlamaFileGemmaMmproj = '6d521435bed84c9aade3685f4bc3bce5898dec2b1f1d17f7452ebfaeedc375fb.gguf'
+# Ternary Bonsai 2.5 27B: unofficial llamafile build pinned to its own
+# Hugging Face commit. Stock 0.10.7 runs it unmodified. The repo also ships
+# llamafile-0.10.7.exe, byte-identical to FileLlamaFileExe (fc6c53...), so
+# this kit keeps only the existing stock engine. Both model and projector
+# are loaded from the bundle with @ member names on Windows; Linux runs the
+# bundle directly.
+$script:LlamaFileBonsai25Repo = 'jjwsl/ternary-bonsai-2.5-27b-llamafile'
+$script:LlamaFileBonsai25Revision = 'f0941040f99a5db45dbc0d80ef9c6990368c0137'
+$script:LlamaFileBonsai25Released = '2026-12-15'
+$script:LlamaFileBonsai25UrlBase = 'https://huggingface.co/' + $script:LlamaFileBonsai25Repo + '/resolve/' + $script:LlamaFileBonsai25Revision + '/'
+$script:LlamaFileBonsai25TreeUrl = 'https://huggingface.co/api/models/' + $script:LlamaFileBonsai25Repo + '/tree/' + $script:LlamaFileBonsai25Revision
+$script:FileLlamaFileBonsai25 = 'Ternary-Bonsai-2.5-27B-Q2_0.llamafile'
+$script:FileLlamaFileBonsai25Gguf = 'Ternary-Bonsai-2.5-27B-Q2_0.gguf'
+$script:FileLlamaFileBonsai25Mmproj = 'Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf'
 # libarchive: bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows. Upstream
 # publishes source only, so the Windows (msvc) artifact of the project's own
 # CI is used: the release commit's while its 90-day artifact is alive, else
@@ -657,7 +679,7 @@ function Get-TopicReadmeMeta([string]$Topic) {
             [pscustomobject]@{ Package = 'ImgBurn'; Version = $script:ImgBurnVersion; Released = $script:ImgBurnReleased; Source = $script:ImgBurnUrl; Trust = 'payload SHA-256 pin; see INTEGRITY'; Note = '' }
         }
         'llamafile' {
-            [pscustomobject]@{ Package = 'llamafile (offline local LLM)'; Version = $script:LlamaFileVersion; Released = $script:LlamaFileReleased; Source = ('https://huggingface.co/' + $script:LlamaFileRepo + '/tree/' + $script:LlamaFileRevision + ' and https://huggingface.co/' + $script:LlamaFileQwen4Repo + '/tree/' + $script:LlamaFileQwen4Revision); Trust = ('Hugging Face LFS SHA-256 (lfs.oid) pins at Mozilla commit ' + $script:LlamaFileRevision.Substring(0, 7) + ' and jjwsl commit ' + $script:LlamaFileQwen4Revision.Substring(0, 7) + ', platform digests of the uploads, not publisher-signed checksums; see INTEGRITY'); Note = 'Bonsai-8B is the default model; Gemma 4 E4B is the mid-size model and needs about 8 GB of RAM or VRAM; Qwen4-35B-A3B is the large model (patched engine required on Windows) and needs about 40 GB of RAM or RAM + VRAM.' }
+            [pscustomobject]@{ Package = 'llamafile (offline local LLM)'; Version = $script:LlamaFileVersion; Released = $script:LlamaFileReleased; Source = ('https://huggingface.co/' + $script:LlamaFileRepo + '/tree/' + $script:LlamaFileRevision + ', https://huggingface.co/' + $script:LlamaFileQwen4Repo + '/tree/' + $script:LlamaFileQwen4Revision + ', and https://huggingface.co/' + $script:LlamaFileBonsai25Repo + '/tree/' + $script:LlamaFileBonsai25Revision); Trust = ('Hugging Face LFS SHA-256 (lfs.oid) pins at Mozilla commit ' + $script:LlamaFileRevision.Substring(0, 7) + ' and jjwsl commits ' + $script:LlamaFileQwen4Revision.Substring(0, 7) + ' and ' + $script:LlamaFileBonsai25Revision.Substring(0, 7) + '; the Ternary Bonsai 2.5 bundle also matches the SHA-256 published in its model-card README; platform digests of the uploads, not publisher-signed checksums; see INTEGRITY'); Note = 'Bonsai-8B is the default model; Gemma 4 E4B is the mid-size model and needs about 8 GB of RAM or VRAM; Ternary Bonsai 2.5 27B (Q2_0) is another option and needs about 10 GB of RAM or RAM + VRAM; Qwen4-35B-A3B is the large model (patched engine required on Windows) and needs about 40 GB of RAM or RAM + VRAM.' }
         }
         'libarchive' { Get-LibarchiveReadmeMeta }
         'vcredist' { Get-VcRedistReadmeMeta }
@@ -789,8 +811,9 @@ STRUCTURE
                         7zip\ (extractor), putty\, tabby\,
                         winscp\ (terminals and transfer clients),
                         llamafile\ (offline local LLM: Bonsai-8B default,
-                        Gemma 4 E4B mid-size, Qwen4-35B-A3B large, stock and
-                        patched engines, GPU backends),
+                        Gemma 4 E4B mid-size, Ternary Bonsai 2.5 27B,
+                        Qwen4-35B-A3B large, stock and patched engines, GPU
+                        backends),
                         libarchive\ (bsdtar, bsdcpio, bsdunzip, bsdcat for
                         Windows), vcredist\ (Microsoft Visual C++
                         Redistributable x64 and x86), curl\ (static cURL for
@@ -928,10 +951,13 @@ LOCAL LLM (OFFLINE)
   content\04-etc\llamafile\ runs a language model on the PC with no install and
   no network: llamafile.exe -m Bonsai-8B.llamafile is the default (about
   1.2 GB, any AVX x86-64 PC with 4 GB of RAM); Gemma 4 E4B is the mid-size
-  option (about 6.7 GB, about 8 GB of RAM or VRAM); Qwen4-35B-A3B is the large
-  option (about 36.1 GB, about 40 GB of RAM or RAM + VRAM; Windows runs it
-  through llamafile-qwen4.exe). The topic README has the Windows and Linux
-  commands, the GPU notes, and the antivirus caveat.
+  option (about 6.7 GB, about 8 GB of RAM or VRAM); Ternary Bonsai 2.5 27B is
+  a 27B ternary reasoning/vision model (about 8.1 GB, about 10 GB of RAM or
+  RAM + VRAM; stock llamafile 0.10.7 runs it, and Windows uses llamafile.exe
+  with bundle@gguf members); Qwen4-35B-A3B is the large option (about
+  36.1 GB, about 40 GB of RAM or RAM + VRAM; Windows runs it through
+  llamafile-qwen4.exe). The topic README has the Windows and Linux commands,
+  the Vulkan notes, and the antivirus caveat.
 
 ARCHIVE TOOL (BSDTAR)
   content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
@@ -2619,6 +2645,16 @@ FILES
               image input. Needs about 8 GB of RAM or VRAM (0.10.6 used about 4 GB
               at -c 16384). The bundle holds two GGUF files: the model and a
               projector for its image and audio encoders.
+  TB25
+              Additional 27B model: Prism ML Ternary Bonsai 2.5 27B (Q2_0),
+              about 8.1 GB, text and image input; a reasoning model derived
+              from Qwen3.8-27B. Needs about 10 GB of RAM or RAM + VRAM. The
+              unofficial jjwsl bundle holds a stock llamafile 0.10.7 engine,
+              the model GGUF, and a Q8_0 image projector. Only Q2_0 works
+              with stock llamafile; PTQ1_0 and PQ2_0 need Prism ML's fork,
+              and the MTP draft head is unsupported. The repo also ships
+              llamafile-0.10.7.exe, byte-identical to LFEXE, so this kit
+              keeps only the existing stock engine.
   QWEN
               Large model: Qwen4-35B-A3B UD-Q4_K_M, about 36.1 GB, text and
               image input; a mixture-of-experts model with about 3B active
@@ -2652,6 +2688,17 @@ WINDOWS (PowerShell, from this folder)
       The mid-size model through the engine, the same way as the large
       model below. Gemma 4 thinks first and prints its thinking; add
       --nothink for the answer only.
+    $b = '.\TB25@TB25GGUF'
+    $bm = '.\TB25@TB25MM'
+    .\LFEXE -m $b --mmproj $bm -c 32768 -fa on --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --cli -p "Your question"
+      Ternary Bonsai 2.5 27B through the stock engine. Through an engine
+      the bundle's .args defaults are not read, so pass -c, -fa, and the
+      sampling flags explicitly; min_p must be 0 (llama.cpp defaults it to
+      0.05, which degrades the model in thinking mode). The model and
+      projector are both loaded from inside the bundle with @ (reported
+      tested with llamafile 0.10.7 by the packager). Leave out --cli -p ...
+      for terminal chat plus the web UI, or add --server for the web UI and
+      OpenAI-compatible API only.
     $q = '.\QWEN@QWENGGUF'
     .\QWEN4EXE -m $q -c 32768 --temp 1.0 --top-p 0.95 --top-k 20 --cli -p "Your question"
       The large model through its patched engine. Through an engine the
@@ -2663,36 +2710,48 @@ WINDOWS (PowerShell, from this folder)
       below covers pictures.
   The small bundle also runs by itself: copy BONSAI to a writable folder,
   rename the copy Bonsai-8B.exe, and double-click it. That path has no GPU
-  backend unless the ggml-*.dll files sit next to it. The mid-size and large
-  bundles cannot run that way: Windows cannot execute a file over 4 GB, so
-  they always go through an engine (LFEXE for Gemma, QWEN4EXE for Qwen4).
+  backend unless the ggml-*.dll files sit next to it. The mid-size, Ternary
+  Bonsai 2.5, and large bundles cannot run that way: Windows cannot execute a file over 4 GB,
+  so they always go through an engine (LFEXE for Gemma and Ternary Bonsai
+  2.5, QWEN4EXE for Qwen4).
 
-IMAGE INPUT (THE MID-SIZE AND LARGE MODELS, WINDOWS)
-  The engine loads the image projector from a plain file, not from inside
-  the bundle, and it ignores bundle@member for --mmproj. Extract the
-  projector once with Windows tar.exe (about 992 MB for Gemma, about 899 MB
-  for Qwen4) and pass the file:
+IMAGE INPUT (THE MID-SIZE, TERNARY 2.5, AND LARGE MODELS, WINDOWS)
+  For the Ternary Bonsai 2.5 bundle, the packager reports that both the
+  model and the Q8_0 projector load from inside the bundle with @ (see the
+  Windows command above). If --mmproj from the bundle does not work, or for
+  the Gemma and Qwen4 bundles, extract the projector once with Windows
+  tar.exe (about 630 MB for Ternary Bonsai 2.5, about 992 MB for Gemma,
+  about 899 MB for Qwen4) and pass the plain file:
+    tar -xf TB25 TB25MM
+    $bm = '.\TB25MM'
+    .\LFEXE -m $b --mmproj $bm -c 32768 -fa on --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --image pic.png --cli -p "Describe this picture"
     tar -xf QWEN QWENMM
     $m = '.\QWENMM'
     .\QWEN4EXE -m $q --mmproj $m -c 32768 --temp 1.0 --top-p 0.95 --top-k 20 --image pic.png --cli -p "Describe this picture"
     tar -xf GEMMA GEMMAMM
     $gm = '.\GEMMAMM'
     .\LFEXE -m $g --mmproj $gm -c 16384 --image pic.jpg --cli -p "Describe this picture"
-  On Linux the Gemma bundle loads its projector by itself when it runs
-  directly; the Qwen4 bundle should too, but its Linux direct run is untested
-  (see NOTES).
+  On Linux the Gemma and Ternary Bonsai 2.5 bundles load their projectors
+  by themselves when they run directly; the Qwen4 bundle should too, but its
+  Linux direct run is untested (see NOTES).
 
 LINUX
-    chmod +x LFEXE BONSAI GEMMA QWEN
+    chmod +x LFEXE BONSAI GEMMA TB25 QWEN
     ./LFEXE -m ./BONSAI --cli -p "Your question"
     ./BONSAI --cli -p "Your question"
     ./GEMMA -c 16384 --cli -p "Your question"
+    ./TB25 --cli -p "Your question"
+    ./TB25 --cli --image pic.png -p "Describe this picture"
     ./QWEN --cli -p "Your question"
   Any bundle can run directly here, whatever its size; the Qwen4 direct run
   is untested (see NOTES). Qwen4's built-in defaults are --ctx-size 32768,
   --temp 1.0, --top-p 0.95, --top-k 20; Gemma's built-in context size is
-  16384. On some distributions an APE binary needs the ape loader registered
-  in binfmt_misc; see Troubleshooting in LFDOC.
+  16384; Ternary Bonsai 2.5's built-in defaults are -fa on, context 32768,
+  and --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 with presence penalty 0.
+  On WSL, if direct execution fails with Invalid argument, run the bundle
+  through sh: sh ./TB25 --cli -p "Your question". On some distributions an
+  APE binary needs the ape loader registered in binfmt_misc; see
+  Troubleshooting in LFDOC.
 
 MODES AND FLAGS
   --cli      answer -p once and exit        --chat   terminal chat only
@@ -2708,7 +2767,10 @@ GPU
   then the home folder. Standalone ggml-*.so or ggml-*.dll files in the
   executable's folder load before the engine's bundled backends. LFEXE
   and QWEN4EXE bundle CUDA and Vulkan for Windows and Linux. The Qwen4
-  bundle's own Linux engine carries no GPU backends.
+  bundle's own Linux engine carries no GPU backends; the Ternary Bonsai 2.5
+  bundle's embedded engine is the same stock 0.10.7 build as LFEXE. On
+  Windows the Ternary Bonsai 2.5 GPU path goes through LFEXE with the
+  bundle@gguf members, not by executing the >4 GB bundle directly.
   The stock 0.10.7 Linux .so files beside this README are untested with it.
   QWEN4EXE also bundles CUDA and Vulkan; with the stock .dll files in this
   folder they load first, and it also ran with Vulkan from a folder without
@@ -2723,24 +2785,33 @@ GPU
   with the Qwen4 build; ROCm is never bundled: copy ggml-rocm.dll or
   ggml-rocm.so next to the executable. It needs the ROCm runtime on the
   host (Windows: amdhip64_7.dll and libhipblas.dll from the AMD HIP SDK)
-  and a gfx906, gfx942, gfx1030-1032, or gfx1100-1103 GPU.
+  and a gfx906, gfx942, gfx1030-1032, or gfx1100-1103 GPU. Ternary Bonsai
+  2.5 27B's GPU offload path is untested by its packager; local Vulkan
+  testing on the prep PC succeeded, and the details are under NOTES below.
 
 INTEGRITY
   SHA-256 values are the Hugging Face LFS digests (lfs.oid) of the files in
   mozilla-ai/llamafile_0.10 at commit
     LFREV
-  (LFEXE, the GPU backends, BONSAI, and GEMMA) and
+  (LFEXE, the GPU backends, BONSAI, and GEMMA),
   jjwsl/qwen4-35b-a3b-llamafile at commit
     QWEN4REV
-  (QWEN and QWEN4EXE), recorded in ..\..\README.txt. They are
-  platform-computed digests of the uploads, not publisher-signed checksums.
-  The GitHub release asset digest of LFENGINE is the same hash. Check a file
-  with:
+  (QWEN and QWEN4EXE), and
+  jjwsl/ternary-bonsai-2.5-27b-llamafile at commit
+    TB25REV
+  (TB25), recorded in ..\..\README.txt. They are platform-computed digests
+  of the uploads, not publisher-signed checksums. The GitHub release asset
+  digest of LFENGINE is the same hash. The Ternary Bonsai 2.5 repository's
+  model-card README publishes the SHA-256 of TB25; the pinned value matches
+  both that published value and the Hugging Face lfs.oid. That repo also
+  ships llamafile-0.10.7.exe, byte-identical to LFEXE, so this kit keeps
+  only the existing stock engine. Check a file with:
     Get-FileHash .\BONSAI -Algorithm SHA256
+    Get-FileHash .\TB25 -Algorithm SHA256
   To read the current values or to re-pin, open
     LFTREE
-  and
     QWEN4TREE
+    TB25TREE
   and update the files from each repo together. An in-place update needs
   free space for the largest replacement (about 36.1 GB) while keeping the
   current file; a newly named bundle (for example a new large model) needs
@@ -2756,6 +2827,10 @@ LICENSE
   producer of the Q5_K_M quant is unconfirmed. Qwen4-35B-A3B:
   Apache-2.0 (Qwen); GGUF quantization by Unsloth; packaged as an unofficial
   llamafile build by jjwsl (not made or endorsed by Qwen or Mozilla).
+  Ternary Bonsai 2.5 27B: Apache-2.0 (Prism ML; derived from Qwen3.8-27B
+  by Qwen/Alibaba, Apache-2.0); LICENSE, NOTICE.txt, and PROVENANCE.txt are
+  embedded in the bundle; packaged as an unofficial llamafile build by
+  jjwsl (not made or endorsed by Prism ML, Qwen, or Mozilla).
 
 NOTES
   - The Gemma bundle embeds the Linux ggml-cuda.so and ggml-vulkan.so; the
@@ -2777,6 +2852,28 @@ NOTES
   - Qwen4 thinking is on by default (reasoning_effort high; levels xhigh,
     high, low, off). Add --nothink in the CLI or send "reasoning_effort":
     "off" in an API request; the server returns it as reasoning_content.
+  - Ternary Bonsai 2.5 27B: the model supports up to 262144 tokens of
+    context and the bundle defaults to 32768. Through LFEXE pass -c
+    explicitly (the bundle's .args defaults are not read), and pass
+    --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0; min_p must be 0. The
+    chat template defaults to reasoning_effort xhigh (medium is also
+    supported). In server/API mode, --reasoning-budget 0 returned only the
+    answer content; in --cli mode it did not suppress thinking, and neither
+    did --chat-template-kwargs '{"enable_thinking":false}', so use server
+    mode when thinking must be off. Only Q2_0 works with stock llamafile;
+    PTQ1_0 and PQ2_0 require Prism ML's fork and the MTP draft head is not
+    supported. The packager reports testing on Windows 11 and WSL Ubuntu on
+    2026-12-15 (2,048-token smoke context, no image inference, GPU untested).
+  - Local Vulkan test on Windows 11 (AMD Ryzen AI MAX+ 395 w/ Radeon
+    8060S Graphics, AMD proprietary driver, 2026-12-15): worked. With LFEXE
+    --gpu vulkan -ngl 999 and the bundle@model plus --mmproj bundle@member
+    command at -c 2048 -n 16 --nothink --cli -p "2+2=?" (with --verbose to
+    show the backend lines): exit 0, loaded ggml-vulkan.dll from this
+    folder, found the AMD Radeon(TM) 8060S Graphics, assigned all 64 layers
+    to Vulkan0 (compute buffer 262.50 MiB), and answered 4. No
+    -ot per_layer_token_embd=CPU was needed for this model on the 8060S.
+    Image inference was not tested (llamafile reported the vision model
+    was not loaded because no --image was given).
   - Verified locally on Windows 11 (Ryzen AI MAX+ 395, 128 GB, 2026-12-15):
     text with -c 32768 --nothink, image input through the extracted
     projector, and Vulkan with --gpu vulkan -ngl 999 -ot
@@ -2786,7 +2883,7 @@ NOTES
   - Windows 11 ARM runs the x86-64 engines through emulation; WinPE is
     untested. Documentation: LFDOC
 '@
-    return Add-TopicReadmeHeader -Text $text.Replace('LFTREE', $script:LlamaFileTreeUrl).Replace('LFDOC', $script:LlamaFileDocUrl).Replace('LFREV', $script:LlamaFileRevision).Replace('LFENGINE', $script:FileLlamaFileEngine).Replace('LFEXE', $script:FileLlamaFileExe).Replace('BONSAI', $script:FileLlamaFileBonsai).Replace('QWEN4TREE', $script:LlamaFileQwen4TreeUrl).Replace('QWEN4REV', $script:LlamaFileQwen4Revision).Replace('QWEN4EXE', $script:FileLlamaFileQwen4Exe).Replace('QWENGGUF', $script:FileLlamaFileQwen4Gguf).Replace('QWENMM', $script:FileLlamaFileQwen4Mmproj).Replace('QWEN', $script:FileLlamaFileQwen4).Replace('GEMMAGGUF', $script:FileLlamaFileGemmaGguf).Replace('GEMMAMM', $script:FileLlamaFileGemmaMmproj).Replace('GEMMA', $script:FileLlamaFileGemma) -Meta (Get-TopicReadmeMeta -Topic 'llamafile') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    return Add-TopicReadmeHeader -Text $text.Replace('LFTREE', $script:LlamaFileTreeUrl).Replace('LFDOC', $script:LlamaFileDocUrl).Replace('LFREV', $script:LlamaFileRevision).Replace('LFENGINE', $script:FileLlamaFileEngine).Replace('LFEXE', $script:FileLlamaFileExe).Replace('BONSAI', $script:FileLlamaFileBonsai).Replace('QWEN4TREE', $script:LlamaFileQwen4TreeUrl).Replace('QWEN4REV', $script:LlamaFileQwen4Revision).Replace('QWEN4EXE', $script:FileLlamaFileQwen4Exe).Replace('QWENGGUF', $script:FileLlamaFileQwen4Gguf).Replace('QWENMM', $script:FileLlamaFileQwen4Mmproj).Replace('QWEN', $script:FileLlamaFileQwen4).Replace('GEMMAGGUF', $script:FileLlamaFileGemmaGguf).Replace('GEMMAMM', $script:FileLlamaFileGemmaMmproj).Replace('TB25TREE', $script:LlamaFileBonsai25TreeUrl).Replace('TB25REV', $script:LlamaFileBonsai25Revision).Replace('TB25GGUF', $script:FileLlamaFileBonsai25Gguf).Replace('TB25MM', $script:FileLlamaFileBonsai25Mmproj).Replace('TB25', $script:FileLlamaFileBonsai25).Replace('GEMMA', $script:FileLlamaFileGemma) -Meta (Get-TopicReadmeMeta -Topic 'llamafile') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Returns this run's signature record for one redistributable file, or $null.
@@ -3567,6 +3664,12 @@ function Get-RecoveryCatalog {
     # pinned to its own commit; same LFS digest trust boundary.
     $q4Trust = 'No publisher checksum file exists: the pin is the Hugging Face LFS SHA-256 (lfs.oid) of the file at commit ' + $script:LlamaFileQwen4Revision + ', a platform-computed digest of the jjwsl upload (not a publisher-signed checksum). Read it from ' + $script:LlamaFileQwen4TreeUrl + ' (lfs.oid for the path) and re-pin both Qwen4 rows together; never point a row at main.'
     $q4Hand = ' Download ' + $script:LlamaFileQwen4UrlBase
+    # Shared text for the Ternary Bonsai 2.5 row: a separate unofficial
+    # Hugging Face repo pinned to its own commit. Its model-card README
+    # publishes the bundle SHA-256; the pin matches that value and the HF
+    # LFS digest (lfs.oid).
+    $b25Trust = 'The Hugging Face model-card README publishes the SHA-256 of this bundle, and the pin matches both that published value and the Hugging Face LFS SHA-256 (lfs.oid) of the file at commit ' + $script:LlamaFileBonsai25Revision + '; these are unsigned uploader/model-card values, not a publisher-signed checksum. Read lfs.oid from ' + $script:LlamaFileBonsai25TreeUrl + ' (lfs.oid for the path) and re-pin this row when the repo changes; never point a row at main.'
+    $b25Hand = ' Download ' + $script:LlamaFileBonsai25UrlBase
     $lfDir = ' into content\04-etc\' + $script:DirLlamaFile + '\ by hand'
     $lfKeep = ' under the same file name; the next run verifies it against the pinned hash and skips it.'
     # Shared text for the static cURL rows: the archive hash is the GitHub
@@ -3670,6 +3773,7 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'llamafile Vulkan backend (Windows)'; Category = '04-etc\llamafile'; FileName = 'ggml-vulkan.dll'; Url = ($script:LlamaFileUrlBase + 'ggml-vulkan.dll'); AlternateUrl = ''; Hash = '47630e1a6b204d5efa6f4691c084984aa725e28cce1d2ffa430161548fcc28b7'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone Vulkan backend for Windows x86-64: any Vulkan-capable GPU from NVIDIA, AMD, or Intel, driver only. The engine bundles the same bytes; this copy serves a model bundle that runs directly, which looks for ggml-vulkan.dll next to the executable first.'; Released = ('llamafile ' + $script:LlamaFileVersion + ', ' + $script:LlamaFileReleased + '.'); SizeNote = 'About 43 MB (42,599,424 bytes).'; Check = ($lfTrust + $lfHand + 'ggml-vulkan.dll' + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Bonsai-8B (default model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileBonsai; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileBonsai); AlternateUrl = ''; Hash = 'ac45f5c1aa6fb87af6214cd9a900e98e06dd6c1d96182730b80a50217c3723ab'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Default model: Prism ML Bonsai-8B, trained end-to-end at 1 bit (8.19B parameters, GGUF Q1_0, about 1.125 bits per weight), bundled with the thin llamafile engine. About 1.2 GB of weights, so it fits almost any AVX x86-64 PC with 4 GB of RAM; Prism ML reports a 70.5 average across six benchmarks. The bundle carries no GPU backend: run it directly for CPU, copy ggml-cuda or ggml-vulkan next to it for GPU, or drive it with llamafile.exe.'; Released = ('Bonsai-8B whitepaper March 2026 (Prism ML); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 1.2 GB (1,205,885,372 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileBonsai + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Gemma 4 E4B (mid-size model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileGemma; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileGemma); AlternateUrl = ''; Hash = 'c787a03dbe52d81fd2bc31005d6aa878819cf77fbf8d1ece03d1f07f3f9beeda'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Mid-size model: Gemma 4 E4B-it (text and image input) as a Q5_K_M quant with a projector for its image and audio encoders, bundled with the thin engine plus the Linux CUDA and Vulkan backends. The GGUF names Unsloth as its quantizer, but the embedded file (5,481,791,872 bytes) is not the file of that name in unsloth/gemma-4-E4B-it-GGUF (5,481,798,784 bytes), so the producer of the quant is unconfirmed. Needs about 8 GB of RAM or VRAM: the engine memory-maps the weights, and about 4 GB were in use at -c 16384 with llamafile 0.10.6 on the test PC (4.7 GB with an image). Over 4 GB, so Windows cannot execute it directly: run it through llamafile.exe -m with the bundle member named as bundle@gguf-member (the topic README has the command); Linux can run it directly.'; Released = ('Gemma 4 E4B-it on Hugging Face since March 2026 (Google); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 6.7 GB (6,684,957,558 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileGemma + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'llamafile weights: Mid-large Ternary Bonsai 2.5 27B (Q2_0)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileBonsai25; Url = ($script:LlamaFileBonsai25UrlBase + $script:FileLlamaFileBonsai25); AlternateUrl = ''; Hash = 'ce1624173b06d08275d46339bdbb980d17488ce1558d6cd7d4edf6daf6026d51'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = '27B ternary reasoning/vision model: Prism ML Ternary Bonsai 2.5 27B (built from Qwen3.8-27B) as a Q2_0 quant, bundled with a stock llamafile 0.10.7 engine, model GGUF, and Q8_0 image projector. Needs about 10 GB of RAM or RAM + VRAM and an AVX x86-64 CPU. Supports up to 262144 tokens of context (bundle default 32768); thinking defaults to xhigh. Stock llamafile 0.10.7 runs it unmodified; only Q2_0 works, PTQ1_0 and PQ2_0 need Prism ML''s fork and the MTP draft head is unsupported. Over 4 GB, so Windows cannot execute it directly: run it through llamafile.exe -m with the model and projector named as bundle@gguf-member (the topic README has the command); Linux runs it directly. The bundle is an unofficial jjwsl build, not made or endorsed by Prism ML, Qwen, or Mozilla.'; Released = ('Ternary Bonsai 2.5 27B packaged ' + $script:LlamaFileBonsai25Released + ' by jjwsl (unofficial); weights from Prism ML via Qwen3.8-27B; pinned at commit ' + $script:LlamaFileBonsai25Revision.Substring(0, 7) + '.'); SizeNote = 'About 8.1 GB (8,669,847,805 bytes).'; Check = ($b25Trust + $b25Hand + $script:FileLlamaFileBonsai25 + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Qwen4-35B-A3B (large model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileQwen4; Url = ($script:LlamaFileQwen4UrlBase + $script:FileLlamaFileQwen4); AlternateUrl = ''; Hash = '8b7175bb135942641c1f18aa472a9c54bfd119a3998164ca6c28db118504519b'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Large model: Qwen4-35B-A3B (text and image input) as a UD-Q4_K_M quant, bundled with a patched llamafile engine, two GGUF files (model and n-gram table), and the F16 image projector. Qwen4-35B-A3B is a mixture-of-experts model with about 3B active parameters; needs about 40 GB of RAM or RAM + VRAM. The bundle is an unofficial jjwsl build, not made or endorsed by Qwen or Mozilla. Over 4 GB, so Windows cannot execute it directly: run it through llamafile-qwen4.exe -m with the bundle member named as bundle@gguf-member (the topic README has the command); Linux should run it directly (untested).'; Released = ('Qwen4-35B-A3B packaged ' + $script:LlamaFileQwen4Released + ' by jjwsl (unofficial); weights from Qwen (Alibaba) via Unsloth; pinned at commit ' + $script:LlamaFileQwen4Revision.Substring(0, 7) + '.'); SizeNote = 'About 36.1 GB (36,124,646,159 bytes).'; Check = ($q4Trust + $q4Hand + $script:FileLlamaFileQwen4 + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'VC++ Redistributable x64 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX64; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX64); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x64: the C and C++ runtime (vcruntime140.dll, msvcp140.dll, and friends) that tools built with MSVC need, 04-etc\libarchive\ included. One install covers everything built with Visual Studio 2017, 2019, 2022, and 2026; on an ARM64 device it also installs the ARM64 runtime.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 19 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' },
         [pscustomobject]@{ Name = 'VC++ Redistributable x86 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX86; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX86); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x86: the same runtime for 32-bit programs, which need the x86 DLLs even on 64-bit Windows. Install it beside the x64 package.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 7 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x86.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' }
@@ -5624,7 +5728,7 @@ function Write-PlanTable {
     Write-Detail "bat $($script:BatVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
-    Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2} and {3})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7))
+    Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), Ternary Bonsai 2.5 27B, and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2}, {3}, and {4})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7), $script:LlamaFileBonsai25Revision.Substring(0, 7))
     Write-Detail "libarchive: bsdtar, bsdcpio, bsdunzip, and bsdcat for Windows from the project's own CI (latest release commit; the latest green master run only when that artifact has expired and nothing is installed); needs GH_TOKEN."
     Write-Detail "VC++ Redistributable: latest v14 x64 and x86 installers from Microsoft's permalinks (SHA-256 read from the redirect, Authenticode-checked)."
     Write-Detail 'Windows 11 ISO resolved live through Fido; Tiny11 built from it with -Elevate.'
