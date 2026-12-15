@@ -57,7 +57,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirUltraVnc = 'ultravnc'; UltraVncVersion = '1.8.3.4'; UltraVncReleased = '2026-11-24'; UltraVncUrlBase = 'https://uvnc.eu/download/1800/'; FileUltraVncZip = 'UltraVNC_1834.zip'; FileUltraVncInstaller = 'UltraVNC_1834_x64_Setup.exe'; UltraVncZipSha256 = '9d38bde8c23af5950809948c06910e05fbfc908bd9593118dea060e74470a323'; UltraVncInstallerSha256 = '3efc59a8ceb362813869d27f7839a580e4f18b5297eeb3c95452dcd31d8eedab'
                 DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
                 DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.9.0esr'; FirefoxFallbackReleased = '2026-12-08'; ImgBurnReleased = '2013-06-16'
-                DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'; FontVersion = '2.004'; FontReleased = '2021-04-30'
+                DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = 'f8d157532fbfaeda587e826d4cd5b21a49186f7c'; FontVersion = '2.004'; FontReleased = '2021-04-30'
                 DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.7'; LlamaFileReleased = '2026-12-04'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/63665790973b3c12a799a450b1b9570be72f1eba/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.7'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; FileLlamaFileQwen = 'Qwen3.8-27B-UD-Q4_K_XL.llamafile'; FileLlamaFileQwenGguf = 'Qwen3.8-27B-UD-Q4_K_XL.gguf'; FileLlamaFileQwenMmproj = '83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53.gguf'
                 FileLlamaFileGemma = 'gemma-4-E4B-it-Q5_K_M.llamafile'; FileLlamaFileGemmaGguf = 'gemma-4-E4B-it-Q5_K_M.gguf'; FileLlamaFileGemmaMmproj = '6d521435bed84c9aade3685f4bc3bce5898dec2b1f1d17f7452ebfaeedc375fb.gguf'
                 DirLibarchive = 'libarchive'; LibarchiveRepo = 'libarchive/libarchive'; LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'; FileLibarchiveBuild = '.build'; FileBsdtarExe = 'bsdtar.exe'
@@ -1877,6 +1877,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
             ($rows | Where-Object { $_.FileName -eq $script:FileFont }).Hash | Should -Be $script:FontSha256
             ($rows | Where-Object { $_.FileName -eq $script:FileFontLicense }).Hash | Should -Be $script:FontLicenseSha256
+            ($rows | Where-Object { $_.FileName -eq $script:FileFontLicense }).Url | Should -Be ('https://raw.githubusercontent.com/notofonts/noto-cjk/' + $script:FontCommit + '/Sans/LICENSE')
         }
 
         It 'documents the CJK font and general install steps' {

@@ -277,16 +277,17 @@ $script:UltraVncZipSha256 = '9d38bde8c23af5950809948c06910e05fbfc908bd9593118dea
 $script:UltraVncInstallerSha256 = '3efc59a8ceb362813869d27f7839a580e4f18b5297eeb3c95452dcd31d8eedab'
 # CJK display font: one Regular OTF for Linux and Windows; the KR variant is
 # the user-selected face. Pinned to a commit because upstream has no checksum.
+# The font and its license live under Sans/ at the pinned commit.
 $script:DirFonts = 'fonts'
 $script:FileFont = 'NotoSansMonoCJKkr-Regular.otf'
 $script:FileFontLicense = 'OFL.txt'
-$script:FontCommit = '165c01b46ea533872e002e0785ff17e44f6d97d8'
+$script:FontCommit = 'f8d157532fbfaeda587e826d4cd5b21a49186f7c'
 $script:FontVersion = '2.004'
 $script:FontReleased = '2021-04-30'
 $script:FontSha256 = 'd5afed9988a28ae96afb0f4791754d3c9f4f08d08477eb1a7d6e2d905679a472'
 $script:FontLicenseSha256 = '6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2'
 $script:FontRawUrl = 'https://raw.githubusercontent.com/notofonts/noto-cjk/' + $script:FontCommit + '/Sans/Mono/' + $script:FileFont
-$script:FontLicenseUrl = 'https://raw.githubusercontent.com/notofonts/noto-cjk/' + $script:FontCommit + '/LICENSE'
+$script:FontLicenseUrl = 'https://raw.githubusercontent.com/notofonts/noto-cjk/' + $script:FontCommit + '/Sans/LICENSE'
 $script:FontSourceUrl = 'https://github.com/notofonts/noto-cjk/blob/' + $script:FontCommit + '/Sans/Mono/' + $script:FileFont
 # ImgBurn: the official host is the only first-party source; its installer
 # carries OpenCandy, so it is extracted with 7-Zip and never executed or
@@ -1852,7 +1853,7 @@ INTEGRITY
     Get-FileHash .\FONTFILE -Algorithm SHA256
   Pinned value: FONTHASH
   Source commit: FONTCOMMIT
-  FONTLICENSE is the upstream LICENSE renamed byte-for-byte; the font is
+  FONTLICENSE is the upstream Sans/LICENSE renamed byte-for-byte; the font is
   unmodified, so the Reserved Font Name "Source" does not apply. If an editor
   rewrites FONTLICENSE line endings, the next run re-downloads it.
 
