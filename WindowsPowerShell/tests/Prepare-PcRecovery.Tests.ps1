@@ -1887,6 +1887,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:FontVersion) | Should -BeTrue
             $text | Should -Not -Match 'about 15\.6 MB'
             $text.Contains($script:FileFontLicense) | Should -BeTrue
+            $text.Contains($script:FileFontLicense + ' is the upstream Sans/LICENSE renamed byte-for-byte') | Should -BeTrue
             $text | Should -Match 'fc-cache -fv'
             $text | Should -Match 'fc-list :lang=ko'
             $text | Should -Match 'Install for all users'
