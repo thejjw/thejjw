@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -100,6 +100,18 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['FileEzaLinuxX64'] = 'eza_x86_64-unknown-linux-musl.tar.gz'
             $expected['EzaWindowsSha256'] = 'c830638c844a5b89d39ba662b5549903a71fa539018e813880f5b8afa77bac2e'
             $expected['EzaLinuxX64Sha256'] = 'e06eebab74b73d6b7d51a796a353824b001bea82df077706382e100815d28904'
+            $expected['DirRipgrep'] = 'ripgrep'
+            $expected['RipgrepVersion'] = '16.0.0'
+            $expected['RipgrepTag'] = '16.0.0'
+            $expected['RipgrepReleased'] = '2026-11-22'
+            $expected['RipgrepUrlBase'] = 'https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/'
+            $expected['RipgrepReleasesUrl'] = 'https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0'
+            $expected['FileRipgrepWindows'] = 'ripgrep-16.0.0-x86_64-pc-windows-msvc.zip'
+            $expected['FileRipgrepLinuxX64'] = 'ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz'
+            $expected['FileRipgrepWindowsSha256'] = 'ripgrep-16.0.0-x86_64-pc-windows-msvc.zip.sha256'
+            $expected['FileRipgrepLinuxX64Sha256'] = 'ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz.sha256'
+            $expected['RipgrepWindowsSha256'] = 'f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931'
+            $expected['RipgrepLinuxX64Sha256'] = '54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0'
             foreach ($name in $expected.Keys) {
                 $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
                 $actual | Should -Be $expected[$name]
@@ -177,6 +189,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\tmux'
             $names | Should -Contain '04-etc\btop'
             $names | Should -Contain '04-etc\eza'
+            $names | Should -Contain '04-etc\ripgrep'
             foreach ($name in $names) { $name | Should -Match '^\d\d-[A-Za-z]+(\\[a-z0-9-]+)?$' }
         }
 
@@ -1362,6 +1375,56 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'ripgrep tools' {
+        It 'pins the official ripgrep Windows and Linux assets with sidecars under 04-etc\ripgrep' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\ripgrep' })
+            $rows.Count | Should -Be 2
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Url | Should -Match '^https://github\.com/BurntSushi/ripgrep/releases/download/16\.0\.0/ripgrep-16\.0\.0-x86_64-(?:pc-windows-msvc\.zip|unknown-linux-musl\.tar\.gz)$'
+                $row.SidecarUrl | Should -Be ($row.Url + '.sha256')
+                $row.SidecarName | Should -Be ($row.FileName + '.sha256')
+                $row.Check | Should -Match '\.sha256 sidecar'
+                $row.Check | Should -Match 'not a publisher signature'
+                $row.Check.Contains('content\04-etc\ripgrep\ by hand') | Should -BeTrue
+            }
+            $rows.FileName | Should -Contain $script:FileRipgrepWindows
+            $rows.FileName | Should -Contain $script:FileRipgrepLinuxX64
+            ($rows | Where-Object { $_.FileName -eq $script:FileRipgrepWindows }).Hash | Should -Be $script:RipgrepWindowsSha256
+            ($rows | Where-Object { $_.FileName -eq $script:FileRipgrepLinuxX64 }).Hash | Should -Be $script:RipgrepLinuxX64Sha256
+        }
+
+        It 'builds the ripgrep sheet with extraction, sidecars, licenses, and hashes' {
+            $text = Get-RipgrepReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $text.Contains($script:FileRipgrepWindows) | Should -BeTrue
+            $text.Contains($script:FileRipgrepLinuxX64) | Should -BeTrue
+            $text.Contains($script:FileRipgrepWindowsSha256) | Should -BeTrue
+            $text.Contains($script:FileRipgrepLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:RipgrepWindowsSha256) | Should -BeTrue
+            $text.Contains($script:RipgrepLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:RipgrepReleasesUrl) | Should -BeTrue
+            $text.Contains($script:RipgrepVersion) | Should -BeTrue
+            $text | Should -Match 'Expand-Archive'
+            $text | Should -Match 'tar -xzf'
+            $text | Should -Match 'chmod \+x ripgrep-'
+            $text | Should -Match 'static-pie'
+            $text | Should -Match 'PCRE2'
+            $text | Should -Match 'Unlicense and MIT'
+            $text | Should -Match 'CertUtil-style'
+            $text | Should -Match 'sha256sum-style'
+            $text | Should -Not -Match 'WINFILE|LINFILE|WINSHA|LINSHA|WINHASH|LINHASH|RGVER|RGRELEASE'
+        }
+
+        It 'names ripgrep in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('ripgrep ' + [regex]::Escape($script:RipgrepVersion))
+        }
+    }
+
     Context 'vnc tools' {
         It 'pins TigerVNC and UltraVNC artifacts under 04-etc' {
             $tiger = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\tigervnc' })
@@ -2277,7 +2340,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -2316,6 +2379,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'tmux').Released | Should -Be '2026-12-10'
             (Get-TopicReadmeMeta -Topic 'btop').Released | Should -Be '2026-10-25'
             (Get-TopicReadmeMeta -Topic 'eza').Released | Should -Be '2026-07-09'
+            (Get-TopicReadmeMeta -Topic 'ripgrep').Released | Should -Be '2026-11-22'
         }
 
         It 'parses published_at as string or datetime' {
@@ -2432,7 +2496,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-EditReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-TmuxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-BtopReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-EzaReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-EzaReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-RipgrepReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2729,7 +2794,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirTmux; Name = $script:FileTmuxLinuxX64; Hash = $script:TmuxLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirBtop; Name = $script:FileBtopLinuxX64; Hash = $script:BtopLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirEza; Name = $script:FileEzaWindows; Hash = $script:EzaWindowsSha256; Sidecar = '' },
-                    @{ Dir = $script:DirEza; Name = $script:FileEzaLinuxX64; Hash = $script:EzaLinuxX64Sha256; Sidecar = '' }
+                    @{ Dir = $script:DirEza; Name = $script:FileEzaLinuxX64; Hash = $script:EzaLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirRipgrep; Name = $script:FileRipgrepWindows; Hash = $script:RipgrepWindowsSha256; Sidecar = $script:FileRipgrepWindowsSha256 },
+                    @{ Dir = $script:DirRipgrep; Name = $script:FileRipgrepLinuxX64; Hash = $script:RipgrepLinuxX64Sha256; Sidecar = $script:FileRipgrepLinuxX64Sha256 }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -2805,6 +2872,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'tmux'
             $rootText | Should -Match 'btop'
             $rootText | Should -Match 'eza'
+            $rootText | Should -Match 'ripgrep'
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
             $rootText | Should -Match 'static x86_64 BusyBox'
@@ -2952,7 +3020,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+edit\\, tmux\\, btop\\, eza\\,\s+mtr\\, nmap\\, testssl\\\.'
+            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+edit\\, tmux\\, btop\\, eza\\, ripgrep\\,\s+mtr\\, nmap\\, testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
@@ -2987,6 +3055,15 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'TERMINAL EDITOR AND MULTIPLEXER'
             $rootText | Should -Match 'RESOURCE MONITOR \(BTOP\)'
             $rootText | Should -Match 'FILE LISTER \(EZA\)'
+            $contentText.Contains('04-etc\ripgrep\' + $script:FileRipgrepWindows) | Should -BeTrue
+            $contentText.Contains('04-etc\ripgrep\' + $script:FileRipgrepLinuxX64) | Should -BeTrue
+            $contentText.Contains($script:FileRipgrepWindowsSha256) | Should -BeTrue
+            $contentText.Contains($script:FileRipgrepLinuxX64Sha256) | Should -BeTrue
+            $ripgrepText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirRipgrep) $script:FileReadme))
+            $ripgrepText | Should -Match 'Package:\s+ripgrep'
+            $ripgrepText.Contains($script:FileRipgrepWindows) | Should -BeTrue
+            $ripgrepText.Contains($script:RipgrepLinuxX64Sha256) | Should -BeTrue
+            $rootText | Should -Match 'RECURSIVE SEARCH \(RIPGREP\)'
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue

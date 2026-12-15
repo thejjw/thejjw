@@ -26,7 +26,9 @@
     official static Linux x86-64 tmux binary from tmux/tmux-builds.
     content\04-etc\btop\ carries the official static Linux x86-64 btop binary
     from aristocratos/btop. content\04-etc\eza\ carries eza for Windows x64
-    (ZIP) and Linux x86-64 (static musl tar.gz).
+    (ZIP) and Linux x86-64 (static musl tar.gz); content\04-etc\ripgrep\
+    carries ripgrep for Windows x64 (MSVC ZIP) and Linux x86-64 (static musl
+    tar.gz), with each archive's .sha256 sidecar.
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -121,6 +123,10 @@
     x86_64 tar.gz assets. The release notes include a sha256sum list and
     GitHub exposes asset digests, but there is no separate checksum asset.
     The Windows executable is unsigned; the Linux executable is static-pie.
+    ripgrep rows: BurntSushi/ripgrep publishes official .sha256 sidecars for
+    both archives; the script saves them next to the files. Pinned hashes
+    match the sidecars and GitHub asset digests. Windows rg.exe is unsigned;
+    the Linux binary is static-pie.
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -331,6 +337,21 @@ $script:FileEzaWindows = 'eza.exe_x86_64-pc-windows-gnu.zip'
 $script:FileEzaLinuxX64 = 'eza_x86_64-unknown-linux-musl.tar.gz'
 $script:EzaWindowsSha256 = 'c830638c844a5b89d39ba662b5549903a71fa539018e813880f5b8afa77bac2e'
 $script:EzaLinuxX64Sha256 = 'e06eebab74b73d6b7d51a796a353824b001bea82df077706382e100815d28904'
+# ripgrep: recursive regex search tool. Official Windows x64 MSVC ZIP and
+# static musl Linux x86_64 tar.gz; each archive has an official .sha256
+# sidecar asset that the script downloads and saves alongside it.
+$script:DirRipgrep = 'ripgrep'
+$script:RipgrepVersion = '16.0.0'
+$script:RipgrepTag = '16.0.0'
+$script:RipgrepReleased = '2026-11-22'
+$script:RipgrepUrlBase = 'https://github.com/BurntSushi/ripgrep/releases/download/' + $script:RipgrepTag + '/'
+$script:RipgrepReleasesUrl = 'https://github.com/BurntSushi/ripgrep/releases/tag/' + $script:RipgrepTag
+$script:FileRipgrepWindows = 'ripgrep-' + $script:RipgrepVersion + '-x86_64-pc-windows-msvc.zip'
+$script:FileRipgrepLinuxX64 = 'ripgrep-' + $script:RipgrepVersion + '-x86_64-unknown-linux-musl.tar.gz'
+$script:FileRipgrepWindowsSha256 = $script:FileRipgrepWindows + '.sha256'
+$script:FileRipgrepLinuxX64Sha256 = $script:FileRipgrepLinuxX64 + '.sha256'
+$script:RipgrepWindowsSha256 = 'f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931'
+$script:RipgrepLinuxX64Sha256 = '54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -599,6 +620,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'eza' {
             [pscustomobject]@{ Package = 'eza'; Version = $script:EzaVersion; Released = $script:EzaReleased; Source = $script:EzaReleasesUrl; Trust = 'GitHub asset digest and release-notes sha256sum list, not a publisher-signed checksum; see INTEGRITY'; Note = 'Windows x64 GNU ZIP and Linux x86-64 static musl tarball; both contain one eza executable and no installer.' }
         }
+        'ripgrep' {
+            [pscustomobject]@{ Package = 'ripgrep'; Version = $script:RipgrepVersion; Released = $script:RipgrepReleased; Source = $script:RipgrepReleasesUrl; Trust = 'GitHub release .sha256 sidecar (saved next to the archive) plus GitHub asset digest; see INTEGRITY'; Note = 'Windows x64 MSVC ZIP and Linux x86-64 static musl tarball with .sha256 sidecars; archives contain rg, docs, completions, and license files.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -754,7 +778,8 @@ STRUCTURE
                         edit\ (Microsoft Edit for Windows and Linux), tmux\
                         (static tmux for Linux x64), btop\ (static btop for
                         Linux x64), eza\ (Windows and static Linux x64),
-                        mtr\, nmap\, and testssl\ (network diagnostics).
+                        ripgrep\ (Windows and static Linux x64), mtr\, nmap\,
+                        and testssl\ (network diagnostics).
   content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
                         re-verify notes.
 
@@ -854,6 +879,14 @@ FILE LISTER (EZA)
   tree views; no installer is needed. See its README for commands and the
   SHA-256 values.
 
+RECURSIVE SEARCH (RIPGREP)
+  content\04-etc\ripgrep\ carries ripgrep 16.0.0 as a Windows x64 MSVC ZIP
+  and a Linux x86-64 static musl tarball, with the release's .sha256
+  sidecars saved beside them. Each archive extracts rg, README/docs, shell
+  completions, and license files. The tool recursively searches for regex
+  patterns while respecting .gitignore; no installer is needed. See its
+  README for commands and the SHA-256 values.
+
 REMOTE DESKTOP (VNC)
   content\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
   content\04-etc\ultravnc\ has the Windows server and viewer, portable ZIP plus
@@ -918,7 +951,7 @@ FOLDERS
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
-                 edit\, tmux\, btop\, eza\, mtr\, nmap\, testssl\.
+                 edit\, tmux\, btop\, eza\, ripgrep\, mtr\, nmap\, testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1998,6 +2031,77 @@ INTEGRITY
   Release page: EZASOURCE
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('EZAWIN', $script:FileEzaWindows).Replace('EZALNX', $script:FileEzaLinuxX64).Replace('EZVER', $script:EzaVersion).Replace('EZWINHASH', $script:EzaWindowsSha256).Replace('EZLNXHASH', $script:EzaLinuxX64Sha256).Replace('EZASOURCE', $script:EzaReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'eza') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline ripgrep sheet for content\04-etc\ripgrep\. Both archives are official
+# release assets with official .sha256 sidecars; each archive contains rg,
+# docs, shell completions, and license files.
+function Get-RipgrepReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+RIPGREP (WINDOWS AND LINUX)
+===========================
+{HEADER}
+
+FILES
+  WINFILE   ripgrep RGVER for Windows x64 (MSVC ZIP, 1,782,487 bytes):
+            extracts ripgrep-RGVER-x86_64-pc-windows-msvc\rg.exe
+            (4,074,496 bytes, unsigned), README.md, docs, shell
+            completions, and COPYING / LICENSE-MIT / UNLICENSE.
+  LINFILE   ripgrep RGVER for Linux x86-64 (static musl tar.gz, 2,230,229
+            bytes): extracts ripgrep-RGVER-x86_64-unknown-linux-musl/rg
+            (5,220,648 bytes, static-pie linked, stripped), README.md, docs,
+            shell completions, and COPYING / LICENSE-MIT / UNLICENSE.
+  WINSHA    Windows archive .sha256 sidecar (178 bytes, CertUtil-style).
+  LINSHA    Linux archive .sha256 sidecar (114 bytes, sha256sum-style).
+
+WINDOWS
+    Expand-Archive .\WINFILE -DestinationPath .\ripgrep
+    .\ripgrep\ripgrep-RGVER-x86_64-pc-windows-msvc\rg.exe --version
+    .\ripgrep\ripgrep-RGVER-x86_64-pc-windows-msvc\rg.exe pattern .
+  Use 7za from ..\7zip\ to open the ZIP when PowerShell is unavailable.
+  The executable is named rg.exe. Add its folder to PATH or call rg.exe by
+  full path.
+
+LINUX
+    tar -xzf LINFILE
+    chmod +x ripgrep-RGVER-x86_64-unknown-linux-musl/rg
+    ./ripgrep-RGVER-x86_64-unknown-linux-musl/rg --version
+    ./ripgrep-RGVER-x86_64-unknown-linux-musl/rg pattern .
+  The Linux build is static-pie linked and stripped, so it does not need
+  glibc or shared libraries. Copy the archive or binary to a Linux
+  filesystem before running it when the USB stick is exFAT or FAT: those
+  filesystems cannot store the executable bit, so chmod +x cannot make it
+  runnable there. For a user-local install, copy rg to ~/.local/bin; for
+  all users, copy it to /usr/local/bin. The release also publishes GNU
+  Linux, aarch64, armv7, i686, riscv64, s390x, and macOS assets, which this
+  kit does not carry.
+
+NOTES
+  - Both archives contain rg plus README, docs, shell completions, and
+    license files; no installer is needed.
+  - ripgrep recursively searches directories for a regex pattern while
+    respecting .gitignore by default. The Windows build reports PCRE2
+    10.45 support in --version.
+  - Upstream is dual-licensed under the Unlicense and MIT (COPYING,
+    LICENSE-MIT, UNLICENSE in each archive).
+  - The Windows rg.exe is unsigned; verify the archive SHA-256.
+
+INTEGRITY
+  The GitHub release publishes a .sha256 sidecar for each archive, and
+  the script downloads and saves those sidecars next to the archives. The
+  pinned SHA-256 values below match both the sidecars and the GitHub asset
+  digests:
+    WINFILE  WINHASH
+    LINFILE  LINHASH
+  The saved sidecar files are WINSHA (CertUtil-style) and LINSHA
+  (sha256sum-style). Verify the archives by hand:
+    Get-FileHash .\WINFILE -Algorithm SHA256
+    sha256sum ./LINFILE
+  The archives are unsigned; the Windows rg.exe is unsigned.
+  Release page: RGRELEASE
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('WINFILE', $script:FileRipgrepWindows).Replace('LINFILE', $script:FileRipgrepLinuxX64).Replace('WINSHA', $script:FileRipgrepWindowsSha256).Replace('LINSHA', $script:FileRipgrepLinuxX64Sha256).Replace('WINHASH', $script:RipgrepWindowsSha256).Replace('LINHASH', $script:RipgrepLinuxX64Sha256).Replace('RGVER', $script:RipgrepVersion).Replace('RGRELEASE', $script:RipgrepReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'ripgrep') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
@@ -3373,6 +3477,10 @@ function Get-RecoveryCatalog {
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag with an -N suffix marks a rebuild that supersedes the plain tag: re-pin to the newest tag. Download '
     $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
+        # ripgrep: official Windows x64 MSVC ZIP and static musl Linux x86_64
+        # tarball, each with an official .sha256 sidecar saved beside it.
+        [pscustomobject]@{ Name = ('ripgrep ' + $script:RipgrepVersion + ' Windows x64 (MSVC ZIP)'); Category = '04-etc\ripgrep'; FileName = $script:FileRipgrepWindows; Url = ($script:RipgrepUrlBase + $script:FileRipgrepWindows); AlternateUrl = ''; Hash = $script:RipgrepWindowsSha256; SidecarUrl = ($script:RipgrepUrlBase + $script:FileRipgrepWindowsSha256); SidecarName = $script:FileRipgrepWindowsSha256; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'ripgrep 16.0.0 fast recursive regex search tool for Windows x64 (MSVC ZIP): respects .gitignore, includes PCRE2 support, README, docs, shell completions, and license files; rg.exe is unsigned.'; Released = 'Version 16.0.0, November 2026 (GitHub release published 2026-11-22; 1,782,487 bytes; unsigned).'; SizeNote = 'About 1.7 MB (rg.exe 4,074,496 bytes uncompressed).'; Check = ('GitHub release .sha256 sidecar (' + $script:FileRipgrepWindowsSha256 + ') lists the pinned SHA-256 and matches the GitHub asset digest, a checksum file and not a publisher signature. Download ' + $script:RipgrepUrlBase + $script:FileRipgrepWindows + ' into content\04-etc\ripgrep\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('ripgrep ' + $script:RipgrepVersion + ' Linux x64 (static musl)'); Category = '04-etc\ripgrep'; FileName = $script:FileRipgrepLinuxX64; Url = ($script:RipgrepUrlBase + $script:FileRipgrepLinuxX64); AlternateUrl = ''; Hash = $script:RipgrepLinuxX64Sha256; SidecarUrl = ($script:RipgrepUrlBase + $script:FileRipgrepLinuxX64Sha256); SidecarName = $script:FileRipgrepLinuxX64Sha256; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'ripgrep 16.0.0 fast recursive regex search tool for Linux x86-64 (static musl tar.gz): respects .gitignore, includes README, docs, shell completions, and license files; rg is static-pie linked.'; Released = 'Version 16.0.0, November 2026 (GitHub release published 2026-11-22; 2,230,229 bytes; unsigned).'; SizeNote = 'About 2.2 MB (rg 5,220,648 bytes uncompressed).'; Check = ('GitHub release .sha256 sidecar (' + $script:FileRipgrepLinuxX64Sha256 + ') lists the pinned SHA-256 and matches the GitHub asset digest, a checksum file and not a publisher signature. Download ' + $script:RipgrepUrlBase + $script:FileRipgrepLinuxX64 + ' into content\04-etc\ripgrep\ by hand; the next run verifies it against the pinned hash and skips it.') },
         # eza: official Windows x64 GNU ZIP and Linux x86_64 static musl
         # tarball; both contain one executable. Pinned from GitHub asset
         # digests and the release-notes sha256sum list.
@@ -5410,6 +5518,7 @@ function Write-PlanTable {
     Write-Detail "tmux $($script:TmuxVersion): official static Linux x64 tarball from tmux/tmux-builds under 04-etc."
     Write-Detail "btop $($script:BtopVersion): official static Linux x64 tarball from aristocratos/btop under 04-etc (no GPU support in static build)."
     Write-Detail "eza $($script:EzaVersion): Windows x64 ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
+    Write-Detail "ripgrep $($script:RipgrepVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (with .sha256 sidecars)."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2} and {3})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7))
@@ -5574,6 +5683,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTmux)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBtop)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEza)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -5594,6 +5704,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTmux) $script:FileReadme) -Text (Get-TmuxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBtop) $script:FileReadme) -Text (Get-BtopReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEza) $script:FileReadme) -Text (Get-EzaReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep) $script:FileReadme) -Text (Get-RipgrepReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.
