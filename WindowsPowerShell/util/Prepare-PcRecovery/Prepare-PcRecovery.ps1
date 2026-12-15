@@ -28,7 +28,8 @@
     from aristocratos/btop. content\04-etc\eza\ carries eza for Windows x64
     (ZIP) and Linux x86-64 (static musl tar.gz); content\04-etc\ripgrep\
     carries ripgrep for Windows x64 (MSVC ZIP) and Linux x86-64 (static musl
-    tar.gz), with each archive's .sha256 sidecar.
+    tar.gz), with each archive's .sha256 sidecar. content\04-etc\bat\ carries
+    bat for Windows x64 (MSVC ZIP) and Linux x86-64 (static musl tar.gz).
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -127,6 +128,10 @@
     both archives; the script saves them next to the files. Pinned hashes
     match the sidecars and GitHub asset digests. Windows rg.exe is unsigned;
     the Linux binary is static-pie.
+    bat rows: sharkdp/bat v0.27.0 publishes Windows MSVC ZIP and static musl
+    Linux tar.gz assets and no checksum file; the x86_64 hashes are GitHub
+    asset digests. The MSVC build statically links the CRT; the Linux binary
+    is static-pie, and the Windows bat.exe is unsigned.
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -352,6 +357,19 @@ $script:FileRipgrepWindowsSha256 = $script:FileRipgrepWindows + '.sha256'
 $script:FileRipgrepLinuxX64Sha256 = $script:FileRipgrepLinuxX64 + '.sha256'
 $script:RipgrepWindowsSha256 = 'f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931'
 $script:RipgrepLinuxX64Sha256 = '54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0'
+# bat: a cat(1) clone with syntax highlighting. The Windows MSVC ZIP and the
+# Linux x86_64 static musl tar.gz are official release assets; no checksum
+# file accompanies the release, so hashes are GitHub asset digests.
+$script:DirBat = 'bat'
+$script:BatVersion = '0.27.0'
+$script:BatTag = 'v0.27.0'
+$script:BatReleased = '2026-11-28'
+$script:BatUrlBase = 'https://github.com/sharkdp/bat/releases/download/' + $script:BatTag + '/'
+$script:BatReleasesUrl = 'https://github.com/sharkdp/bat/releases/tag/' + $script:BatTag
+$script:FileBatWindows = 'bat-' + $script:BatTag + '-x86_64-pc-windows-msvc.zip'
+$script:FileBatLinuxX64 = 'bat-' + $script:BatTag + '-x86_64-unknown-linux-musl.tar.gz'
+$script:BatWindowsSha256 = '3c0b0a9765bd4679de82a1f2772c522025eea5a1de5f7b97c6fa119c25721b1b'
+$script:BatLinuxX64Sha256 = '350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -623,6 +641,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'ripgrep' {
             [pscustomobject]@{ Package = 'ripgrep'; Version = $script:RipgrepVersion; Released = $script:RipgrepReleased; Source = $script:RipgrepReleasesUrl; Trust = 'GitHub release .sha256 sidecar (saved next to the archive) plus GitHub asset digest; see INTEGRITY'; Note = 'Windows x64 MSVC ZIP and Linux x86-64 static musl tarball with .sha256 sidecars; archives contain rg, docs, completions, and license files.' }
         }
+        'bat' {
+            [pscustomobject]@{ Package = 'bat'; Version = $script:BatVersion; Released = $script:BatReleased; Source = $script:BatReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Windows x64 MSVC ZIP and Linux x86-64 static musl tarball; both contain bat, docs, completions, and dual license files.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -778,8 +799,9 @@ STRUCTURE
                         edit\ (Microsoft Edit for Windows and Linux), tmux\
                         (static tmux for Linux x64), btop\ (static btop for
                         Linux x64), eza\ (Windows and static Linux x64),
-                        ripgrep\ (Windows and static Linux x64), mtr\, nmap\,
-                        and testssl\ (network diagnostics).
+                        ripgrep\ (Windows and static Linux x64), bat\ (Windows
+                        and static Linux x64), mtr\, nmap\, and testssl\
+                        (network diagnostics).
   content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
                         re-verify notes.
 
@@ -887,6 +909,14 @@ RECURSIVE SEARCH (RIPGREP)
   patterns while respecting .gitignore; no installer is needed. See its
   README for commands and the SHA-256 values.
 
+FILE VIEWER (BAT)
+  content\04-etc\bat\ carries bat 0.27.0 as a Windows x64 MSVC ZIP and a
+  Linux x86-64 static musl tarball. Each archive extracts bat, README/docs,
+  a man page, shell completions, and dual license files. It is a cat(1)
+  clone with syntax highlighting, Git integration, line numbers, and
+  automatic paging. The MSVC build statically links the CRT. See its README
+  for commands and the SHA-256 values.
+
 REMOTE DESKTOP (VNC)
   content\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
   content\04-etc\ultravnc\ has the Windows server and viewer, portable ZIP plus
@@ -951,7 +981,8 @@ FOLDERS
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
-                 edit\, tmux\, btop\, eza\, ripgrep\, mtr\, nmap\, testssl\.
+                 edit\, tmux\, btop\, eza\, ripgrep\, bat\, mtr\, nmap\,
+                 testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -2102,6 +2133,73 @@ INTEGRITY
   Release page: RGRELEASE
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('WINFILE', $script:FileRipgrepWindows).Replace('LINFILE', $script:FileRipgrepLinuxX64).Replace('WINSHA', $script:FileRipgrepWindowsSha256).Replace('LINSHA', $script:FileRipgrepLinuxX64Sha256).Replace('WINHASH', $script:RipgrepWindowsSha256).Replace('LINHASH', $script:RipgrepLinuxX64Sha256).Replace('RGVER', $script:RipgrepVersion).Replace('RGRELEASE', $script:RipgrepReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'ripgrep') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline bat sheet for content\04-etc\bat\. Both archives are official release
+# assets containing bat, docs, completions, and dual license files; the
+# release publishes no checksum file, so hashes are GitHub asset digests.
+function Get-BatReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+BAT (WINDOWS AND LINUX)
+=======================
+{HEADER}
+
+FILES
+  WINFILE   bat BATVER for Windows x64 (MSVC ZIP, 4,014,447 bytes): extracts
+            bat-BATVER-x86_64-pc-windows-msvc\bat.exe (8,411,136 bytes,
+            unsigned), README.md, bat.1, CHANGELOG.md, LICENSE-APACHE,
+            LICENSE-MIT, and autocomplete\.
+  LINFILE   bat BATVER for Linux x86-64 (static musl tar.gz, 4,053,773
+            bytes): extracts bat-BATVER-x86_64-unknown-linux-musl/bat
+            (7,969,080 bytes, static-pie linked, stripped), README.md, bat.1,
+            CHANGELOG.md, LICENSE-APACHE, LICENSE-MIT, and autocomplete/.
+
+WINDOWS
+    Expand-Archive .\WINFILE -DestinationPath .\bat
+    .\bat\bat-BATVER-x86_64-pc-windows-msvc\bat.exe --version
+    .\bat\bat-BATVER-x86_64-pc-windows-msvc\bat.exe .\README.txt
+  Use 7za from ..\7zip\ to open the ZIP when PowerShell is unavailable.
+  The release notes for v0.27.0 state the MSVC builds statically link the
+  CRT, so no separate Visual C++ Redistributable is needed.
+
+LINUX
+    tar -xzf LINFILE
+    chmod +x bat-BATVER-x86_64-unknown-linux-musl/bat
+    ./bat-BATVER-x86_64-unknown-linux-musl/bat --version
+    ./bat-BATVER-x86_64-unknown-linux-musl/bat README.md
+  The Linux build is static-pie linked and stripped, so it does not need
+  glibc or shared libraries. Copy the archive or binary to a Linux
+  filesystem before running it when the USB stick is exFAT or FAT: those
+  filesystems cannot store the executable bit, so chmod +x cannot make it
+  runnable there. For a user-local install, copy bat to ~/.local/bin; for
+  all users, copy it to /usr/local/bin. The release also publishes GNU
+  Linux, aarch64, arm, i686, and macOS assets, which this kit does not
+  carry.
+
+NOTES
+  - Both archives contain bat plus README, man page, changelog, shell
+    completions, and dual license files; no installer is needed.
+  - bat is a cat(1) clone with syntax highlighting, Git integration, line
+    numbers, and automatic paging. Run bat --help for the full options and
+    bat --list-themes for available themes.
+  - Upstream is dual-licensed under the MIT and Apache-2.0 licenses
+    (LICENSE-MIT and LICENSE-APACHE in each archive).
+  - The Windows bat.exe is unsigned; verify the archive SHA-256.
+
+INTEGRITY
+  The GitHub release publishes no separate checksum file, so the pinned
+  SHA-256 values are the GitHub release asset digests (platform-computed
+  digests, not publisher-signed checksums):
+    WINFILE  WINHASH
+    LINFILE  LINHASH
+  Verify the archives by hand:
+    Get-FileHash .\WINFILE -Algorithm SHA256
+    sha256sum ./LINFILE
+  The archives are unsigned; the Windows bat.exe is unsigned.
+  Release page: BATRELEASE
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('WINFILE', $script:FileBatWindows).Replace('LINFILE', $script:FileBatLinuxX64).Replace('WINHASH', $script:BatWindowsSha256).Replace('LINHASH', $script:BatLinuxX64Sha256).Replace('BATVER', $script:BatVersion).Replace('BATRELEASE', $script:BatReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'bat') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
@@ -3477,6 +3575,10 @@ function Get-RecoveryCatalog {
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag with an -N suffix marks a rebuild that supersedes the plain tag: re-pin to the newest tag. Download '
     $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
+        # bat: official Windows x64 MSVC ZIP and static musl Linux x86_64
+        # tarball; both contain bat, docs, completions, and dual licenses.
+        [pscustomobject]@{ Name = ('bat ' + $script:BatVersion + ' Windows x64 (MSVC ZIP)'); Category = '04-etc\bat'; FileName = $script:FileBatWindows; Url = ($script:BatUrlBase + $script:FileBatWindows); AlternateUrl = ''; Hash = $script:BatWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bat 0.27.0 cat(1) clone with syntax highlighting for Windows x64 (MSVC ZIP): Git integration, line numbers, and automatic paging; includes docs, completions, and dual license files; bat.exe is unsigned.'; Released = 'Version 0.27.0, November 2026 (GitHub release published 2026-11-28; 4,014,447 bytes; unsigned).'; SizeNote = 'About 4.0 MB (bat.exe 8,411,136 bytes uncompressed).'; Check = ('GitHub release asset digest (sharkdp/bat ' + $script:BatTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file. Download ' + $script:BatUrlBase + $script:FileBatWindows + ' into content\04-etc\bat\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('bat ' + $script:BatVersion + ' Linux x64 (static musl)'); Category = '04-etc\bat'; FileName = $script:FileBatLinuxX64; Url = ($script:BatUrlBase + $script:FileBatLinuxX64); AlternateUrl = ''; Hash = $script:BatLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bat 0.27.0 cat(1) clone with syntax highlighting for Linux x86-64 (static musl tar.gz): Git integration, line numbers, and automatic paging; includes docs, completions, and dual license files; bat is static-pie linked.'; Released = 'Version 0.27.0, November 2026 (GitHub release published 2026-11-28; 4,053,773 bytes; unsigned).'; SizeNote = 'About 4.1 MB (bat 7,969,080 bytes uncompressed).'; Check = ('GitHub release asset digest (sharkdp/bat ' + $script:BatTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file. Download ' + $script:BatUrlBase + $script:FileBatLinuxX64 + ' into content\04-etc\bat\ by hand; the next run verifies it against the pinned hash and skips it.') },
         # ripgrep: official Windows x64 MSVC ZIP and static musl Linux x86_64
         # tarball, each with an official .sha256 sidecar saved beside it.
         [pscustomobject]@{ Name = ('ripgrep ' + $script:RipgrepVersion + ' Windows x64 (MSVC ZIP)'); Category = '04-etc\ripgrep'; FileName = $script:FileRipgrepWindows; Url = ($script:RipgrepUrlBase + $script:FileRipgrepWindows); AlternateUrl = ''; Hash = $script:RipgrepWindowsSha256; SidecarUrl = ($script:RipgrepUrlBase + $script:FileRipgrepWindowsSha256); SidecarName = $script:FileRipgrepWindowsSha256; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'ripgrep 16.0.0 fast recursive regex search tool for Windows x64 (MSVC ZIP): respects .gitignore, includes PCRE2 support, README, docs, shell completions, and license files; rg.exe is unsigned.'; Released = 'Version 16.0.0, November 2026 (GitHub release published 2026-11-22; 1,782,487 bytes; unsigned).'; SizeNote = 'About 1.7 MB (rg.exe 4,074,496 bytes uncompressed).'; Check = ('GitHub release .sha256 sidecar (' + $script:FileRipgrepWindowsSha256 + ') lists the pinned SHA-256 and matches the GitHub asset digest, a checksum file and not a publisher signature. Download ' + $script:RipgrepUrlBase + $script:FileRipgrepWindows + ' into content\04-etc\ripgrep\ by hand; the next run verifies it against the pinned hash and skips it.') },
@@ -5519,6 +5621,7 @@ function Write-PlanTable {
     Write-Detail "btop $($script:BtopVersion): official static Linux x64 tarball from aristocratos/btop under 04-etc (no GPU support in static build)."
     Write-Detail "eza $($script:EzaVersion): Windows x64 ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
     Write-Detail "ripgrep $($script:RipgrepVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (with .sha256 sidecars)."
+    Write-Detail "bat $($script:BatVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2} and {3})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7))
@@ -5684,6 +5787,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBtop)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEza)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBat)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -5705,6 +5809,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBtop) $script:FileReadme) -Text (Get-BtopReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEza) $script:FileReadme) -Text (Get-EzaReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep) $script:FileReadme) -Text (Get-RipgrepReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBat) $script:FileReadme) -Text (Get-BatReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.

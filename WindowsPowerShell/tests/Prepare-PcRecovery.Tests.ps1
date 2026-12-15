@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -112,6 +112,16 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['FileRipgrepLinuxX64Sha256'] = 'ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz.sha256'
             $expected['RipgrepWindowsSha256'] = 'f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931'
             $expected['RipgrepLinuxX64Sha256'] = '54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0'
+            $expected['DirBat'] = 'bat'
+            $expected['BatVersion'] = '0.27.0'
+            $expected['BatTag'] = 'v0.27.0'
+            $expected['BatReleased'] = '2026-11-28'
+            $expected['BatUrlBase'] = 'https://github.com/sharkdp/bat/releases/download/v0.27.0/'
+            $expected['BatReleasesUrl'] = 'https://github.com/sharkdp/bat/releases/tag/v0.27.0'
+            $expected['FileBatWindows'] = 'bat-v0.27.0-x86_64-pc-windows-msvc.zip'
+            $expected['FileBatLinuxX64'] = 'bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz'
+            $expected['BatWindowsSha256'] = '3c0b0a9765bd4679de82a1f2772c522025eea5a1de5f7b97c6fa119c25721b1b'
+            $expected['BatLinuxX64Sha256'] = '350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c'
             foreach ($name in $expected.Keys) {
                 $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
                 $actual | Should -Be $expected[$name]
@@ -190,6 +200,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\btop'
             $names | Should -Contain '04-etc\eza'
             $names | Should -Contain '04-etc\ripgrep'
+            $names | Should -Contain '04-etc\bat'
             foreach ($name in $names) { $name | Should -Match '^\d\d-[A-Za-z]+(\\[a-z0-9-]+)?$' }
         }
 
@@ -1425,6 +1436,55 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'bat tools' {
+        It 'pins the official bat Windows and Linux release assets under 04-etc\bat' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\bat' })
+            $rows.Count | Should -Be 2
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Url | Should -Match '^https://github\.com/sharkdp/bat/releases/download/v0\.27\.0/bat-v0\.27\.0-x86_64-(?:pc-windows-msvc\.zip|unknown-linux-musl\.tar\.gz)$'
+                $row.SidecarUrl | Should -BeNullOrEmpty
+                $row.SidecarName | Should -BeNullOrEmpty
+                $row.Check | Should -Match 'GitHub release asset digest'
+                $row.Check | Should -Match 'not a publisher-signed checksum'
+                $row.Check | Should -Match 'publishes no separate checksum file'
+                $row.Check.Contains('content\04-etc\bat\ by hand') | Should -BeTrue
+            }
+            $rows.FileName | Should -Contain $script:FileBatWindows
+            $rows.FileName | Should -Contain $script:FileBatLinuxX64
+            ($rows | Where-Object { $_.FileName -eq $script:FileBatWindows }).Hash | Should -Be $script:BatWindowsSha256
+            ($rows | Where-Object { $_.FileName -eq $script:FileBatLinuxX64 }).Hash | Should -Be $script:BatLinuxX64Sha256
+        }
+
+        It 'builds the bat sheet with extraction, CRT note, licenses, and hashes' {
+            $text = Get-BatReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $text.Contains($script:FileBatWindows) | Should -BeTrue
+            $text.Contains($script:FileBatLinuxX64) | Should -BeTrue
+            $text.Contains($script:BatWindowsSha256) | Should -BeTrue
+            $text.Contains($script:BatLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:BatReleasesUrl) | Should -BeTrue
+            $text.Contains($script:BatVersion) | Should -BeTrue
+            $text | Should -Match 'Expand-Archive'
+            $text | Should -Match 'tar -xzf'
+            $text | Should -Match 'chmod \+x bat-'
+            $text | Should -Match 'static-pie'
+            $text | Should -Match 'statically link the'
+            $text | Should -Match 'Apache-2\.0'
+            $text | Should -Match 'MIT'
+            $text | Should -Match 'unsigned'
+            $text | Should -Not -Match 'WINFILE|LINFILE|WINHASH|LINHASH|BATVER|BATRELEASE'
+        }
+
+        It 'names bat in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('bat ' + [regex]::Escape($script:BatVersion))
+        }
+    }
+
     Context 'vnc tools' {
         It 'pins TigerVNC and UltraVNC artifacts under 04-etc' {
             $tiger = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\tigervnc' })
@@ -2340,7 +2400,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -2380,6 +2440,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'btop').Released | Should -Be '2026-10-25'
             (Get-TopicReadmeMeta -Topic 'eza').Released | Should -Be '2026-07-09'
             (Get-TopicReadmeMeta -Topic 'ripgrep').Released | Should -Be '2026-11-22'
+            (Get-TopicReadmeMeta -Topic 'bat').Released | Should -Be '2026-11-28'
         }
 
         It 'parses published_at as string or datetime' {
@@ -2497,7 +2558,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-TmuxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-BtopReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-EzaReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-RipgrepReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-RipgrepReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-BatReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2796,7 +2858,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirEza; Name = $script:FileEzaWindows; Hash = $script:EzaWindowsSha256; Sidecar = '' },
                     @{ Dir = $script:DirEza; Name = $script:FileEzaLinuxX64; Hash = $script:EzaLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirRipgrep; Name = $script:FileRipgrepWindows; Hash = $script:RipgrepWindowsSha256; Sidecar = $script:FileRipgrepWindowsSha256 },
-                    @{ Dir = $script:DirRipgrep; Name = $script:FileRipgrepLinuxX64; Hash = $script:RipgrepLinuxX64Sha256; Sidecar = $script:FileRipgrepLinuxX64Sha256 }
+                    @{ Dir = $script:DirRipgrep; Name = $script:FileRipgrepLinuxX64; Hash = $script:RipgrepLinuxX64Sha256; Sidecar = $script:FileRipgrepLinuxX64Sha256 },
+                    @{ Dir = $script:DirBat; Name = $script:FileBatWindows; Hash = $script:BatWindowsSha256; Sidecar = '' },
+                    @{ Dir = $script:DirBat; Name = $script:FileBatLinuxX64; Hash = $script:BatLinuxX64Sha256; Sidecar = '' }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -2873,6 +2937,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'btop'
             $rootText | Should -Match 'eza'
             $rootText | Should -Match 'ripgrep'
+            $rootText | Should -Match 'bat'
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
             $rootText | Should -Match 'static x86_64 BusyBox'
@@ -3020,7 +3085,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+edit\\, tmux\\, btop\\, eza\\, ripgrep\\,\s+mtr\\, nmap\\, testssl\\\.'
+            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+edit\\, tmux\\, btop\\, eza\\, ripgrep\\, bat\\, mtr\\, nmap\\,\s+testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
@@ -3064,6 +3129,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $ripgrepText.Contains($script:FileRipgrepWindows) | Should -BeTrue
             $ripgrepText.Contains($script:RipgrepLinuxX64Sha256) | Should -BeTrue
             $rootText | Should -Match 'RECURSIVE SEARCH \(RIPGREP\)'
+            $contentText.Contains('04-etc\bat\' + $script:FileBatWindows) | Should -BeTrue
+            $contentText.Contains('04-etc\bat\' + $script:FileBatLinuxX64) | Should -BeTrue
+            $batText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirBat) $script:FileReadme))
+            $batText | Should -Match 'Package:\s+bat'
+            $batText.Contains($script:FileBatWindows) | Should -BeTrue
+            $batText.Contains($script:BatLinuxX64Sha256) | Should -BeTrue
+            $rootText | Should -Match 'FILE VIEWER \(BAT\)'
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue
