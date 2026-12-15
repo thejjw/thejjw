@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.6
+// @version      1.0.7
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -49,7 +49,7 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
   const BUTTON_CLASS = "dc-dccon-zip-btn";
   const ROW_CLASS = "dc-dccon-zip-row";
   const FETCH_CONCURRENCY = 4;
-  const DEBUG = true;
+  const DEBUG = false;
 
   /** Logs diagnostic detail while DEBUG is on. */
   function debug(...args) {
