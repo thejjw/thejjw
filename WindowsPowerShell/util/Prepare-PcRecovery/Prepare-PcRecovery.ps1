@@ -32,16 +32,16 @@
     tar.gz), with each archive's .sha256 sidecar. content\04-etc\bat\ carries
     bat for Windows x64 (MSVC ZIP) and Linux x86-64 (static musl tar.gz).
     content\04-etc\aria2\ carries aria2 1.37.0: the official Windows x64 ZIP
-    and an unofficial static Linux x86-64 build from
-    dmesg00/aria2-static-builds (upstream publishes no Linux binary).
-    content\04-etc\jq\ carries jq 1.8.2 official Windows and static Linux
-    binaries with the release sha256sum.txt sidecar;
-    content\04-etc\shellcheck\ carries ShellCheck 0.12.0 official Windows ZIP
-    and static Linux tar.gz; content\04-etc\lynx\ carries a third-party
-    StaticHub static Linux lynx 2.9.2 (upstream 2.9.3 is source-only);
-    content\04-etc\cmatrix\ carries a third-party StaticHub static cmatrix
-    2.0; content\04-etc\bwrap\ carries a third-party StaticHub static
-    bubblewrap 0.11.0 (upstream 0.13.1 is source-only).
+    and the static Linux x86-64 musl build from thejjw/aria2-static
+    (upstream publishes no Linux binary). content\04-etc\jq\ carries jq 1.8.2
+    official Windows and static Linux binaries with the release
+    sha256sum.txt sidecar; content\04-etc\shellcheck\ carries ShellCheck
+    0.12.0 official Windows ZIP and static Linux tar.gz; content\04-etc\lynx\
+    carries the static Linux x86-64 musl lynx 2.9.3 build from
+    thejjw/lynx-static (upstream is source-only); content\04-etc\cmatrix\
+    carries a third-party StaticHub static cmatrix 2.0; content\04-etc\bwrap\
+    carries the static Linux x86-64 musl bubblewrap 0.13.1 build from
+    thejjw/bubblewrap-static (upstream is source-only).
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -149,16 +149,18 @@
     because that 2023 release predates GitHub asset digests and publishes no
     checksum file, its pin is a first-download SHA-256 that matches the hash
     published on aria2.org/install/windows (from the winget manifest). The
-    Linux x86-64 tarball is the third-party static build from
-    dmesg00/aria2-static-builds v1.37.0, pinned by its GitHub asset digest
-    and clearly labeled unofficial. The official Windows build uses native
-    Windows TLS/system certificate validation (HTTPS works without a CA
-    bundle); its bundled README.mingw notes that TLSv1.3 does not work,
-    --daemon does not work, and a second Ctrl-C kills it immediately. The
-    third-party Linux build links OpenSSL 1.1.1w, which is end-of-life (the
-    1.1.1 series reached EOL on 2023-09-11 and gets no public security
-    fixes), so treat it as an offline fallback and prefer a distro aria2
-    package for HTTPS when available. Neither archive is signed.
+    Linux x86-64 tarball is the static musl build from thejjw/aria2-static
+    v1.37.0, built from the pinned upstream source tarball and published via
+    GitHub Actions, with the release asset digest as its pin. The official
+    Windows build uses native Windows TLS/system certificate validation
+    (HTTPS works without a CA bundle); its bundled README.mingw notes that
+    TLSv1.3 does not work, --daemon does not work, and a second Ctrl-C kills
+    it immediately. The Linux build links OpenSSL 3.5.10, libssh2 1.11.1,
+    c-ares 1.34.9, SQLite 3.54.1, expat 2.11.0, and zlib 1.4; the source
+    tarball SHA-256 is 60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b.
+    A minimal patch makes a missing OpenSSL legacy provider non-fatal, so
+    RC4-based BitTorrent MSE is unavailable; HTTPS, SFTP, Metalink, and
+    normal downloads work. Neither archive is signed.
     jq rows: jqlang/jq jq-1.8.2 publishes official Windows x64 and static
     Linux x86-64 binaries plus sha256sum.txt (shared sidecar saved as
     sha256sum-jq-1.8.2.txt); both hashes match the sidecar and GitHub asset
@@ -168,17 +170,20 @@
     no checksum file accompanies the release, so hashes are GitHub asset
     digests. Both are unsigned.
     lynx/cmatrix/bwrap rows: upstream publishes source only (lynx stable
-    2.9.3, cmatrix v2.0 source tar, bubblewrap 0.13.1 source tar.xz), so
-    these are third-party ALPack static Linux x86-64 builds from
-    LinuxProativo/StaticHub. Each has a .sha256 sidecar saved beside it.
-    The lynx binary is 2.9.2 (older than upstream 2.9.3), cmatrix is 2.0,
-    and bwrap is 0.11.0 (older than upstream 0.13.1). lynx is not fully
-    standalone: without -cfg=<file> or LYNX_CFG it exits 1 looking for
-    /etc/lynx/lynx.cfg; an empty config file works for -dump on local files
-    and HTTPS (verified locally), while interactive use also needs TERM and
-    terminfo. bwrap needs unprivileged user namespaces or a root-owned
-    setuid installation; prefer distro packages for these security-sensitive
-    or older builds.
+    2.9.3, cmatrix v2.0 source tar, bubblewrap 0.13.1 source tar.xz).
+    cmatrix remains the third-party ALPack static Linux x86-64 build from
+    LinuxProativo/StaticHub with its .sha256 sidecar. lynx is the static musl
+    build from thejjw/lynx-static v2.9.3 and bwrap is the static musl build
+    from thejjw/bubblewrap-static v0.13.1, both built from pinned upstream
+    source tarballs via GitHub Actions, with GitHub asset digest pins and no
+    sidecars. lynx is not fully standalone via the raw binary: without
+    -cfg=<file> or LYNX_CFG it exits 1 looking for /etc/lynx/lynx.cfg; the
+    archive includes lynx.cfg, ca-certificates.crt, and a run-lynx wrapper
+    that sets LYNX_CFG and SSL_CERT_FILE, while interactive use also needs
+    TERM and terminfo. bwrap 0.13.1 needs unprivileged user namespaces;
+    upstream removed setuid mode in v0.12.0 and this build uses no setuid or
+    file capabilities; prefer distro packages for security-sensitive
+    sandboxing.
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -426,11 +431,11 @@ $script:BatWindowsSha256 = '3c0b0a9765bd4679de82a1f2772c522025eea5a1de5f7b97c6fa
 $script:BatLinuxX64Sha256 = '350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c'
 # aria2: multi-protocol download utility. Upstream aria2/aria2 release-1.37.0
 # ships an official Windows x64 ZIP (and Android/source, no Linux binary).
-# The Linux x86-64 row is the unofficial static build from
-# dmesg00/aria2-static-builds v1.37.0, included so Linux also has a runnable
-# binary; it is labeled third-party everywhere. The Windows release predates
-# GitHub asset digests and has no checksum file, so its first-download pin is
-# corroborated by the hash published on aria2.org/install/windows.
+# The Linux x86-64 row is the static musl build from thejjw/aria2-static
+# v1.37.0, built from the pinned upstream source tarball with OpenSSL 3. The
+# Windows release predates GitHub asset digests and has no checksum file, so
+# its first-download pin is corroborated by the hash published on
+# aria2.org/install/windows.
 $script:DirAria2 = 'aria2'
 $script:Aria2Version = '1.37.0'
 $script:Aria2Tag = 'release-1.37.0'
@@ -440,11 +445,11 @@ $script:Aria2ReleasesUrl = 'https://github.com/aria2/aria2/releases/tag/' + $scr
 $script:FileAria2Windows = 'aria2-' + $script:Aria2Version + '-win-64bit-build1.zip'
 $script:Aria2WindowsSha256 = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
 $script:Aria2LinuxBuildTag = 'v1.37.0'
-$script:Aria2LinuxBuildReleased = '2025-08-07'
-$script:Aria2LinuxBuildUrlBase = 'https://github.com/dmesg00/aria2-static-builds/releases/download/' + $script:Aria2LinuxBuildTag + '/'
-$script:Aria2LinuxBuildReleasesUrl = 'https://github.com/dmesg00/aria2-static-builds/releases/tag/' + $script:Aria2LinuxBuildTag
-$script:FileAria2LinuxX64 = 'aria2-' + $script:Aria2Version + '-linux-gnu-64bit-build1.tar.bz2'
-$script:Aria2LinuxX64Sha256 = '80c0a04aabaedf1f3cf8ec77861547823b7ecc317fb61220b06c28edf97bb964'
+$script:Aria2LinuxBuildReleased = '2026-12-15'
+$script:Aria2LinuxBuildUrlBase = 'https://github.com/thejjw/aria2-static/releases/download/' + $script:Aria2LinuxBuildTag + '/'
+$script:Aria2LinuxBuildReleasesUrl = 'https://github.com/thejjw/aria2-static/releases/tag/' + $script:Aria2LinuxBuildTag
+$script:FileAria2LinuxX64 = 'aria2-' + $script:Aria2Version + '-x86_64-linux-musl.tar.gz'
+$script:Aria2LinuxX64Sha256 = 'c1f143fe3b933e97bef39d3748646f4b8276e2c308a1fd5d08d54cbdc3277d0f'
 # jq: official Windows x64 and static Linux x86_64 executables plus the
 # release's shared sha256sum.txt sidecar. No archives to extract.
 $script:DirJq = 'jq'
@@ -472,17 +477,16 @@ $script:FileShellCheckLinuxX64 = 'shellcheck-' + $script:ShellCheckTag + '.linux
 $script:ShellCheckWindowsSha256 = '42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507'
 $script:ShellCheckLinuxX64Sha256 = '11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e'
 # lynx: upstream invisible-island publishes stable 2.9.3 source tarballs only
-# and no current Linux or Windows binary. The Linux row is the third-party
-# ALPack static build from LinuxProativo/StaticHub, version 2.9.2.
+# and no current Linux or Windows binary. The Linux row is the static musl
+# build from thejjw/lynx-static v2.9.3, built from the pinned upstream source.
 $script:DirLynx = 'lynx'
-$script:LynxVersion = '2.9.2'
-$script:LynxBuildTag = 'lynx'
-$script:LynxReleased = '2025-10-17'
-$script:LynxUrlBase = 'https://github.com/LinuxProativo/StaticHub/releases/download/' + $script:LynxBuildTag + '/'
-$script:LynxReleasesUrl = 'https://github.com/LinuxProativo/StaticHub/releases/tag/' + $script:LynxBuildTag
-$script:FileLynxLinuxX64 = 'lynx'
-$script:FileLynxSidecar = 'lynx.sha256'
-$script:LynxLinuxX64Sha256 = '3c736f7a064e21a7f8c6500207e20379f71fa20f3aeaf7549909a7928a8e9489'
+$script:LynxVersion = '2.9.3'
+$script:LynxBuildTag = 'v2.9.3'
+$script:LynxReleased = '2026-12-15'
+$script:LynxUrlBase = 'https://github.com/thejjw/lynx-static/releases/download/' + $script:LynxBuildTag + '/'
+$script:LynxReleasesUrl = 'https://github.com/thejjw/lynx-static/releases/tag/' + $script:LynxBuildTag
+$script:FileLynxLinuxX64 = 'lynx-' + $script:LynxVersion + '-x86_64-linux-musl.tar.gz'
+$script:LynxLinuxX64Sha256 = '3f2829b4eadcd9793bbb282bfba84e09c1c9bc55f3d9e2c6a9a5b678cef8816f'
 # cmatrix: upstream abishekvashok/cmatrix v2.0 publishes a source tarball only.
 # The Linux row is the third-party ALPack static build from StaticHub.
 $script:DirCMatrix = 'cmatrix'
@@ -495,18 +499,16 @@ $script:FileCMatrixLinuxX64 = 'cmatrix'
 $script:FileCMatrixSidecar = 'cmatrix.sha256'
 $script:CMatrixLinuxX64Sha256 = 'e84940fab10e2d8c4955b48a9b4575c0fd1568273b22ade18e0a692706f2b728'
 # bubblewrap: upstream containers/bubblewrap v0.13.1 publishes a source tar.xz
-# only. The Linux row is the third-party ALPack static build from StaticHub,
-# version 0.11.0 (older than upstream).
+# only. The Linux row is the static musl build from thejjw/bubblewrap-static
+# v0.13.1, built from the pinned upstream source.
 $script:DirBwrap = 'bwrap'
-$script:BwrapVersion = '0.11.0'
-$script:BwrapOfficialVersion = '0.13.1'
-$script:BwrapBuildTag = 'bwrap'
-$script:BwrapReleased = '2026-08-08'
-$script:BwrapUrlBase = 'https://github.com/LinuxProativo/StaticHub/releases/download/' + $script:BwrapBuildTag + '/'
-$script:BwrapReleasesUrl = 'https://github.com/LinuxProativo/StaticHub/releases/tag/' + $script:BwrapBuildTag
-$script:FileBwrapLinuxX64 = 'bwrap'
-$script:FileBwrapSidecar = 'bwrap.sha256'
-$script:BwrapLinuxX64Sha256 = '690b7b485dda751109b29df2991014367e3b443a0fe8d1f50e1db08ef2e01299'
+$script:BwrapVersion = '0.13.1'
+$script:BwrapBuildTag = 'v0.13.1'
+$script:BwrapReleased = '2026-12-15'
+$script:BwrapUrlBase = 'https://github.com/thejjw/bubblewrap-static/releases/download/' + $script:BwrapBuildTag + '/'
+$script:BwrapReleasesUrl = 'https://github.com/thejjw/bubblewrap-static/releases/tag/' + $script:BwrapBuildTag
+$script:FileBwrapLinuxX64 = 'bubblewrap-' + $script:BwrapVersion + '-x86_64-linux-musl.tar.gz'
+$script:BwrapLinuxX64Sha256 = 'f6d359b3fa525616cb0309eae2ed6a31145b8a1ddc28bc1080681bfbc86eabfc'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -796,7 +798,7 @@ function Get-TopicReadmeMeta([string]$Topic) {
             [pscustomobject]@{ Package = 'bat'; Version = $script:BatVersion; Released = $script:BatReleased; Source = $script:BatReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Windows x64 MSVC ZIP and Linux x86-64 static musl tarball; both contain bat, docs, completions, and dual license files.' }
         }
         'aria2' {
-            [pscustomobject]@{ Package = 'aria2 (download utility)'; Version = $script:Aria2Version; Released = $script:Aria2Released; Source = ($script:Aria2ReleasesUrl + ' (Windows; upstream) and ' + $script:Aria2LinuxBuildReleasesUrl + ' (Linux static build; unofficial)'); Trust = 'first-download SHA-256 pin matching aria2.org for Windows, plus GitHub asset digest for the unofficial Linux static build; see INTEGRITY'; Note = 'Official Windows x64 ZIP is upstream''s only x86 binary and uses native Windows TLS/system certificate validation (no CA bundle needed; TLSv1.3 does not work). Upstream publishes no Linux binary, so Linux uses the third-party dmesg00 static build with OpenSSL 1.1.1w (end-of-life since 2023-09-11; no public security fixes) and ca-certificates.crt; prefer a distro package for HTTPS when available.' }
+            [pscustomobject]@{ Package = 'aria2 (download utility)'; Version = $script:Aria2Version; Released = $script:Aria2Released; Source = ($script:Aria2ReleasesUrl + ' (Windows; upstream) and ' + $script:Aria2LinuxBuildReleasesUrl + ' (Linux static musl build; thejjw/aria2-static)'); Trust = 'first-download SHA-256 pin matching aria2.org for Windows, plus GitHub asset digest for the thejjw Linux static build; see INTEGRITY'; Note = 'Official Windows x64 ZIP is upstream''s only x86 binary and uses native Windows TLS/system certificate validation (no CA bundle needed; TLSv1.3 does not work). Upstream publishes no Linux binary, so Linux uses the static musl thejjw/aria2-static v1.37.0 build linked with OpenSSL 3.5.10, libssh2, c-ares, sqlite3, expat, and zlib, with ca-certificates.crt and licenses included. A patch makes a missing OpenSSL legacy provider non-fatal, so RC4-based BitTorrent MSE is unavailable; prefer a distro package for HTTPS when available.' }
         }
         'jq' {
             [pscustomobject]@{ Package = 'jq'; Version = $script:JqVersion; Released = $script:JqReleased; Source = $script:JqReleasesUrl; Trust = 'release sha256sum.txt sidecar (saved beside the binaries) plus GitHub asset digest; see INTEGRITY'; Note = 'Official Windows x64 and static Linux x86_64 executables; no extraction; both unsigned.' }
@@ -805,13 +807,13 @@ function Get-TopicReadmeMeta([string]$Topic) {
             [pscustomobject]@{ Package = 'ShellCheck'; Version = $script:ShellCheckVersion; Released = $script:ShellCheckReleased; Source = $script:ShellCheckReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Official Windows x64 ZIP and static Linux x86_64 tar.gz; no checksum file accompanies the release.' }
         }
         'lynx' {
-            [pscustomobject]@{ Package = 'lynx (static Linux build)'; Version = $script:LynxVersion; Released = $script:LynxReleased; Source = $script:LynxReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build by LinuxProativo/StaticHub; upstream lynx 2.9.3 publishes source only, and this build is 2.9.2. Not fully standalone: requires -cfg=<file> or LYNX_CFG (an empty config works for -dump); interactive use also needs TERM/terminfo.' }
+            [pscustomobject]@{ Package = 'lynx (static Linux build)'; Version = $script:LynxVersion; Released = $script:LynxReleased; Source = $script:LynxReleasesUrl; Trust = 'GitHub asset digest for the thejjw/lynx-static build (not an upstream checksum); source tarball pinned in the build repo; see INTEGRITY'; Note = 'Static musl Linux x86_64 build by thejjw/lynx-static from upstream lynx 2.9.3 source; archive includes lynx, lynx.cfg, lynx.lss, ca-certificates.crt, and run-lynx. Not fully standalone via raw binary: requires -cfg=<file> or LYNX_CFG; wrapper sets LYNX_CFG and SSL_CERT_FILE. Interactive use also needs TERM/terminfo; English-only (NLS disabled).' }
         }
         'cmatrix' {
             [pscustomobject]@{ Package = 'cmatrix (static Linux build)'; Version = $script:CMatrixVersion; Released = $script:CMatrixReleased; Source = $script:CMatrixReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build by LinuxProativo/StaticHub; upstream cmatrix v2.0 publishes source only.' }
         }
         'bwrap' {
-            [pscustomobject]@{ Package = 'bubblewrap (static Linux build)'; Version = $script:BwrapVersion; Released = $script:BwrapReleased; Source = $script:BwrapReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build of bubblewrap 0.11.0; upstream 0.13.1 is source-only and this build is older. Needs unprivileged user namespaces or setuid-root; prefer a distro package for security-sensitive sandboxing.' }
+            [pscustomobject]@{ Package = 'bubblewrap (static Linux build)'; Version = $script:BwrapVersion; Released = $script:BwrapReleased; Source = $script:BwrapReleasesUrl; Trust = 'GitHub asset digest for the thejjw/bubblewrap-static build (not an upstream checksum); source tarball pinned in the build repo; see INTEGRITY'; Note = 'Static musl Linux x86_64 build of bubblewrap 0.13.1 by thejjw/bubblewrap-static from upstream source; libcap linked statically and SELinux disabled. Requires unprivileged user namespaces; upstream removed setuid mode in v0.12.0. Prefer a distro package for security-sensitive sandboxing.' }
         }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
@@ -1112,15 +1114,15 @@ LOCAL LLM (OFFLINE)
 
 DOWNLOAD UTILITY (ARIA2)
   content\04-etc\aria2\ carries aria2 1.37.0: the official Windows x64 ZIP
-  (aria2c.exe plus docs) and an unofficial static Linux x86-64 build from
-  dmesg00/aria2-static-builds, because upstream aria2/aria2 publishes no
-  Linux binary. aria2 handles HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink
-  with segmented resumable downloads. The official Windows build uses native
-  Windows TLS/system roots (no CA bundle needed; TLSv1.3 does not work);
-  the third-party Linux static archive links OpenSSL 1.1.1w, which reached
-  end-of-life on 2023-09-11 and gets no public security fixes, and includes
-  ca-certificates.crt; prefer a distro aria2 package for HTTPS when
-  available. The topic README has the commands and integrity notes.
+  (aria2c.exe plus docs) and the static Linux x86-64 musl build from
+  thejjw/aria2-static, because upstream aria2/aria2 publishes no Linux
+  binary. aria2 handles HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink with
+  segmented resumable downloads. The official Windows build uses native
+  Windows TLS/system roots (no CA bundle needed; TLSv1.3 does not work); the
+  Linux static archive links OpenSSL 3.5.10, includes ca-certificates.crt,
+  licenses, and build notes, and makes a missing legacy provider non-fatal
+  (RC4 BitTorrent MSE unavailable). Prefer a distro aria2 package for HTTPS
+  when available. The topic README has the commands and integrity notes.
 
 JSON PROCESSOR (JQ)
   content\04-etc\jq\ carries official jq 1.8.2 Windows x64 and static Linux
@@ -1133,21 +1135,23 @@ SHELL LINTER (SHELLCHECK)
   analyze shell scripts; GPL-3.0 license; no installer.
 
 TEXT BROWSER (LYNX)
-  content\04-etc\lynx\ carries a third-party StaticHub static Linux x86-64
-  lynx 2.9.2. Upstream lynx stable 2.9.3 publishes source tarballs only and
-  the official site has no current Linux or Windows binary; this build is
-  older than 2.9.3 and links OpenSSL 3.5.1. It is not fully standalone:
-  pass -cfg=<file> or set LYNX_CFG, or it exits 1 looking for
-  /etc/lynx/lynx.cfg; an empty config file is enough for -dump from local
-  files and HTTPS. Verify the .sha256 sidecar or prefer a distro package.
+  content\04-etc\lynx\ carries the static Linux x86-64 musl lynx 2.9.3 build
+  from thejjw/lynx-static. Upstream lynx stable 2.9.3 publishes source
+  tarballs only and the official site has no current Linux or Windows
+  binary. The archive includes lynx, lynx.cfg, lynx.lss, ca-certificates.crt,
+  and run-lynx; the wrapper sets LYNX_CFG and SSL_CERT_FILE. The raw binary
+  still needs -cfg=<file> or LYNX_CFG or it exits 1 looking for
+  /etc/lynx/lynx.cfg; interactive use also needs TERM and terminfo. Verify
+  the hash or prefer a distro package for regular use.
 
 TERMINAL TOOLS (CMATRIX, BUBBLEWRAP)
   content\04-etc\cmatrix\ carries the third-party StaticHub static cmatrix
   2.0 (upstream publishes source only) for the terminal Matrix animation.
-  content\04-etc\bwrap\ carries the third-party StaticHub static bubblewrap
-  0.11.0; upstream bubblewrap is 0.13.1 and source-only, so this build is
-  older and security-sensitive: bwrap needs unprivileged user namespaces or
-  a root-owned setuid installation, and a distro package is preferable.
+  content\04-etc\bwrap\ carries the static Linux x86-64 musl bubblewrap
+  0.13.1 build from thejjw/bubblewrap-static. Upstream bubblewrap is
+  0.13.1 and source-only; setuid mode was removed in v0.12.0, so bwrap
+  needs unprivileged user namespaces and this build uses no setuid or file
+  capabilities. A distro package is preferable for security-sensitive use.
 
 ARCHIVE TOOL (BSDTAR)
   content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
@@ -2420,7 +2424,7 @@ INTEGRITY
 
 # Offline aria2 sheet for content\04-etc\aria2\. The Windows ZIP is the
 # official aria2/aria2 asset; upstream publishes no Linux binary, so the
-# Linux tarball is the labeled third-party dmesg00 static build.
+# Linux tarball is the static musl build from thejjw/aria2-static.
 function Get-Aria2ReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
     $text = @'
@@ -2435,14 +2439,14 @@ FILES
               (5,649,408 bytes, unsigned) plus AUTHORS, ChangeLog, COPYING,
               LICENSE.OpenSSL, NEWS, README.html, and README.mingw.
   AZLNFILE
-              Unofficial static Linux x86-64 build by dmesg00
-              (aria2-static-builds v1.37.0, 4,317,451 bytes): extracts
-              aria2-AZVERSION-linux-gnu-64bit-build1/aria2c (9,666,624
-              bytes, statically linked ELF, stripped), ca-certificates.crt,
-              Makefile, man-aria2c, README docs, AUTHORS, ChangeLog, COPYING,
-              and LICENSE.OpenSSL. Upstream aria2 AZVERSION publishes no
-              Linux binary; this third-party build is included so Linux also
-              has a runnable aria2c and is not an upstream artifact.
+              Static musl Linux x86-64 build from thejjw/aria2-static
+              v1.37.0 (5,179,522 bytes): extracts
+              aria2-AZVERSION-x86_64-linux-musl/aria2c (static-pie linked,
+              stripped), ca-certificates.crt, COPYING, LICENSE.OpenSSL,
+              README.rst, README.txt, version.txt, build-packages.txt, and
+              licenses/. Upstream aria2 AZVERSION publishes no Linux binary;
+              this build is made from the upstream source tarball in the
+              build repository and is not an upstream artifact.
 
 WINDOWS
     Expand-Archive .\AZWINFILE -DestinationPath .\aria2
@@ -2458,33 +2462,34 @@ WINDOWS
   release.
 
 LINUX
-    tar -xjf AZLNFILE
-    chmod +x aria2-AZVERSION-linux-gnu-64bit-build1/aria2c
-    ./aria2-AZVERSION-linux-gnu-64bit-build1/aria2c --version
-    ./aria2-AZVERSION-linux-gnu-64bit-build1/aria2c -x 8 -s 8 -k 1M https://example.com/file.iso
-  The Linux binary is a statically linked, stripped ELF (no shared
-  libraries). The archive includes ca-certificates.crt; if a minimal Linux
-  live image lacks system certificates, pass
-  --ca-certificate=./aria2-AZVERSION-linux-gnu-64bit-build1/ca-certificates.crt.
-  SECURITY CAVEAT: aria2c --version shows OpenSSL/1.1.1w in this third-party
-  build. The OpenSSL 1.1.1 series reached end-of-life on 2023-09-11 and gets
-  no public security fixes. Prefer a distro aria2 package for HTTPS when
-  one is available; treat this static archive as an offline fallback.
+    tar -xzf AZLNFILE
+    chmod +x aria2-AZVERSION-x86_64-linux-musl/aria2c
+    ./aria2-AZVERSION-x86_64-linux-musl/aria2c --version
+    ./aria2-AZVERSION-x86_64-linux-musl/aria2c -x 8 -s 8 -k 1M https://example.com/file.iso
+  The Linux binary is a static-pie linked, stripped ELF (no shared
+  libraries, built on linux-musl with OpenSSL 3.5.10, libssh2 1.11.1,
+  c-ares 1.34.9, SQLite 3.54.1, expat 2.11.0, and zlib 1.4). The archive
+  includes ca-certificates.crt; if a minimal Linux live image lacks system
+  certificates, pass
+  --ca-certificate=./aria2-AZVERSION-x86_64-linux-musl/ca-certificates.crt.
+  PATCH NOTE: the build makes a missing OpenSSL legacy provider non-fatal.
+  Static OpenSSL does not include the loadable legacy.so module, so
+  RC4-based BitTorrent MSE encryption is unavailable; HTTPS, SFTP, Metalink,
+  and normal downloads work. Prefer a distro aria2 package for HTTPS when
+  one is available; this static archive is useful for live media.
   Copy the archive or binary to a Linux filesystem first on exFAT or FAT
-  USB media because those filesystems cannot store the executable bit. The
-  archive includes a Makefile for make install when a system install is
-  wanted.
+  USB media because those filesystems cannot store the executable bit.
 
 NOTES
   - The Windows ZIP is the official aria2/aria2 release artifact: a
     mingw-w64 static build whose README.mingw lists gmp, expat, sqlite,
     zlib, c-ares, and libssh2 and no OpenSSL/GnuTLS; it uses native Windows
-    TLS. The Linux tarball is the third-party dmesg00/aria2-static-builds
-    v1.37.0 build from the same 1.37.0 source, with OpenSSL 1.1.1w,
-    libssh2, c-ares, sqlite3, and expat; upstream publishes no Linux binary
-    at all. Its OpenSSL/1.1.1w is end-of-life since 2023-09-11 with no
-    public security fixes, so prefer a distro aria2 package for HTTPS when
-    available and treat the static build as an offline fallback.
+    TLS. The Linux tarball is the static musl build from thejjw/aria2-static
+    v1.37.0, built from the pinned upstream source tarball on GitHub Actions
+    with OpenSSL 3.5.10, libssh2, c-ares, sqlite3, expat, and zlib. The
+    upstream project publishes no Linux binary at all.
+  - The Linux archive also carries the dependency license texts under
+    licenses/, COPYING, LICENSE.OpenSSL, build-packages.txt, and version.txt.
   - aria2 supports HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink. -x/-s
     set parallel connections, -k sets a split size, and --dir sets the
     output folder; run aria2c --help for the full options.
@@ -2502,8 +2507,9 @@ INTEGRITY
   checksum file; the Windows pin is a first-download SHA-256 (2026-12-15)
   that matches the hash published by aria2.org/install/windows (from the
   winget package manifest). The Linux pin is the GitHub asset digest of the
-  third-party dmesg00 v1.37.0 release; it is not an aria2 upstream checksum
-  or signature.
+  thejjw/aria2-static v1.37.0 release; it is not an aria2 upstream checksum
+  or signature. The build release also carries SHA256SUMS and the upstream
+  source tarball.
   Official release page: AZRELEASEURL
   Linux static build page: AZBUILDURL
 '@
@@ -2621,8 +2627,8 @@ INTEGRITY
     return Add-TopicReadmeHeader -Text $text.Replace('SCWINFILE', $script:FileShellCheckWindows).Replace('SCLINFILE', $script:FileShellCheckLinuxX64).Replace('SCWINSHA', $script:ShellCheckWindowsSha256).Replace('SCLINSHA', $script:ShellCheckLinuxX64Sha256).Replace('SCVER', $script:ShellCheckVersion).Replace('SCRELEASEURL', $script:ShellCheckReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'shellcheck') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline lynx sheet for content\04-etc\lynx\: the third-party StaticHub
-# static Linux build (upstream publishes source only).
+# Offline lynx sheet for content\04-etc\lynx\: the static musl build from
+# thejjw/lynx-static (upstream publishes source only).
 function Get-LynxReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
     $text = @'
@@ -2632,62 +2638,72 @@ LYNX - TEXT-MODE WEB BROWSER (STATIC LINUX BUILD)
 
 FILE
   LYNXFILE
-              Third-party statically linked Linux x86-64 lynx LYNXVER
-              (6,673,120 bytes, stripped; built on linux-musl with OpenSSL
-              3.5.1 and ncurses 6.5). The release also ships LYNXSIDECAR,
-              saved beside it.
+              Static musl Linux x86-64 lynx LYNXVER build from
+              thejjw/lynx-static (3,388,711 bytes; tar.gz). It extracts
+              lynx-LYNXVER-x86_64-linux-musl/ containing lynx (static-pie
+              linked, stripped), lynx.cfg, lynx.lss, ca-certificates.crt,
+              run-lynx, COPYING, licenses/, build-packages.txt, and
+              version.txt. Built on linux-musl with OpenSSL 3.5.10 and
+              ncursesw 6.6.
 
 UPSTREAM AND TRUST
   The official Lynx site (lynx.invisible-island.net) publishes stable
   upstream 2.9.3 as source tarballs only and has no current Linux or
   Windows binary; the Win32 builds it mentions are external or archived.
-  This executable is the third-party ALPack static build published by
-  LinuxProativo/StaticHub on LYNXRELEASEURL; it is lynx LYNXVER, older than
-  upstream 2.9.3. It is not an upstream artifact or checksum; verify the
-  SHA-256 before running it, and prefer a distro package for regular use.
-  Not fully standalone: it needs a readable config file.
+  This archive is the static musl build by thejjw/lynx-static from that
+  upstream source tarball, published on LYNXRELEASEURL. It is not an
+  upstream artifact or checksum; verify the SHA-256 before running it, and
+  prefer a distro package for regular use. The release also carries
+  SHA256SUMS and the upstream source tarball.
 
 CONFIG REQUIREMENT
-  Without -cfg=<file> or LYNX_CFG, this build exits 1 with:
+  The raw LYNXFILE binary is not fully standalone: without -cfg=<file> or
+  LYNX_CFG it exits 1 with:
     Configuration file "/etc/lynx/lynx.cfg" is not available.
-  Create an empty config file (for example : > lynx.cfg) or point at an
-  existing lynx.cfg, then pass it with -cfg=<file> or set LYNX_CFG:
-    echo '<html><body>local-dump-ok</body></html>' > test.html
-    : > lynx.cfg
-    ./LYNXFILE -cfg=./lynx.cfg -dump test.html
-    ./LYNXFILE -cfg=./lynx.cfg -dump https://example.com/
-    LYNX_CFG=./lynx.cfg ./LYNXFILE -dump https://example.com/
-  Verified locally on 2026-12-15 with the pinned binary: without a config
-  it exited 1 as shown; with a zero-byte config both -dump commands exited
-  0 and printed the local HTML text and the example.com page. An empty
-  config has no site-specific defaults; interactive browsing also needs
-  TERM and terminfo, so use a real lynx.cfg or a distro package if needed.
+  The archive includes lynx.cfg and ca-certificates.crt. Use the run-lynx
+  wrapper, which sets LYNX_CFG and SSL_CERT_FILE from this directory when
+  those variables are unset:
+    tar -xzf LYNXFILE
+    cd lynx-LYNXVER-x86_64-linux-musl
+    chmod +x lynx run-lynx
+    printf '<html><body><p>local-dump-ok</p></body></html>\n' > test.html
+    ./run-lynx -dump test.html
+    ./run-lynx -dump https://example.com/
+  Or call the raw binary with an explicit config:
+    ./lynx -cfg=./lynx.cfg -dump https://example.com/
+    LYNX_CFG=./lynx.cfg ./lynx -dump https://example.com/
+  Verified locally on 2026-12-15 with the built archive: the wrapper
+  dumped a local HTML file and https://example.com/ successfully; the raw
+  binary without a config exits 1 as shown. Interactive browsing also needs
+  TERM and terminfo; use a real lynx.cfg or a distro package if needed.
 
 LINUX
-    chmod +x LYNXFILE
-    ./LYNXFILE -version
-    ./LYNXFILE -cfg=./lynx.cfg https://example.com/
-  Copy it to ~/.local/bin/lynx or /usr/local/bin/lynx on a Linux filesystem;
-  exFAT or FAT cannot store the executable bit. It needs a terminal with
-  TERM and terminfo set for interactive use; lynx -help lists options.
+    cd lynx-LYNXVER-x86_64-linux-musl
+    ./run-lynx -version
+    ./run-lynx https://example.com/
+  Copy the archive or binaries to a Linux filesystem first; exFAT or FAT
+  cannot store the executable bit. The build disables NLS (English messages
+  only) and uses wide-character ncurses; lynx -help lists options.
 
 NOTES
   - Lynx is a text-mode web browser; it supports HTTP/HTTPS, FTP, gopher,
     local files, and keyboard navigation.
   - Upstream license: GNU General Public License version 2; the static
-    build links OpenSSL 3.5.1 (Apache-2.0) and ncurses 6.5.
+    build links OpenSSL 3.5.10 (Apache-2.0) and ncursesw 6.6. License
+    texts are included in COPYING and licenses/.
   - The binary is unsigned; verify the hash below.
 
 INTEGRITY
     LYNXFILE  LYNXHASH
-    LYNXSIDECAR
-  The sidecar is a sha256sum-style line for LYNXFILE; the pinned value
-  matches both it and the GitHub asset digest:
+  The pinned value is the GitHub release asset digest for the
+  thejjw/lynx-static build (there is no sidecar file):
     Get-FileHash .\LYNXFILE -Algorithm SHA256
     sha256sum ./LYNXFILE
+  The release also carries SHA256SUMS and the upstream source tarball
+  (SHA-256 174b7f2866a60f3247ba75f5c7dbb10b124aede4a1359312de15f3bfebd2050f).
   Release page: LYNXRELEASEURL
 '@
-    return Add-TopicReadmeHeader -Text $text.Replace('LYNXFILE', $script:FileLynxLinuxX64).Replace('LYNXHASH', $script:LynxLinuxX64Sha256).Replace('LYNXSIDECAR', $script:FileLynxSidecar).Replace('LYNXVER', $script:LynxVersion).Replace('LYNXRELEASEURL', $script:LynxReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'lynx') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    return Add-TopicReadmeHeader -Text $text.Replace('LYNXFILE', $script:FileLynxLinuxX64).Replace('LYNXHASH', $script:LynxLinuxX64Sha256).Replace('LYNXVER', $script:LynxVersion).Replace('LYNXRELEASEURL', $script:LynxReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'lynx') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline cmatrix sheet for content\04-etc\cmatrix\: the third-party StaticHub
@@ -2739,8 +2755,8 @@ INTEGRITY
     return Add-TopicReadmeHeader -Text $text.Replace('CMFILE', $script:FileCMatrixLinuxX64).Replace('CMHASH', $script:CMatrixLinuxX64Sha256).Replace('CMSIDECAR', $script:FileCMatrixSidecar).Replace('CMVER', $script:CMatrixVersion).Replace('CMRELEASEURL', $script:CMatrixReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'cmatrix') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
-# Offline bubblewrap sheet for content\04-etc\bwrap\: the third-party
-# StaticHub static Linux build (upstream publishes source only).
+# Offline bubblewrap sheet for content\04-etc\bwrap\: the static musl build
+# from thejjw/bubblewrap-static (upstream publishes source only).
 function Get-BwrapReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
     $text = @'
@@ -2750,49 +2766,57 @@ BUBBLEWRAP - UNPRIVILEGED SANDBOX HELPER (STATIC LINUX BUILD)
 
 FILE
   BWPFILE
-              Third-party statically linked Linux x86-64 bubblewrap
-              BWPVER (137,608 bytes, stripped). The release also ships
-              BWPSIDECAR, saved beside it.
+              Static musl Linux x86-64 bubblewrap BWPVER build from
+              thejjw/bubblewrap-static (101,620 bytes; tar.gz). It extracts
+              bubblewrap-BWPVER-x86_64-linux-musl/ containing bwrap
+              (static-pie linked, stripped), COPYING, COPYING.LIB, licenses/,
+              build-packages.txt, and version.txt. Built with libcap 2.78
+              linked statically and SELinux disabled.
 
 UPSTREAM AND SECURITY CAVEAT
-  Upstream containers/bubblewrap latest release is BWPOFFICIAL and
-  publishes a source tar.xz only (no official binary). This executable is
-  the third-party ALPack static build published by LinuxProativo/StaticHub
-  on BWPRELEASEURL; it is bubblewrap BWPVER, older than upstream
-  BWPOFFICIAL, and is not an upstream artifact or checksum. bubblewrap is
-  security-sensitive: prefer a distro package, and verify the SHA-256
-  before trusting this binary.
+  Upstream containers/bubblewrap releases BWPVER as source only (no
+  official binary). This executable is the static musl build made by
+  thejjw/bubblewrap-static from that upstream source tarball and published
+  on BWPRELEASEURL; it is not an upstream artifact or checksum. bubblewrap
+  is security-sensitive: prefer a distro package, and verify the SHA-256
+  before trusting this binary. The release also carries SHA256SUMS and the
+  upstream source tarball.
 
 RUNNING BWRAP
-  Running bwrap needs either unprivileged user namespaces enabled in the
-  kernel or a root-owned setuid bwrap installation. A copy on exFAT or FAT
-  cannot carry the setuid bit; only set setuid on a root-owned copy you
-  verified. For a quick check:
-    chmod +x BWPFILE
-    ./BWPFILE --version
-    ./BWPFILE --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent /bin/sh
-  The example may fail with Operation not permitted where user namespaces
-  are disabled; use a distro package or a setuid-root installation there.
-  Copy the binary to a Linux filesystem before running it.
+  Running bwrap requires unprivileged user namespaces enabled in the
+  kernel. Upstream removed setuid mode in v0.12.0, and this build uses no
+  setuid bit or file capabilities. For a quick check:
+    tar -xzf BWPFILE
+    cd bubblewrap-BWPVER-x86_64-linux-musl
+    chmod +x bwrap
+    ./bwrap --version
+    ./bwrap --unshare-user --unshare-pid --unshare-uts --unshare-ipc --ro-bind / / /bin/true
+  Where user namespaces are disabled, bwrap fails with Operation not
+  permitted or a uid-map permission error; use a distro package or enable
+  user namespaces as appropriate. A full --unshare-all also tries to bring
+  up a network namespace, which some restricted environments reject; drop
+  network isolation for the basic smoke test if needed. Copy the binary to
+  a Linux filesystem before running it.
 
 NOTES
   - bubblewrap runs commands in a sandbox using Linux namespaces and
     common sandbox filesystem bindings; run bwrap --help for the command
-    line. Version 0.11.0 may lack fixes present in upstream 0.13.1.
+    line. This archive is bubblewrap BWPVER, the current upstream release.
   - Upstream license: GNU Lesser General Public License version 2.1 or
-    later (LGPL-2.1-or-later).
+    later (LGPL-2.1-or-later); COPYING and COPYING.LIB are included.
   - The binary is unsigned; verify the hash below.
 
 INTEGRITY
     BWPFILE  BWPHASH
-    BWPSIDECAR
-  The sidecar is a sha256sum-style line for BWPFILE; the pinned value
-  matches both it and the GitHub asset digest:
+  The pinned value is the GitHub release asset digest for the
+  thejjw/bubblewrap-static build (there is no sidecar file):
     Get-FileHash .\BWPFILE -Algorithm SHA256
     sha256sum ./BWPFILE
+  The release also carries SHA256SUMS and the upstream source tarball
+  (SHA-256 b5cdc362b4bbe8906318ec68418de1fb050a8c6701534a81c0e94088ad74c22e).
   Release page: BWPRELEASEURL
 '@
-    return Add-TopicReadmeHeader -Text $text.Replace('BWPFILE', $script:FileBwrapLinuxX64).Replace('BWPHASH', $script:BwrapLinuxX64Sha256).Replace('BWPSIDECAR', $script:FileBwrapSidecar).Replace('BWPVER', $script:BwrapVersion).Replace('BWPOFFICIAL', $script:BwrapOfficialVersion).Replace('BWPRELEASEURL', $script:BwrapReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'bwrap') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    return Add-TopicReadmeHeader -Text $text.Replace('BWPFILE', $script:FileBwrapLinuxX64).Replace('BWPHASH', $script:BwrapLinuxX64Sha256).Replace('BWPVER', $script:BwrapVersion).Replace('BWPRELEASEURL', $script:BwrapReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'bwrap') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
@@ -4252,15 +4276,16 @@ function Get-RecoveryCatalog {
         # shellcheck: official Windows ZIP and static Linux tar.gz.
         [pscustomobject]@{ Name = ('ShellCheck ' + $script:ShellCheckVersion + ' Windows x64'); Category = '04-etc\shellcheck'; FileName = $script:FileShellCheckWindows; Url = ($script:ShellCheckUrlBase + $script:FileShellCheckWindows); AlternateUrl = ''; Hash = $script:ShellCheckWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'ShellCheck 0.12.0 shell script static analyzer for Windows x64 (official ZIP): extracts shellcheck.exe (7,815,168 bytes, unsigned), README.txt, LICENSE.txt, and shellcheck.1 at the archive root; no installer; GPL-3.0.'; Released = 'Version 0.12.0, December 2026 (GitHub release published 2026-12-03; 2,061,605 bytes; unsigned).'; SizeNote = 'About 2.0 MB (shellcheck.exe 7,815,168 bytes uncompressed).'; Check = ('GitHub release asset digest (koalaman/shellcheck ' + $script:ShellCheckTag + '), a platform digest and not a publisher-signed checksum; the release publishes no checksum file. The executable is unsigned. Download ' + $script:ShellCheckUrlBase + $script:FileShellCheckWindows + ' into content\04-etc\shellcheck\ by hand; the next run verifies it against the pinned hash and skips it.') },
         [pscustomobject]@{ Name = ('ShellCheck ' + $script:ShellCheckVersion + ' Linux x64 (static)'); Category = '04-etc\shellcheck'; FileName = $script:FileShellCheckLinuxX64; Url = ($script:ShellCheckUrlBase + $script:FileShellCheckLinuxX64); AlternateUrl = ''; Hash = $script:ShellCheckLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'ShellCheck 0.12.0 shell script static analyzer for Linux x86-64 (official .tar.gz): extracts a statically linked stripped shellcheck (8,360,400 bytes), README.txt, LICENSE.txt, and shellcheck.1 under shellcheck-v0.12.0/; no installer; GPL-3.0.'; Released = 'Version 0.12.0, December 2026 (GitHub release published 2026-12-03; 2,030,480 bytes; unsigned).'; SizeNote = 'About 1.9 MB (shellcheck 8,360,400 bytes uncompressed).'; Check = ('GitHub release asset digest (koalaman/shellcheck ' + $script:ShellCheckTag + '), a platform digest and not a publisher-signed checksum; the release publishes no checksum file. The binary is unsigned. Download ' + $script:ShellCheckUrlBase + $script:FileShellCheckLinuxX64 + ' into content\04-etc\shellcheck\ by hand; the next run verifies it against the pinned hash and skips it.') },
-        # lynx/cmatrix/bwrap: third-party StaticHub static Linux builds because
-        # upstreams publish source only. Sidecars are saved beside the binaries.
-        [pscustomobject]@{ Name = ('lynx ' + $script:LynxVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\lynx'; FileName = $script:FileLynxLinuxX64; Url = ($script:LynxUrlBase + $script:FileLynxLinuxX64); AlternateUrl = ''; Hash = $script:LynxLinuxX64Sha256; SidecarUrl = ($script:LynxUrlBase + $script:FileLynxSidecar); SidecarName = $script:FileLynxSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'lynx 2.9.2 text-mode web browser for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub; upstream lynx 2.9.3 is source-only): one statically linked stripped ELF built on linux-musl with OpenSSL 3.5.1 and ncurses 6.5; version 2.9.2 is older than upstream stable 2.9.3; verify before trusting it; GPL-2.0. Not fully standalone: without -cfg=<file> or LYNX_CFG it exits 1 looking for /etc/lynx/lynx.cfg; an empty config file works for -dump on local files and HTTPS, while interactive use also needs TERM and terminfo.'; Released = 'Version 2.9.2 (31 May 2024); StaticHub build published 2025-10-17 (6,673,120 bytes; unsigned; built 2025-07-05).'; SizeNote = 'About 6.4 MB (6,673,120 bytes).'; Check = ('Official lynx/invisible-island stable 2.9.3 publishes source tarballs only, with no current Linux or Windows binary; this is the third-party LinuxProativo/StaticHub static build (not an upstream artifact). Its ' + $script:FileLynxSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. It requires -cfg=<file> or LYNX_CFG: without it lynx exits 1 with Configuration file "/etc/lynx/lynx.cfg" is not available; a zero-byte config file made lynx -dump work locally for a local HTML file and https://example.com/ (verified 2026-12-15). Download ' + $script:LynxUrlBase + $script:FileLynxLinuxX64 + ' into content\04-etc\lynx\ by hand as lynx; the next run verifies it against the pinned hash and skips it.') },
+        # lynx/cmatrix/bwrap: upstreams publish source only. cmatrix is the
+        # third-party StaticHub build; lynx and bwrap are thejjw static musl
+        # builds made from pinned upstream source via GitHub Actions.
+        [pscustomobject]@{ Name = ('lynx ' + $script:LynxVersion + ' Linux x64 (static musl; thejjw build)'); Category = '04-etc\lynx'; FileName = $script:FileLynxLinuxX64; Url = ($script:LynxUrlBase + $script:FileLynxLinuxX64); AlternateUrl = ''; Hash = $script:LynxLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'lynx 2.9.3 text-mode web browser for Linux x86-64 (static musl build by thejjw/lynx-static from the upstream source tarball): static-pie stripped ELF with OpenSSL 3.5.10 and ncursesw 6.6; archive contains lynx, lynx.cfg, lynx.lss, ca-certificates.crt, run-lynx wrapper, licenses, and build notes; GPL-2.0. Not fully standalone: the raw binary requires -cfg=<file> or LYNX_CFG (it exits 1 looking for /etc/lynx/lynx.cfg otherwise); run-lynx sets LYNX_CFG and SSL_CERT_FILE from the archive. Interactive use also needs TERM and terminfo; NLS is disabled (English messages only).'; Released = 'Version 2.9.3 (26 May 2026); thejjw/lynx-static build published 2026-12-15 (3,388,711 bytes; unsigned; built against Alpine 3.24).'; SizeNote = 'About 3.2 MB (3,388,711 bytes).'; Check = ('Official lynx/invisible-island stable 2.9.3 publishes source tarballs only, with no current Linux or Windows binary; this is the static musl build from thejjw/lynx-static v2.9.3, made from the pinned upstream source tarball (SHA-256 174b7f2866a60f3247ba75f5c7dbb10b124aede4a1359312de15f3bfebd2050f). Its GitHub release asset digest is the pinned SHA-256; the release carries SHA256SUMS and the upstream source tarball, and the binary is unsigned. It requires -cfg=<file> or LYNX_CFG: without it lynx exits 1 with Configuration file "/etc/lynx/lynx.cfg" is not available; the archive includes lynx.cfg, ca-certificates.crt, and run-lynx, which sets LYNX_CFG and SSL_CERT_FILE (verified with the built archive for local and HTTPS -dump). Interactive use needs TERM and terminfo. Download ' + $script:LynxUrlBase + $script:FileLynxLinuxX64 + ' into content\04-etc\lynx\ by hand as ' + $script:FileLynxLinuxX64 + '; the next run verifies it against the pinned hash and skips it.') },
         [pscustomobject]@{ Name = ('cmatrix ' + $script:CMatrixVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\cmatrix'; FileName = $script:FileCMatrixLinuxX64; Url = ($script:CMatrixUrlBase + $script:FileCMatrixLinuxX64); AlternateUrl = ''; Hash = $script:CMatrixLinuxX64Sha256; SidecarUrl = ($script:CMatrixUrlBase + $script:FileCMatrixSidecar); SidecarName = $script:FileCMatrixSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'cmatrix 2.0 terminal Matrix animation for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub; upstream cmatrix v2.0 publishes source only): one statically linked stripped ELF compiled 2026-04-22; interactive ncurses animation; verify before trusting it; GPL-3.0.'; Released = 'Version 2.0 (binary compiled 2026-04-22); StaticHub release published 2026-08-08 (314,920 bytes; unsigned).'; SizeNote = 'About 315 KB (314,920 bytes).'; Check = ('Upstream abishekvashok/cmatrix v2.0 publishes a source tarball only; this is the third-party LinuxProativo/StaticHub static build (not an upstream artifact). Its ' + $script:FileCMatrixSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Download ' + $script:CMatrixUrlBase + $script:FileCMatrixLinuxX64 + ' into content\04-etc\cmatrix\ by hand as cmatrix; the next run verifies it against the pinned hash and skips it.') },
-        [pscustomobject]@{ Name = ('bubblewrap ' + $script:BwrapVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\bwrap'; FileName = $script:FileBwrapLinuxX64; Url = ($script:BwrapUrlBase + $script:FileBwrapLinuxX64); AlternateUrl = ''; Hash = $script:BwrapLinuxX64Sha256; SidecarUrl = ($script:BwrapUrlBase + $script:FileBwrapSidecar); SidecarName = $script:FileBwrapSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bubblewrap 0.11.0 unprivileged sandbox helper for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub): one statically linked stripped ELF; upstream containers/bubblewrap latest release 0.13.1 publishes source only and this static build is older (0.11.0). Running bwrap needs unprivileged user namespaces enabled or a root-owned setuid installation; prefer a distro package for security-sensitive sandboxing and verify this third-party build before trusting it; LGPL-2.1-or-later.'; Released = 'Version 0.11.0; StaticHub release published 2026-08-08 (137,608 bytes; unsigned).'; SizeNote = 'About 134 KB (137,608 bytes).'; Check = ('Upstream containers/bubblewrap v0.13.1 publishes source tar.xz only; this is the third-party LinuxProativo/StaticHub static build of bubblewrap 0.11.0 (older than upstream 0.13.1) and is not an upstream artifact. Its ' + $script:FileBwrapSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Requires unprivileged user namespaces or setuid-root; prefer a distro package for security-sensitive use. Download ' + $script:BwrapUrlBase + $script:FileBwrapLinuxX64 + ' into content\04-etc\bwrap\ by hand as bwrap; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('bubblewrap ' + $script:BwrapVersion + ' Linux x64 (static musl; thejjw build)'); Category = '04-etc\bwrap'; FileName = $script:FileBwrapLinuxX64; Url = ($script:BwrapUrlBase + $script:FileBwrapLinuxX64); AlternateUrl = ''; Hash = $script:BwrapLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bubblewrap 0.13.1 unprivileged sandbox helper for Linux x86-64 (static musl build by thejjw/bubblewrap-static from the upstream source tarball): static-pie stripped ELF with libcap 2.78 statically linked, SELinux disabled; archive contains bwrap, COPYING/COPYING.LIB, licenses, and build notes; LGPL-2.1-or-later. Running bwrap requires unprivileged user namespaces enabled in the kernel; upstream removed setuid mode in v0.12.0, so this build uses no setuid or file capabilities. Prefer a distro package for security-sensitive sandboxing.'; Released = 'Version 0.13.1 (upstream release 2026-10-14); thejjw/bubblewrap-static build published 2026-12-15 (101,620 bytes; unsigned; built against Alpine 3.24).'; SizeNote = 'About 99 KB (101,620 bytes).'; Check = ('Upstream containers/bubblewrap v0.13.1 publishes source only; this is the static musl build from thejjw/bubblewrap-static v0.13.1, made from the pinned upstream source tarball (SHA-256 b5cdc362b4bbe8906318ec68418de1fb050a8c6701534a81c0e94088ad74c22e). Its GitHub release asset digest is the pinned SHA-256; the release carries SHA256SUMS and the upstream source tarball, and the binary is unsigned. Requires unprivileged user namespaces; setuid mode was removed upstream in v0.12.0 and this build uses no setuid or file capabilities. Prefer a distro package for security-sensitive sandboxing. Download ' + $script:BwrapUrlBase + $script:FileBwrapLinuxX64 + ' into content\04-etc\bwrap\ by hand as ' + $script:FileBwrapLinuxX64 + '; the next run verifies it against the pinned hash and skips it.') },
         # aria2: official Windows x64 ZIP from aria2/aria2; upstream has no
-        # Linux binary, so the Linux row is the unofficial dmesg00 static build.
+        # Linux binary, so the Linux row is the static musl thejjw/aria2-static build.
         [pscustomobject]@{ Name = ('aria2 ' + $script:Aria2Version + ' Windows x64 (official ZIP)'); Category = '04-etc\aria2'; FileName = $script:FileAria2Windows; Url = ($script:Aria2UrlBase + $script:FileAria2Windows); AlternateUrl = ''; Hash = $script:Aria2WindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'aria2 1.37.0 multi-protocol download utility for Windows x64 (official GitHub ZIP): HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink with resumable segmented downloads; one aria2c.exe plus documentation; unsigned. HTTPS uses native Windows TLS and system certificate validation (no CA bundle needed); the bundled README.mingw notes TLSv1.3 does not work, --daemon does not work, and a second Ctrl-C kills the process immediately.'; Released = 'Version 1.37.0, November 2023 (upstream GitHub release published 2023-11-15; 2,475,379 bytes; unsigned).'; SizeNote = 'About 2.4 MB (aria2c.exe 5,649,408 bytes uncompressed).'; Check = 'aria2/aria2 release-1.37.0 ships no checksum file and predates GitHub asset digests; this is a first-download SHA-256 pin (2026-12-15) that matches the hash published by aria2.org/install/windows from the winget package manifest. The official build needs no CA bundle for HTTPS (native Windows TLS; TLSv1.3 does not work). The ZIP is unsigned. Download https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip into content\04-etc\aria2\ by hand as aria2-1.37.0-win-64bit-build1.zip; the next run verifies it against the pinned hash and skips it.' },
-        [pscustomobject]@{ Name = ('aria2 ' + $script:Aria2Version + ' Linux x64 (static; third-party build)'); Category = '04-etc\aria2'; FileName = $script:FileAria2LinuxX64; Url = ($script:Aria2LinuxBuildUrlBase + $script:FileAria2LinuxX64); AlternateUrl = ''; Hash = $script:Aria2LinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'aria2 1.37.0 multi-protocol download utility for Linux x86-64 (unofficial static build by dmesg00/aria2-static-builds v1.37.0): HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink; statically linked ELF with OpenSSL 1.1.1w, libssh2, c-ares, sqlite3, and expat; archive includes ca-certificates.crt and docs. Upstream aria2/aria2 publishes no Linux binary; verify this third-party build before trusting it. OpenSSL 1.1.1w is end-of-life (the 1.1.1 series reached EOL on 2023-09-11 and gets no public security fixes); prefer a distro aria2 package for HTTPS when available.'; Released = 'Version 1.37.0; dmesg00 static build v1.37.0 published 2025-08-07 (upstream source released 2023-11-15; 4,317,451 bytes; unsigned).'; SizeNote = 'About 4.1 MB (aria2c 9,666,624 bytes uncompressed).'; Check = 'Upstream aria2/aria2 release-1.37.0 has no Linux binary; this is the third-party dmesg00/aria2-static-builds v1.37.0 Linux x86-64 build. Its GitHub asset digest is the pinned SHA-256 (a platform digest, not an aria2 upstream checksum or signature; the dmesg00 release publishes no sidecar). The included OpenSSL/1.1.1w (shown by aria2c --version) is end-of-life since 2023-09-11 with no public security fixes; treat this static build as an offline fallback and prefer a distro aria2 package for HTTPS when available. Download https://github.com/dmesg00/aria2-static-builds/releases/download/v1.37.0/aria2-1.37.0-linux-gnu-64bit-build1.tar.bz2 into content\04-etc\aria2\ by hand as aria2-1.37.0-linux-gnu-64bit-build1.tar.bz2; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = ('aria2 ' + $script:Aria2Version + ' Linux x64 (static musl; thejjw build)'); Category = '04-etc\aria2'; FileName = $script:FileAria2LinuxX64; Url = ($script:Aria2LinuxBuildUrlBase + $script:FileAria2LinuxX64); AlternateUrl = ''; Hash = $script:Aria2LinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'aria2 1.37.0 multi-protocol download utility for Linux x86-64 (static musl build by thejjw/aria2-static from the upstream source tarball): HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink; static-pie stripped ELF with OpenSSL 3.5.10, libssh2 1.11.1, c-ares 1.34.9, SQLite 3.54.1, expat 2.11.0, and zlib 1.4; archive includes ca-certificates.crt, licenses, and build notes. A minimal patch makes a missing OpenSSL legacy provider non-fatal, so RC4-based BitTorrent MSE is unavailable; HTTPS, SFTP, Metalink, and normal downloads work. Upstream aria2/aria2 publishes no Linux binary; prefer a distro aria2 package for HTTPS when available.'; Released = 'Version 1.37.0 (upstream source released 2023-11-15); thejjw/aria2-static build published 2026-12-15 (5,179,522 bytes; unsigned; built against Alpine 3.24).'; SizeNote = 'About 5.0 MB (5,179,522 bytes).'; Check = 'Upstream aria2/aria2 release-1.37.0 has no Linux binary; this is the static musl build from thejjw/aria2-static v1.37.0, made from the pinned upstream source tarball (SHA-256 60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b). Its GitHub release asset digest is the pinned SHA-256; the release carries SHA256SUMS and the upstream source tarball, and the binary is unsigned. It links OpenSSL 3.5.10 (not the EOL OpenSSL 1.1.1w) and applies a minimal patch so a missing OpenSSL legacy provider is non-fatal (RC4 BitTorrent MSE unavailable). Prefer a distro aria2 package for HTTPS when available. Download ' + $script:Aria2LinuxBuildUrlBase + $script:FileAria2LinuxX64 + ' into content\04-etc\aria2\ by hand as ' + $script:FileAria2LinuxX64 + '; the next run verifies it against the pinned hash and skips it.' },
         # bat: official Windows x64 MSVC ZIP and static musl Linux x86_64
         # tarball; both contain bat, docs, completions, and dual licenses.
         [pscustomobject]@{ Name = ('bat ' + $script:BatVersion + ' Windows x64 (MSVC ZIP)'); Category = '04-etc\bat'; FileName = $script:FileBatWindows; Url = ($script:BatUrlBase + $script:FileBatWindows); AlternateUrl = ''; Hash = $script:BatWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bat 0.27.0 cat(1) clone with syntax highlighting for Windows x64 (MSVC ZIP): Git integration, line numbers, and automatic paging; includes docs, completions, and dual license files; bat.exe is unsigned.'; Released = 'Version 0.27.0, November 2026 (GitHub release published 2026-11-28; 4,014,447 bytes; unsigned).'; SizeNote = 'About 4.0 MB (bat.exe 8,411,136 bytes uncompressed).'; Check = ('GitHub release asset digest (sharkdp/bat ' + $script:BatTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file. Download ' + $script:BatUrlBase + $script:FileBatWindows + ' into content\04-etc\bat\ by hand; the next run verifies it against the pinned hash and skips it.') },
@@ -6309,12 +6334,12 @@ function Write-PlanTable {
     Write-Detail "eza $($script:EzaVersion): Windows x64 ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
     Write-Detail "ripgrep $($script:RipgrepVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (with .sha256 sidecars)."
     Write-Detail "bat $($script:BatVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
-    Write-Detail "aria2 $($script:Aria2Version): official Windows x64 ZIP (native Windows TLS, no CA bundle; TLSv1.3 unsupported) and third-party static Linux x64 tarball (OpenSSL 1.1.1w is end-of-life; includes ca-certificates.crt) under 04-etc."
+    Write-Detail "aria2 $($script:Aria2Version): official Windows x64 ZIP (native Windows TLS, no CA bundle; TLSv1.3 unsupported) and static Linux x64 musl tarball from thejjw/aria2-static (OpenSSL 3.5.10; legacy provider patch means RC4 BitTorrent MSE unavailable; includes ca-certificates.crt) under 04-etc."
     Write-Detail "jq $($script:JqVersion): official Windows x64 and static Linux x64 executables with sha256sum.txt sidecar under 04-etc."
     Write-Detail "ShellCheck $($script:ShellCheckVersion): official Windows x64 ZIP and static Linux x64 tar.gz under 04-etc."
-    Write-Detail "lynx $($script:LynxVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream 2.9.3 source only; needs -cfg or LYNX_CFG, empty config works for -dump)."
+    Write-Detail "lynx $($script:LynxVersion): static Linux x64 musl tarball from thejjw/lynx-static under 04-etc (upstream 2.9.3 source only; includes lynx.cfg and run-lynx wrapper; raw binary needs -cfg or LYNX_CFG)."
     Write-Detail "cmatrix $($script:CMatrixVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream source only)."
-    Write-Detail "bubblewrap $($script:BwrapVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream 0.13.1 source only; needs userns or setuid)."
+    Write-Detail "bubblewrap $($script:BwrapVersion): static Linux x64 musl tarball from thejjw/bubblewrap-static under 04-etc (upstream 0.13.1 source only; requires userns; setuid mode removed upstream in v0.12.0)."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), Ternary Bonsai 2.5 27B, and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2}, {3}, and {4})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7), $script:LlamaFileBonsai25Revision.Substring(0, 7))

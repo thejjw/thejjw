@@ -131,11 +131,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['FileAria2Windows'] = 'aria2-1.37.0-win-64bit-build1.zip'
             $expected['Aria2WindowsSha256'] = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
             $expected['Aria2LinuxBuildTag'] = 'v1.37.0'
-            $expected['Aria2LinuxBuildReleased'] = '2025-08-07'
-            $expected['Aria2LinuxBuildUrlBase'] = 'https://github.com/dmesg00/aria2-static-builds/releases/download/v1.37.0/'
-            $expected['Aria2LinuxBuildReleasesUrl'] = 'https://github.com/dmesg00/aria2-static-builds/releases/tag/v1.37.0'
-            $expected['FileAria2LinuxX64'] = 'aria2-1.37.0-linux-gnu-64bit-build1.tar.bz2'
-            $expected['Aria2LinuxX64Sha256'] = '80c0a04aabaedf1f3cf8ec77861547823b7ecc317fb61220b06c28edf97bb964'
+            $expected['Aria2LinuxBuildReleased'] = '2026-12-15'
+            $expected['Aria2LinuxBuildUrlBase'] = 'https://github.com/thejjw/aria2-static/releases/download/v1.37.0/'
+            $expected['Aria2LinuxBuildReleasesUrl'] = 'https://github.com/thejjw/aria2-static/releases/tag/v1.37.0'
+            $expected['FileAria2LinuxX64'] = 'aria2-1.37.0-x86_64-linux-musl.tar.gz'
+            $expected['Aria2LinuxX64Sha256'] = 'c1f143fe3b933e97bef39d3748646f4b8276e2c308a1fd5d08d54cbdc3277d0f'
             $expected['DirJq'] = 'jq'
             $expected['JqVersion'] = '1.8.2'
             $expected['JqTag'] = 'jq-1.8.2'
@@ -159,14 +159,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['ShellCheckWindowsSha256'] = '42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507'
             $expected['ShellCheckLinuxX64Sha256'] = '11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e'
             $expected['DirLynx'] = 'lynx'
-            $expected['LynxVersion'] = '2.9.2'
-            $expected['LynxBuildTag'] = 'lynx'
-            $expected['LynxReleased'] = '2025-10-17'
-            $expected['LynxUrlBase'] = 'https://github.com/LinuxProativo/StaticHub/releases/download/lynx/'
-            $expected['LynxReleasesUrl'] = 'https://github.com/LinuxProativo/StaticHub/releases/tag/lynx'
-            $expected['FileLynxLinuxX64'] = 'lynx'
-            $expected['FileLynxSidecar'] = 'lynx.sha256'
-            $expected['LynxLinuxX64Sha256'] = '3c736f7a064e21a7f8c6500207e20379f71fa20f3aeaf7549909a7928a8e9489'
+            $expected['LynxVersion'] = '2.9.3'
+            $expected['LynxBuildTag'] = 'v2.9.3'
+            $expected['LynxReleased'] = '2026-12-15'
+            $expected['LynxUrlBase'] = 'https://github.com/thejjw/lynx-static/releases/download/v2.9.3/'
+            $expected['LynxReleasesUrl'] = 'https://github.com/thejjw/lynx-static/releases/tag/v2.9.3'
+            $expected['FileLynxLinuxX64'] = 'lynx-2.9.3-x86_64-linux-musl.tar.gz'
+            $expected['LynxLinuxX64Sha256'] = '3f2829b4eadcd9793bbb282bfba84e09c1c9bc55f3d9e2c6a9a5b678cef8816f'
             $expected['DirCMatrix'] = 'cmatrix'
             $expected['CMatrixVersion'] = '2.0'
             $expected['CMatrixBuildTag'] = 'cmatrix'
@@ -177,15 +176,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['FileCMatrixSidecar'] = 'cmatrix.sha256'
             $expected['CMatrixLinuxX64Sha256'] = 'e84940fab10e2d8c4955b48a9b4575c0fd1568273b22ade18e0a692706f2b728'
             $expected['DirBwrap'] = 'bwrap'
-            $expected['BwrapVersion'] = '0.11.0'
-            $expected['BwrapOfficialVersion'] = '0.13.1'
-            $expected['BwrapBuildTag'] = 'bwrap'
-            $expected['BwrapReleased'] = '2026-08-08'
-            $expected['BwrapUrlBase'] = 'https://github.com/LinuxProativo/StaticHub/releases/download/bwrap/'
-            $expected['BwrapReleasesUrl'] = 'https://github.com/LinuxProativo/StaticHub/releases/tag/bwrap'
-            $expected['FileBwrapLinuxX64'] = 'bwrap'
-            $expected['FileBwrapSidecar'] = 'bwrap.sha256'
-            $expected['BwrapLinuxX64Sha256'] = '690b7b485dda751109b29df2991014367e3b443a0fe8d1f50e1db08ef2e01299'
+            $expected['BwrapVersion'] = '0.13.1'
+            $expected['BwrapBuildTag'] = 'v0.13.1'
+            $expected['BwrapReleased'] = '2026-12-15'
+            $expected['BwrapUrlBase'] = 'https://github.com/thejjw/bubblewrap-static/releases/download/v0.13.1/'
+            $expected['BwrapReleasesUrl'] = 'https://github.com/thejjw/bubblewrap-static/releases/tag/v0.13.1'
+            $expected['FileBwrapLinuxX64'] = 'bubblewrap-0.13.1-x86_64-linux-musl.tar.gz'
+            $expected['BwrapLinuxX64Sha256'] = 'f6d359b3fa525616cb0309eae2ed6a31145b8a1ddc28bc1080681bfbc86eabfc'
             $expected['LlamaFileBonsai25Repo'] = 'jjwsl/ternary-bonsai-2.5-27b-llamafile'
             $expected['LlamaFileBonsai25Revision'] = 'f0941040f99a5db45dbc0d80ef9c6990368c0137'
             $expected['LlamaFileBonsai25Released'] = '2026-12-15'
@@ -1561,7 +1558,7 @@ Describe 'Prepare-PcRecovery.ps1' {
     }
 
     Context 'aria2 tools' {
-        It 'pins the official aria2 Windows ZIP and labeled third-party Linux build under 04-etc\aria2' {
+        It 'pins the official aria2 Windows ZIP and the static musl Linux build under 04-etc\aria2' {
             $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\aria2' })
             $rows.Count | Should -Be 2
             $win = @($rows | Where-Object { $_.FileName -eq $script:FileAria2Windows })
@@ -1581,21 +1578,25 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'aria2').Note | Should -Match 'native Windows TLS'
             $lin[0].Url | Should -Be ($script:Aria2LinuxBuildUrlBase + $script:FileAria2LinuxX64)
             $lin[0].Hash | Should -Be $script:Aria2LinuxX64Sha256
-            $lin[0].About | Should -Match 'unofficial static build'
-            $lin[0].About | Should -Match 'OpenSSL'
-            $lin[0].About | Should -Match 'end-of-life'
-            $lin[0].About | Should -Match '2023-09-11'
-            $lin[0].About | Should -Match 'no public security fixes'
-            $lin[0].About | Should -Match 'distro aria2 package'
+            $lin[0].SidecarUrl | Should -BeNullOrEmpty
+            $lin[0].SidecarName | Should -BeNullOrEmpty
+            $lin[0].About | Should -Match 'thejjw/aria2-static'
+            $lin[0].About | Should -Match 'static musl build'
+            $lin[0].About | Should -Match 'OpenSSL 3\.5\.10'
+            $lin[0].About | Should -Match 'legacy provider'
+            $lin[0].About | Should -Match 'RC4-based BitTorrent MSE'
             $lin[0].About | Should -Match 'ca-certificates\.crt'
-            $lin[0].Check | Should -Match 'OpenSSL/1\.1\.1w'
-            $lin[0].Check | Should -Match 'end-of-life'
-            $lin[0].Check | Should -Match '2023-09-11'
-            (Get-TopicReadmeMeta -Topic 'aria2').Note | Should -Match 'end-of-life'
-            (Get-TopicReadmeMeta -Topic 'aria2').Note | Should -Match 'OpenSSL 1\.1\.1w'
-            $lin[0].Check | Should -Match 'third-party'
+            $lin[0].About | Should -Not -Match 'OpenSSL 1\.1\.1w'
+            $lin[0].Check | Should -Match 'thejjw/aria2-static'
             $lin[0].Check | Should -Match 'no Linux binary'
-            $lin[0].Check | Should -Match 'GitHub asset digest'
+            $lin[0].Check | Should -Match 'GitHub release asset digest'
+            $lin[0].Check | Should -Match '60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b'
+            $lin[0].Check | Should -Match 'OpenSSL 3\.5\.10'
+            $lin[0].Check | Should -Match 'legacy provider'
+            $lin[0].Check | Should -Not -Match 'OpenSSL/1\.1\.1w'
+            (Get-TopicReadmeMeta -Topic 'aria2').Note | Should -Match 'OpenSSL 3\.5\.10'
+            (Get-TopicReadmeMeta -Topic 'aria2').Note | Should -Match 'legacy provider'
+            (Get-TopicReadmeMeta -Topic 'aria2').Note | Should -Not -Match 'end-of-life'
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
@@ -1615,25 +1616,24 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:Aria2LinuxBuildReleasesUrl) | Should -BeTrue
             $text.Contains($script:Aria2Version) | Should -BeTrue
             $text | Should -Match 'Expand-Archive'
-            $text | Should -Match 'tar -xjf'
+            $text | Should -Match 'tar -xzf'
             $text | Should -Match 'chmod \+x aria2-'
-            $text | Should -Match 'statically linked'
+            $text | Should -Match 'static-pie linked'
+            $text | Should -Match 'OpenSSL 3\.5\.10'
             $text | Should -Match 'native Windows TLS'
             $text | Should -Match 'TLSv1\.3 does not work'
             $text | Should -Match 'no CA bundle flag is needed'
             $text | Should -Not -Match 'HTTPS needs a CA certificate bundle'
             $text | Should -Match 'ca-certificates\.crt'
             $text | Should -Match '--ca-certificate'
-            $text | Should -Match 'SECURITY CAVEAT'
-            $text | Should -Match 'OpenSSL/1\.1\.1w'
-            $text | Should -Match 'end-of-life'
-            $text | Should -Match '2023-09-11'
-            $text | Should -Match 'no public security fixes'
+            $text | Should -Match 'PATCH NOTE'
+            $text | Should -Match 'RC4-based BitTorrent MSE'
             $text | Should -Match 'Prefer a distro aria2 package'
             $text | Should -Match 'GPL-2\.0-or-later'
-            $text | Should -Match 'third-party'
+            $text | Should -Match 'thejjw/aria2-static'
             $text | Should -Match 'no Linux binary'
             $text | Should -Match 'unsigned'
+            $text | Should -Not -Match 'dmesg00|OpenSSL 1\.1\.1w|OpenSSL/1\.1\.1w|end-of-life'
             $text | Should -Not -Match 'AZWINFILE|AZLNFILE|AZWINHASH|AZLNHASH|AZVERSION|AZRELEASEURL|AZBUILDURL'
         }
 
@@ -1740,7 +1740,7 @@ Describe 'Prepare-PcRecovery.ps1' {
     }
 
     Context 'third-party static Linux tools' {
-        It 'pins StaticHub lynx, cmatrix, and bubblewrap with sidecars and caveats' {
+        It 'pins cmatrix from StaticHub and lynx and bubblewrap from own static builds' {
             $lynx = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\lynx' })
             $cm = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\cmatrix' })
             $bw = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\bwrap' })
@@ -1748,21 +1748,26 @@ Describe 'Prepare-PcRecovery.ps1' {
             $cm.Count | Should -Be 1
             $bw.Count | Should -Be 1
             $lynx[0].Url | Should -Be ($script:LynxUrlBase + $script:FileLynxLinuxX64)
-            $lynx[0].SidecarUrl | Should -Be ($script:LynxUrlBase + $script:FileLynxSidecar)
-            $lynx[0].SidecarName | Should -Be $script:FileLynxSidecar
+            $lynx[0].SidecarUrl | Should -BeNullOrEmpty
+            $lynx[0].SidecarName | Should -BeNullOrEmpty
             $lynx[0].Hash | Should -Be $script:LynxLinuxX64Sha256
-            $lynx[0].About | Should -Match 'third-party'
-            $lynx[0].About | Should -Match 'source-only'
+            $lynx[0].About | Should -Match 'thejjw/lynx-static'
+            $lynx[0].About | Should -Match 'static musl build'
             $lynx[0].About | Should -Match '2\.9\.3'
+            $lynx[0].About | Should -Match 'OpenSSL 3\.5\.10'
             $lynx[0].About | Should -Match 'Not fully standalone'
             $lynx[0].About | Should -Match 'lynx\.cfg'
             $lynx[0].About | Should -Match 'LYNX_CFG'
-            $lynx[0].Check | Should -Match 'not an upstream artifact'
-            $lynx[0].Check | Should -Match 'github asset digest'
+            $lynx[0].About | Should -Match 'NLS is disabled'
+            $lynx[0].Check | Should -Match 'thejjw/lynx-static'
+            $lynx[0].Check | Should -Match 'source tarballs only'
+            $lynx[0].Check | Should -Match 'GitHub release asset digest'
+            $lynx[0].Check | Should -Match '174b7f2866a60f3247ba75f5c7dbb10b124aede4a1359312de15f3bfebd2050f'
             $lynx[0].Check | Should -Match 'exits 1'
-            $lynx[0].Check | Should -Match 'zero-byte config'
+            $lynx[0].Check | Should -Match 'run-lynx'
             (Get-TopicReadmeMeta -Topic 'lynx').Note | Should -Match 'Not fully standalone'
             (Get-TopicReadmeMeta -Topic 'lynx').Note | Should -Match 'LYNX_CFG'
+            (Get-TopicReadmeMeta -Topic 'lynx').Note | Should -Match 'NLS disabled'
             $cm[0].Url | Should -Be ($script:CMatrixUrlBase + $script:FileCMatrixLinuxX64)
             $cm[0].SidecarUrl | Should -Be ($script:CMatrixUrlBase + $script:FileCMatrixSidecar)
             $cm[0].SidecarName | Should -Be $script:FileCMatrixSidecar
@@ -1770,45 +1775,49 @@ Describe 'Prepare-PcRecovery.ps1' {
             $cm[0].Check | Should -Match 'source tarball only'
             $cm[0].Check | Should -Match 'not an upstream artifact'
             $bw[0].Url | Should -Be ($script:BwrapUrlBase + $script:FileBwrapLinuxX64)
-            $bw[0].SidecarUrl | Should -Be ($script:BwrapUrlBase + $script:FileBwrapSidecar)
-            $bw[0].SidecarName | Should -Be $script:FileBwrapSidecar
+            $bw[0].SidecarUrl | Should -BeNullOrEmpty
+            $bw[0].SidecarName | Should -BeNullOrEmpty
             $bw[0].Hash | Should -Be $script:BwrapLinuxX64Sha256
+            $bw[0].About | Should -Match 'thejjw/bubblewrap-static'
             $bw[0].About | Should -Match '0\.13\.1'
-            $bw[0].About | Should -Match '0\.11\.0'
+            $bw[0].About | Should -Not -Match '0\.11\.0'
             $bw[0].About | Should -Match 'user namespaces'
-            $bw[0].About | Should -Match 'setuid'
-            $bw[0].Check | Should -Match 'older than upstream 0\.13\.1'
-            $bw[0].Check | Should -Match 'setuid-root'
+            $bw[0].About | Should -Match 'removed setuid mode in v0\.12\.0'
+            $bw[0].About | Should -Match 'no setuid or file capabilities'
+            $bw[0].Check | Should -Match 'thejjw/bubblewrap-static'
+            $bw[0].Check | Should -Match 'source only'
+            $bw[0].Check | Should -Match 'b5cdc362b4bbe8906318ec68418de1fb050a8c6701534a81c0e94088ad74c22e'
+            $bw[0].Check | Should -Match 'removed upstream in v0\.12\.0'
+            $bw[0].Check | Should -Match 'no setuid or file capabilities'
+            $cm[0].Check | Should -Match 'third-party'
             foreach ($row in @($lynx[0], $cm[0], $bw[0])) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Check | Should -Match 'third-party|not an upstream'
                 $row.Url | Should -Not -Match '/main/'
             }
         }
 
-        It 'builds the StaticHub sheets with third-party warnings and hashes' {
+        It 'builds the lynx, cmatrix, and bubblewrap sheets with warnings and hashes' {
             $lynxText = Get-LynxReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
             $lynxText.Contains($script:FileLynxLinuxX64) | Should -BeTrue
-            $lynxText.Contains($script:FileLynxSidecar) | Should -BeTrue
             $lynxText.Contains($script:LynxLinuxX64Sha256) | Should -BeTrue
             $lynxText.Contains($script:LynxReleasesUrl) | Should -BeTrue
-            $lynxText | Should -Match 'third-party'
-            $lynxText | Should -Match 'ALPack'
+            $lynxText | Should -Match 'thejjw/lynx-static'
             $lynxText | Should -Match '2\.9\.3'
-            $lynxText | Should -Match 'OpenSSL 3\.5\.1'
+            $lynxText | Should -Match 'OpenSSL 3\.5\.10'
             $lynxText | Should -Match 'GNU General Public License version 2'
-            $lynxText | Should -Match 'statically linked|statically'
+            $lynxText | Should -Match 'static-pie'
             $lynxText | Should -Match 'Not fully standalone'
             $lynxText | Should -Match 'CONFIG REQUIREMENT'
             $lynxText | Should -Match 'Configuration file "/etc/lynx/lynx\.cfg" is not available\.'
             $lynxText | Should -Match '-cfg='
+            $lynxText | Should -Match 'run-lynx'
             $lynxText | Should -Match 'LYNX_CFG'
-            $lynxText | Should -Match 'zero-byte config'
             $lynxText | Should -Match 'local-dump-ok'
-            $lynxText | Should -Match 'exited\s+0'
             $lynxText | Should -Match 'TERM and terminfo'
-            $lynxText | Should -Not -Match 'LYNXFILE|LYNXHASH|LYNXSIDECAR|LYNXVER|LYNXRELEASEURL'
+            $lynxText | Should -Match 'thejjw/lynx-static build \(there is no sidecar file\)'
+            $lynxText | Should -Not -Match 'third-party|ALPack|2\.9\.2|OpenSSL 3\.5\.1\b'
+            $lynxText | Should -Not -Match 'LYNXFILE|LYNXHASH|LYNXVER|LYNXRELEASEURL'
             $cmText = Get-CMatrixReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
             $cmText.Contains($script:FileCMatrixLinuxX64) | Should -BeTrue
             $cmText.Contains($script:FileCMatrixSidecar) | Should -BeTrue
@@ -1820,16 +1829,18 @@ Describe 'Prepare-PcRecovery.ps1' {
             $cmText | Should -Not -Match 'CMFILE|CMHASH|CMSIDECAR|CMVER|CMRELEASEURL'
             $bwText = Get-BwrapReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
             $bwText.Contains($script:FileBwrapLinuxX64) | Should -BeTrue
-            $bwText.Contains($script:FileBwrapSidecar) | Should -BeTrue
             $bwText.Contains($script:BwrapLinuxX64Sha256) | Should -BeTrue
             $bwText.Contains($script:BwrapReleasesUrl) | Should -BeTrue
-            $bwText | Should -Match 'third-party'
-            $bwText | Should -Match '0\.11\.0'
+            $bwText | Should -Match 'thejjw/bubblewrap-static'
             $bwText | Should -Match '0\.13\.1'
+            $bwText | Should -Not -Match '0\.11\.0'
             $bwText | Should -Match 'user namespaces'
             $bwText | Should -Match 'setuid'
+            $bwText | Should -Match 'no\s+setuid bit or file capabilities'
             $bwText | Should -Match 'LGPL-2\.1-or-later'
-            $bwText | Should -Not -Match 'BWPFILE|BWPHASH|BWPSIDECAR|BWPVER|BWPOFFICIAL|BWPRELEASEURL'
+            $bwText | Should -Match 'no sidecar file'
+            $bwText | Should -Not -Match 'third-party|ALPack'
+            $bwText | Should -Not -Match 'BWPFILE|BWPHASH|BWPVER|BWPRELEASEURL'
         }
 
         It 'names lynx, cmatrix, and bubblewrap in the plan table' {
@@ -2802,9 +2813,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'aria2').Released | Should -Be '2023-11-15'
             (Get-TopicReadmeMeta -Topic 'jq').Released | Should -Be '2026-06-20'
             (Get-TopicReadmeMeta -Topic 'shellcheck').Released | Should -Be '2026-12-03'
-            (Get-TopicReadmeMeta -Topic 'lynx').Released | Should -Be '2025-10-17'
+            (Get-TopicReadmeMeta -Topic 'lynx').Released | Should -Be '2026-12-15'
             (Get-TopicReadmeMeta -Topic 'cmatrix').Released | Should -Be '2026-08-08'
-            (Get-TopicReadmeMeta -Topic 'bwrap').Released | Should -Be '2026-08-08'
+            (Get-TopicReadmeMeta -Topic 'bwrap').Released | Should -Be '2026-12-15'
         }
 
         It 'parses published_at as string or datetime' {
@@ -3237,9 +3248,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirJq; Name = $script:FileJqLinuxX64; Hash = $script:JqLinuxX64Sha256; Sidecar = $script:FileJqSums },
                     @{ Dir = $script:DirShellCheck; Name = $script:FileShellCheckWindows; Hash = $script:ShellCheckWindowsSha256; Sidecar = '' },
                     @{ Dir = $script:DirShellCheck; Name = $script:FileShellCheckLinuxX64; Hash = $script:ShellCheckLinuxX64Sha256; Sidecar = '' },
-                    @{ Dir = $script:DirLynx; Name = $script:FileLynxLinuxX64; Hash = $script:LynxLinuxX64Sha256; Sidecar = $script:FileLynxSidecar },
+                    @{ Dir = $script:DirLynx; Name = $script:FileLynxLinuxX64; Hash = $script:LynxLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirCMatrix; Name = $script:FileCMatrixLinuxX64; Hash = $script:CMatrixLinuxX64Sha256; Sidecar = $script:FileCMatrixSidecar },
-                    @{ Dir = $script:DirBwrap; Name = $script:FileBwrapLinuxX64; Hash = $script:BwrapLinuxX64Sha256; Sidecar = $script:FileBwrapSidecar }
+                    @{ Dir = $script:DirBwrap; Name = $script:FileBwrapLinuxX64; Hash = $script:BwrapLinuxX64Sha256; Sidecar = '' }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
