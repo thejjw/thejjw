@@ -25,7 +25,8 @@
     x86-64 from its official GitHub release; content\04-etc\tmux\ carries the
     official static Linux x86-64 tmux binary from tmux/tmux-builds.
     content\04-etc\btop\ carries the official static Linux x86-64 btop binary
-    from aristocratos/btop.
+    from aristocratos/btop. content\04-etc\eza\ carries eza for Windows x64
+    (ZIP) and Linux x86-64 (static musl tar.gz).
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -116,6 +117,10 @@
     btop rows: aristocratos/btop v1.4.8 publishes static musl Linux archives
     and no checksum file, so the x86_64 hash is the GitHub asset digest. The
     static release has no GPU monitoring support and no native Windows build.
+    eza rows: eza v0.23.5 publishes Windows x64 GNU ZIP and static musl Linux
+    x86_64 tar.gz assets. The release notes include a sha256sum list and
+    GitHub exposes asset digests, but there is no separate checksum asset.
+    The Windows executable is unsigned; the Linux executable is static-pie.
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -312,6 +317,20 @@ $script:BtopUrlBase = 'https://github.com/aristocratos/btop/releases/download/' 
 $script:BtopReleasesUrl = 'https://github.com/aristocratos/btop/releases/tag/' + $script:BtopTag
 $script:FileBtopLinuxX64 = 'btop-x86_64-unknown-linux-musl.tar.gz'
 $script:BtopLinuxX64Sha256 = 'af589cf82cc9ea9c29ce050b9239a13bef2d1492256d476156e1054a42ce89ad'
+# eza: modern replacement for ls. The Windows x64 GNU build is published as a
+# ZIP, and the Linux x86_64 musl build is a static-pie tar.gz; both archives
+# contain one executable. Release notes include a sha256sum list and GitHub
+# exposes asset digests, but there is no separate checksum asset file.
+$script:DirEza = 'eza'
+$script:EzaVersion = '0.23.5'
+$script:EzaTag = 'v0.23.5'
+$script:EzaReleased = '2026-07-09'
+$script:EzaUrlBase = 'https://github.com/eza-community/eza/releases/download/' + $script:EzaTag + '/'
+$script:EzaReleasesUrl = 'https://github.com/eza-community/eza/releases/tag/' + $script:EzaTag
+$script:FileEzaWindows = 'eza.exe_x86_64-pc-windows-gnu.zip'
+$script:FileEzaLinuxX64 = 'eza_x86_64-unknown-linux-musl.tar.gz'
+$script:EzaWindowsSha256 = 'c830638c844a5b89d39ba662b5549903a71fa539018e813880f5b8afa77bac2e'
+$script:EzaLinuxX64Sha256 = 'e06eebab74b73d6b7d51a796a353824b001bea82df077706382e100815d28904'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -577,6 +596,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'btop' {
             [pscustomobject]@{ Package = 'btop (static Linux build)'; Version = $script:BtopVersion; Released = $script:BtopReleased; Source = $script:BtopReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Official static musl Linux x86_64 archive; the static build has no GPU monitoring and upstream has no native Windows build.' }
         }
+        'eza' {
+            [pscustomobject]@{ Package = 'eza'; Version = $script:EzaVersion; Released = $script:EzaReleased; Source = $script:EzaReleasesUrl; Trust = 'GitHub asset digest and release-notes sha256sum list, not a publisher-signed checksum; see INTEGRITY'; Note = 'Windows x64 GNU ZIP and Linux x86-64 static musl tarball; both contain one eza executable and no installer.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -731,8 +753,8 @@ STRUCTURE
                         x64; its tar reads .tar.xz without a system xz),
                         edit\ (Microsoft Edit for Windows and Linux), tmux\
                         (static tmux for Linux x64), btop\ (static btop for
-                        Linux x64), mtr\, nmap\, and testssl\ (network
-                        diagnostics).
+                        Linux x64), eza\ (Windows and static Linux x64),
+                        mtr\, nmap\, and testssl\ (network diagnostics).
   content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
                         re-verify notes.
 
@@ -825,6 +847,13 @@ RESOURCE MONITOR (BTOP)
   static release has no GPU monitoring support, and btop has no native
   Windows build. See its README for commands and the SHA-256 value.
 
+FILE LISTER (EZA)
+  content\04-etc\eza\ carries eza 0.23.5 as a Windows x64 ZIP (one eza.exe,
+  GNU build) and a Linux x86-64 static musl tarball (one eza executable).
+  It is a modern replacement for ls with colors, icons, Git status, and
+  tree views; no installer is needed. See its README for commands and the
+  SHA-256 values.
+
 REMOTE DESKTOP (VNC)
   content\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
   content\04-etc\ultravnc\ has the Windows server and viewer, portable ZIP plus
@@ -889,7 +918,7 @@ FOLDERS
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
-                 edit\, tmux\, btop\, mtr\, nmap\, testssl\.
+                 edit\, tmux\, btop\, eza\, mtr\, nmap\, testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1906,6 +1935,69 @@ INTEGRITY
   Release page: BTSOURCE
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('BTFILE', $script:FileBtopLinuxX64).Replace('BTVER', $script:BtopVersion).Replace('BTHASH', $script:BtopLinuxX64Sha256).Replace('BTSOURCE', $script:BtopReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'btop') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline eza sheet for content\04-etc\eza\. Both archives are official release
+# assets and contain one executable; hashes are pinned from the GitHub asset
+# digests and the release-notes sha256sum list.
+function Get-EzaReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+EZA (WINDOWS AND LINUX)
+=======================
+{HEADER}
+
+FILES
+  EZAWIN   eza EZVER for Windows x64 (GNU ZIP, 1,491,797 bytes): extracts
+           one eza.exe (3,245,056 bytes, unsigned).
+  EZALNX   eza EZVER for Linux x86-64 (static musl tar.gz, 1,412,332
+           bytes): extracts one eza executable (2,968,992 bytes, static-pie
+           linked, stripped).
+
+WINDOWS
+    Expand-Archive .\EZAWIN -DestinationPath .\eza
+    .\eza\eza.exe --version
+    .\eza\eza.exe --long --grid .
+  Use 7za from ..\7zip\ to open the ZIP when PowerShell is unavailable.
+  The upstream asset name starts with eza.exe_ (EZAWIN); the extracted
+  binary is simply eza.exe. The executable is a GNU-target build; this
+  release has no MSVC asset.
+
+LINUX
+    tar -xzf EZALNX
+    chmod +x eza
+    ./eza --version
+    ./eza --long --grid .
+  The Linux archive is the static musl build (static-pie, stripped), so it
+  does not need glibc or shared libraries. Copy the archive or binary to a
+  Linux filesystem before running it when the USB stick is exFAT or FAT:
+  those filesystems cannot store the executable bit, so chmod +x cannot
+  make it runnable there. For a user-local install, put eza (or a symlink)
+  in ~/.local/bin; for all users, copy it to /usr/local/bin. The release
+  also publishes GNU, aarch64, arm, and no_libgit Linux assets, which this
+  kit does not carry.
+
+NOTES
+  - Both archives above contain exactly one executable and no installer.
+  - eza is a modern replacement for ls with colors, icons, Git status, and
+    tree views. Run eza --help for the full option set.
+  - Upstream is EUPL-1.2 licensed. The release notes publish a sha256sum
+    list for all assets, but no separate checksum asset file.
+  - The Windows ZIP's eza.exe is unsigned; verify its SHA-256.
+
+INTEGRITY
+  The GitHub release provides no separate checksum file, but the release
+  notes include a sha256sum list covering every asset. The pinned SHA-256
+  values below are also the GitHub release asset digests (platform-computed
+  digests, not publisher-signed checksums):
+    EZAWIN  EZWINHASH
+    EZALNX  EZLNXHASH
+  Verify the archives by hand:
+    Get-FileHash .\EZAWIN -Algorithm SHA256
+    sha256sum ./EZALNX
+  Release page: EZASOURCE
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('EZAWIN', $script:FileEzaWindows).Replace('EZALNX', $script:FileEzaLinuxX64).Replace('EZVER', $script:EzaVersion).Replace('EZWINHASH', $script:EzaWindowsSha256).Replace('EZLNXHASH', $script:EzaLinuxX64Sha256).Replace('EZASOURCE', $script:EzaReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'eza') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
@@ -3281,6 +3373,11 @@ function Get-RecoveryCatalog {
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag with an -N suffix marks a rebuild that supersedes the plain tag: re-pin to the newest tag. Download '
     $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
+        # eza: official Windows x64 GNU ZIP and Linux x86_64 static musl
+        # tarball; both contain one executable. Pinned from GitHub asset
+        # digests and the release-notes sha256sum list.
+        [pscustomobject]@{ Name = ('eza ' + $script:EzaVersion + ' Windows x64 (GNU ZIP)'); Category = '04-etc\eza'; FileName = $script:FileEzaWindows; Url = ($script:EzaUrlBase + $script:FileEzaWindows); AlternateUrl = ''; Hash = $script:EzaWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'eza 0.23.5 modern replacement for ls for Windows x64 (GNU ZIP): one eza.exe with colors, icons, Git status, and tree views; portable, no installer; unsigned.'; Released = 'Version 0.23.5, July 2026 (GitHub release published 2026-07-09; 1,491,797 bytes; unsigned).'; SizeNote = 'About 1.4 MB (eza.exe 3,245,056 bytes uncompressed).'; Check = ('GitHub release asset digest and release-notes sha256sum list (eza-community/eza ' + $script:EzaTag + '), a platform digest and not a publisher-signed checksum; there is no separate checksum asset file. Download ' + $script:EzaUrlBase + $script:FileEzaWindows + ' into content\04-etc\eza\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('eza ' + $script:EzaVersion + ' Linux x64 (static musl)'); Category = '04-etc\eza'; FileName = $script:FileEzaLinuxX64; Url = ($script:EzaUrlBase + $script:FileEzaLinuxX64); AlternateUrl = ''; Hash = $script:EzaLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'eza 0.23.5 modern replacement for ls for Linux x86-64 (static musl tar.gz): one static-pie eza executable with colors, icons, Git status, and tree views; no shared libraries or installer.'; Released = 'Version 0.23.5, July 2026 (GitHub release published 2026-07-09; 1,412,332 bytes; unsigned).'; SizeNote = 'About 1.4 MB (eza 2,968,992 bytes uncompressed).'; Check = ('GitHub release asset digest and release-notes sha256sum list (eza-community/eza ' + $script:EzaTag + '), a platform digest and not a publisher-signed checksum; there is no separate checksum asset file. Download ' + $script:EzaUrlBase + $script:FileEzaLinuxX64 + ' into content\04-etc\eza\ by hand; the next run verifies it against the pinned hash and skips it.') },
         # btop: official static musl Linux archives from aristocratos/btop.
         # The x86_64 asset is pinned by its GitHub asset digest; the release
         # publishes no checksum file. The static build has no GPU support.
@@ -5312,6 +5409,7 @@ function Write-PlanTable {
     Write-Detail "Microsoft Edit $($script:EditVersion): Windows x64 ZIP and Linux x64 GNU tarball under 04-etc (no installer)."
     Write-Detail "tmux $($script:TmuxVersion): official static Linux x64 tarball from tmux/tmux-builds under 04-etc."
     Write-Detail "btop $($script:BtopVersion): official static Linux x64 tarball from aristocratos/btop under 04-etc (no GPU support in static build)."
+    Write-Detail "eza $($script:EzaVersion): Windows x64 ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2} and {3})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7))
@@ -5475,6 +5573,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEdit)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTmux)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBtop)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEza)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -5494,6 +5593,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEdit) $script:FileReadme) -Text (Get-EditReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTmux) $script:FileReadme) -Text (Get-TmuxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBtop) $script:FileReadme) -Text (Get-BtopReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEza) $script:FileReadme) -Text (Get-EzaReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.
