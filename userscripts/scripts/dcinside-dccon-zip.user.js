@@ -1,15 +1,14 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
 // @match        https://m.dcinside.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM.xmlHttpRequest
-// @connect      dcimg5.dcinside.com
-// @connect      *.dcinside.com
+// @connect      dcinside.com
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
