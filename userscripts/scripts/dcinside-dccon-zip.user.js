@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.2
+// @version      1.0.3
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -9,6 +9,7 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM.xmlHttpRequest
 // @connect      dcinside.com
+// @inject-into  content
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -336,13 +337,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /** Triggers a browser download for a Blob. */
   function triggerDownload(blob, filename) {
+    // This script runs in the content-script realm (@inject-into content).
+    // A page-context click is ignored once Firefox has spent the user activation
+    // on the image fetches. A content-script MouseEvent still starts the download.
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
+    const a = document.createElementNS("http://www.w3.org/1999/xhtml", "a");
     a.href = url;
     a.download = filename;
-    // The blob URL belongs to the userscript compartment. Firefox drops the
-    // download once this anchor is inserted into the page, and it reports nothing.
-    a.click();
+    a.dispatchEvent(new MouseEvent("click"));
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
