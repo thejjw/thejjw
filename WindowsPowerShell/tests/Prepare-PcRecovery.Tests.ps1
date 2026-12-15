@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -64,6 +64,24 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirCurl = 'curl'; StaticCurlVersion = '8.24.0'; StaticCurlTag = '8.24.0'; StaticCurlReleased = '2026-12-09'; StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/8.24.0/'; StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/8.24.0'; StaticCurlCaBundleSha256 = 'e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12'; FileCurlWinX64 = 'curl-windows-x86_64-8.24.0.tar.xz'; FileCurlWinArm64 = 'curl-windows-aarch64-8.24.0.tar.xz'; FileCurlLinuxX64 = 'curl-linux-x86_64-musl-8.24.0.tar.xz'; FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-8.24.0.tar.xz'; StaticCurlWinX64Sha256 = 'a152cd48890aedf4a4671186732a37b6720d8033f4304f5c8c38986223e5cba4'; StaticCurlWinArm64Sha256 = '6b8726c7cc9d7d0c4c9fd501310fff41e3b8b0fd41359e0b32db88f24c644ae9'; StaticCurlLinuxX64Sha256 = 'baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6'; StaticCurlLinuxArm64Sha256 = '1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0'
                 DirBusybox = 'busybox'; BusyboxVersion = '1.35.0'; BusyboxReleased = '2022-01-17'; BusyboxSourceUrl = 'https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/'; FileBusyboxLinuxX64 = 'busybox-1.35.0-x86_64-linux-musl'; BusyboxLinuxX64Sha256 = '6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348'
             }
+            $expected['DirEdit'] = 'edit'
+            $expected['EditVersion'] = '2.0.0'
+            $expected['EditTag'] = 'v2.0.0'
+            $expected['EditReleased'] = '2026-04-28'
+            $expected['EditUrlBase'] = 'https://github.com/microsoft/edit/releases/download/v2.0.0/'
+            $expected['EditReleasesUrl'] = 'https://github.com/microsoft/edit/releases/tag/v2.0.0'
+            $expected['FileEditWindows'] = 'edit-2.0.0-x86_64-windows.zip'
+            $expected['FileEditLinuxX64'] = 'edit-2.0.0-x86_64-linux-gnu.tar.gz'
+            $expected['EditWindowsSha256'] = '97b8f2c667faea8f211af5f9c879602949164911d74d16f540bbe31ad46c14cb'
+            $expected['EditLinuxX64Sha256'] = '7854d477e73e7b94cd02f35959eea778a4d8408f6ffc657644ae1a715124786c'
+            $expected['DirTmux'] = 'tmux'
+            $expected['TmuxVersion'] = '3.8a'
+            $expected['TmuxTag'] = 'v3.8a'
+            $expected['TmuxReleased'] = '2026-12-10'
+            $expected['TmuxUrlBase'] = 'https://github.com/tmux/tmux-builds/releases/download/v3.8a/'
+            $expected['TmuxReleasesUrl'] = 'https://github.com/tmux/tmux-builds/releases/tag/v3.8a'
+            $expected['FileTmuxLinuxX64'] = 'tmux-3.8a-linux-x86_64.tar.gz'
+            $expected['TmuxLinuxX64Sha256'] = '246a351ab97115f5ed73b76e34cf483e7fdfbee36ba0b1d2ccac6b3210b59c20'
             foreach ($name in $expected.Keys) {
                 $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
                 $actual | Should -Be $expected[$name]
@@ -137,6 +155,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\llamafile'
             $names | Should -Contain '04-etc\curl'
             $names | Should -Contain '04-etc\busybox'
+            $names | Should -Contain '04-etc\edit'
+            $names | Should -Contain '04-etc\tmux'
             foreach ($name in $names) { $name | Should -Match '^\d\d-[A-Za-z]+(\\[a-z0-9-]+)?$' }
         }
 
@@ -1153,6 +1173,85 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'edit and tmux tools' {
+        It 'pins the official Microsoft Edit Windows and Linux release assets under 04-etc\edit' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\edit' })
+            $rows.Count | Should -Be 2
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Url | Should -Match '^https://github\.com/microsoft/edit/releases/download/v2\.0\.0/edit-2\.0\.0-x86_64-(windows\.zip|linux-gnu\.tar\.gz)$'
+                $row.SidecarUrl | Should -BeNullOrEmpty
+                $row.SidecarName | Should -BeNullOrEmpty
+                $row.Check | Should -Match 'GitHub release asset digest'
+                $row.Check | Should -Match 'not a publisher-signed checksum'
+                $row.Check | Should -Match 'publishes no separate checksum file'
+                $row.Check.Contains('content\04-etc\edit\ by hand') | Should -BeTrue
+            }
+            $rows.FileName | Should -Contain $script:FileEditWindows
+            $rows.FileName | Should -Contain $script:FileEditLinuxX64
+            ($rows | Where-Object { $_.FileName -eq $script:FileEditWindows }).Hash | Should -Be $script:EditWindowsSha256
+            ($rows | Where-Object { $_.FileName -eq $script:FileEditLinuxX64 }).Hash | Should -Be $script:EditLinuxX64Sha256
+        }
+
+        It 'builds the Microsoft Edit sheet with extraction, requirements, and hashes' {
+            $text = Get-EditReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $text.Contains($script:FileEditWindows) | Should -BeTrue
+            $text.Contains($script:FileEditLinuxX64) | Should -BeTrue
+            $text.Contains($script:EditWindowsSha256) | Should -BeTrue
+            $text.Contains($script:EditLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:EditReleasesUrl) | Should -BeTrue
+            $text | Should -Match 'Expand-Archive'
+            $text | Should -Match 'tar -xzf'
+            $text | Should -Match 'chmod \+x edit'
+            $text | Should -Match 'GLIBC_2\.34'
+            $text | Should -Match 'ICU is optional'
+            $text | Should -Match 'publishes no separate checksum file'
+            $text | Should -Match 'not publisher-signed checksums'
+            $text | Should -Not -Match 'EDFILEWIN|EDFILELNX|EDVER|EDWINHASH|EDLNXHASH|EDSOURCE'
+        }
+
+        It 'pins the official static tmux Linux x64 build under 04-etc\tmux' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\tmux' })
+            $rows.Count | Should -Be 1
+            $row = $rows[0]
+            $row.HashKind | Should -Be 'Pinned'
+            $row.FileName | Should -Be $script:FileTmuxLinuxX64
+            $row.Url | Should -Be ($script:TmuxUrlBase + $script:FileTmuxLinuxX64)
+            $row.Hash | Should -Be $script:TmuxLinuxX64Sha256
+            $row.SidecarUrl | Should -BeNullOrEmpty
+            $row.SidecarName | Should -BeNullOrEmpty
+            $row.About | Should -Match 'static Linux x86-64'
+            $row.Check | Should -Match 'tmux/tmux-builds'
+            $row.Check | Should -Match 'publishes no separate checksum file'
+            $row.Check.Contains('content\04-etc\tmux\ by hand') | Should -BeTrue
+        }
+
+        It 'builds the tmux sheet with extraction and hash guidance' {
+            $text = Get-TmuxReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $text.Contains($script:FileTmuxLinuxX64) | Should -BeTrue
+            $text.Contains($script:TmuxLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:TmuxReleasesUrl) | Should -BeTrue
+            $text.Contains($script:TmuxVersion) | Should -BeTrue
+            $text | Should -Match 'tar -xzf'
+            $text | Should -Match 'chmod \+x tmux'
+            $text | Should -Match 'tmux -V'
+            $text | Should -Match 'static musl'
+            $text | Should -Match 'publishes no separate checksum file'
+            $text | Should -Match 'LICENSES\.tar\.gz'
+            $text | Should -Not -Match 'TMFILE|TMVER|TMHASH|TMSOURCE'
+        }
+
+        It 'names Edit and tmux in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('Microsoft Edit ' + [regex]::Escape($script:EditVersion))
+            $plan | Should -Match ('tmux ' + [regex]::Escape($script:TmuxVersion))
+        }
+    }
+
     Context 'vnc tools' {
         It 'pins TigerVNC and UltraVNC artifacts under 04-etc' {
             $tiger = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\tigervnc' })
@@ -2068,7 +2167,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -2103,6 +2202,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be '2022-01-17'
             (Get-TopicReadmeMeta -Topic 'curl').Note | Should -Match 'x86_64 BusyBox'
             (Get-TopicReadmeMeta -Topic 'busybox').Note | Should -Match 'x86_64 only'
+            (Get-TopicReadmeMeta -Topic 'edit').Released | Should -Be '2026-04-28'
+            (Get-TopicReadmeMeta -Topic 'tmux').Released | Should -Be '2026-12-10'
         }
 
         It 'parses published_at as string or datetime' {
@@ -2215,7 +2316,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-LlamaFileReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-LibarchiveReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-CurlReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-BusyboxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-BusyboxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-EditReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-TmuxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2506,7 +2609,10 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirCurl; Name = $script:FileCurlWinArm64; Hash = $script:StaticCurlWinArm64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirCurl; Name = $script:FileCurlLinuxX64; Hash = $script:StaticCurlLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirCurl; Name = $script:FileCurlLinuxArm64; Hash = $script:StaticCurlLinuxArm64Sha256; Sidecar = '' },
-                    @{ Dir = $script:DirBusybox; Name = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256; Sidecar = '' }
+                    @{ Dir = $script:DirBusybox; Name = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirEdit; Name = $script:FileEditWindows; Hash = $script:EditWindowsSha256; Sidecar = '' },
+                    @{ Dir = $script:DirEdit; Name = $script:FileEditLinuxX64; Hash = $script:EditLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirTmux; Name = $script:FileTmuxLinuxX64; Hash = $script:TmuxLinuxX64Sha256; Sidecar = '' }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -2578,6 +2684,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'fonts'
             $rootText | Should -Match 'curl'
             $rootText | Should -Match 'busybox'
+            $rootText | Should -Match 'Microsoft Edit'
+            $rootText | Should -Match 'tmux'
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
             $rootText | Should -Match 'static x86_64 BusyBox'
@@ -2725,7 +2833,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+mtr\\, nmap\\, testssl\\\.'
+            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+edit\\, tmux\\,\s+mtr\\, nmap\\, testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
@@ -2735,6 +2843,18 @@ Describe 'Prepare-PcRecovery.ps1' {
             $busyboxText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirBusybox) $script:FileReadme))
             $busyboxText | Should -Match 'Package:\s+BusyBox \(static, Linux x64\)'
             $busyboxText.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
+            $contentText.Contains('04-etc\edit\' + $script:FileEditWindows) | Should -BeTrue
+            $contentText.Contains('04-etc\edit\' + $script:FileEditLinuxX64) | Should -BeTrue
+            $contentText.Contains('04-etc\tmux\' + $script:FileTmuxLinuxX64) | Should -BeTrue
+            $editText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirEdit) $script:FileReadme))
+            $editText | Should -Match 'Package:\s+Microsoft Edit'
+            $editText.Contains($script:FileEditWindows) | Should -BeTrue
+            $editText.Contains($script:EditLinuxX64Sha256) | Should -BeTrue
+            $tmuxText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirTmux) $script:FileReadme))
+            $tmuxText | Should -Match 'Package:\s+tmux \(static Linux build\)'
+            $tmuxText.Contains($script:FileTmuxLinuxX64) | Should -BeTrue
+            $tmuxText.Contains($script:TmuxLinuxX64Sha256) | Should -BeTrue
+            $rootText | Should -Match 'TERMINAL EDITOR AND MULTIPLEXER'
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue

@@ -21,6 +21,9 @@
     content\04-etc\curl\ carries static cURL for Windows (x64, ARM64) and
     Linux (x64, arm64) as .tar.xz archives; content\04-etc\busybox\ carries a
     static BusyBox for Linux x64 whose tar reads .tar.xz without a system xz.
+    content\04-etc\edit\ carries Microsoft Edit for Windows x64 and Linux
+    x86-64 from its official GitHub release; content\04-etc\tmux\ carries the
+    official static Linux x86-64 tmux binary from tmux/tmux-builds.
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -101,6 +104,13 @@
     embeddable zip stays.
     Go/Node rows: Windows ZIP plus Linux tar.gz. Node's tar.gz avoids an xz
     extractor.
+    Edit rows: microsoft/edit v2.0.0 publishes no checksum file, so the hashes
+    are GitHub release asset digests (platform digests, not publisher-signed
+    checksums). The Windows ZIP carries edit.exe plus edit.pdb; the Linux GNU
+    tarball is dynamically linked (glibc, optional ICU), not static.
+    tmux rows: tmux/tmux releases remain source-only; tmux/tmux-builds is the
+    tmux organization's binary channel. The Linux x86_64 build is static musl
+    and its hash is the GitHub asset digest (no checksum file published).
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -260,6 +270,31 @@ $script:BusyboxReleased = '2022-01-17'
 $script:BusyboxSourceUrl = 'https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/'
 $script:FileBusyboxLinuxX64 = 'busybox-1.35.0-x86_64-linux-musl'
 $script:BusyboxLinuxX64Sha256 = '6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348'
+# Microsoft Edit: official terminal editor (MIT) for Windows and Linux. The
+# Linux x86-64 GNU tarball is dynamically linked (glibc, optional ICU), not
+# static; the Windows ZIP carries edit.exe plus edit.pdb debug symbols. The
+# release publishes no checksum file, so hashes are GitHub asset digests.
+$script:DirEdit = 'edit'
+$script:EditVersion = '2.0.0'
+$script:EditTag = 'v2.0.0'
+$script:EditReleased = '2026-04-28'
+$script:EditUrlBase = 'https://github.com/microsoft/edit/releases/download/' + $script:EditTag + '/'
+$script:EditReleasesUrl = 'https://github.com/microsoft/edit/releases/tag/' + $script:EditTag
+$script:FileEditWindows = 'edit-' + $script:EditVersion + '-x86_64-windows.zip'
+$script:FileEditLinuxX64 = 'edit-' + $script:EditVersion + '-x86_64-linux-gnu.tar.gz'
+$script:EditWindowsSha256 = '97b8f2c667faea8f211af5f9c879602949164911d74d16f540bbe31ad46c14cb'
+$script:EditLinuxX64Sha256 = '7854d477e73e7b94cd02f35959eea778a4d8408f6ffc657644ae1a715124786c'
+# tmux: tmux/tmux releases are source-only; tmux/tmux-builds is the tmux
+# organization's static binary channel. The Linux build is static musl. The
+# release publishes no checksum file, so the hash is a GitHub asset digest.
+$script:DirTmux = 'tmux'
+$script:TmuxVersion = '3.8a'
+$script:TmuxTag = 'v3.8a'
+$script:TmuxReleased = '2026-12-10'
+$script:TmuxUrlBase = 'https://github.com/tmux/tmux-builds/releases/download/' + $script:TmuxTag + '/'
+$script:TmuxReleasesUrl = 'https://github.com/tmux/tmux-builds/releases/tag/' + $script:TmuxTag
+$script:FileTmuxLinuxX64 = 'tmux-' + $script:TmuxVersion + '-linux-x86_64.tar.gz'
+$script:TmuxLinuxX64Sha256 = '246a351ab97115f5ed73b76e34cf483e7fdfbee36ba0b1d2ccac6b3210b59c20'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -516,6 +551,12 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'busybox' {
             [pscustomobject]@{ Package = 'BusyBox (static, Linux x64)'; Version = $script:BusyboxVersion; Released = $script:BusyboxReleased; Source = $script:BusyboxSourceUrl; Trust = 'first-download SHA-256 pin; busybox.net publishes no checksum; see INTEGRITY'; Note = 'tar and unxz included, so it opens the .tar.xz archives in ..\curl\ where the system has no xz. x86_64 only.' }
         }
+        'edit' {
+            [pscustomobject]@{ Package = 'Microsoft Edit'; Version = $script:EditVersion; Released = $script:EditReleased; Source = $script:EditReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Windows x64 ZIP and Linux x86-64 GNU tarball; no publisher checksum file accompanies the release.' }
+        }
+        'tmux' {
+            [pscustomobject]@{ Package = 'tmux (static Linux build)'; Version = $script:TmuxVersion; Released = $script:TmuxReleased; Source = $script:TmuxReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Official static musl Linux x86_64 binary from tmux/tmux-builds; the main tmux/tmux releases are source-only.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -668,7 +709,9 @@ STRUCTURE
                         Redistributable x64 and x86), curl\ (static cURL for
                         Windows and Linux), busybox\ (static BusyBox for Linux
                         x64; its tar reads .tar.xz without a system xz),
-                        mtr\, nmap\, and testssl\ (network diagnostics).
+                        edit\ (Microsoft Edit for Windows and Linux), tmux\
+                        (static tmux for Linux x64), mtr\, nmap\, and testssl\
+                        (network diagnostics).
   content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
                         re-verify notes.
 
@@ -746,6 +789,14 @@ CURL (STATIC BUILDS) AND BUSYBOX
   testssl\ (Linux Bash), and nmap\ under content\04-etc\. Each README has the
   exact commands.
 
+TERMINAL EDITOR AND MULTIPLEXER
+  content\04-etc\edit\ carries Microsoft Edit 2.0.0 as a Windows x64 ZIP
+  (edit.exe plus debug symbols) and a Linux x86-64 GNU tarball (one
+  dynamically linked edit binary; ICU is optional at runtime). No installer
+  is needed. content\04-etc\tmux\ carries tmux 3.8a as an official static
+  Linux x86-64 binary from tmux/tmux-builds. Each README has the exact
+  commands and SHA-256 values.
+
 REMOTE DESKTOP (VNC)
   content\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
   content\04-etc\ultravnc\ has the Windows server and viewer, portable ZIP plus
@@ -810,7 +861,7 @@ FOLDERS
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
-                 mtr\, nmap\, testssl\.
+                 edit\, tmux\, mtr\, nmap\, testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -1665,6 +1716,115 @@ NOTES
     delete it by hand.
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('BBHASH', $script:BusyboxLinuxX64Sha256).Replace('BBSOURCE', $script:BusyboxSourceUrl).Replace('BBFILE', $script:FileBusyboxLinuxX64).Replace('BBREL', $script:BusyboxReleased).Replace('BBVER', $script:BusyboxVersion).Replace('LINX64FILE', $script:FileCurlLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'busybox') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline Microsoft Edit sheet for content\04-etc\edit\. The Windows ZIP and
+# Linux GNU tarball are official release assets; both hashes are GitHub asset
+# digests because the release publishes no checksum file.
+function Get-EditReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+MICROSOFT EDIT (WINDOWS AND LINUX)
+==================================
+{HEADER}
+
+FILES
+  EDFILEWIN   Microsoft Edit EDVER for Windows x64 (ZIP, 1,152,332 bytes):
+              edit.exe and edit.pdb (debug symbols, not needed to run).
+  EDFILELNX   Microsoft Edit EDVER for Linux x86-64 (GNU tar.gz, 142,673
+              bytes): one edit executable (300,464 bytes uncompressed),
+              dynamically linked, not static.
+
+WINDOWS
+    Expand-Archive .\EDFILEWIN -DestinationPath .\edit
+    .\edit\edit-EDVER-x86_64-windows\edit.exe .\README.txt
+  Use 7za from ..\7zip\ to open the ZIP when PowerShell is unavailable.
+  The canonical executable name is edit; msedit is the alternative name
+  upstream recommends when edit conflicts with an existing command.
+
+LINUX
+    tar -xzf EDFILELNX
+    chmod +x edit
+    ./edit --version
+    ./edit file.txt
+  Copy the archive or binary to a Linux filesystem before running it when
+  the USB stick is exFAT or FAT: those filesystems cannot store the
+  executable bit, so chmod +x cannot make it runnable there. For a
+  user-local install, put edit (or a symlink) in ~/.local/bin; for all
+  users, copy it to /usr/local/bin.
+
+REQUIREMENTS AND NOTES
+  - The Linux release is a GNU/glibc build, not static. The binary
+    references glibc symbols through GLIBC_2.34, so a distribution older
+    than that can fail to start it.
+  - ICU is optional and loaded at runtime. Without libicuuc.so and
+    libicui18n.so, operations that need ICU report that the ICU library is
+    required; basic editing starts without them.
+  - The Windows ZIP also contains a multi-megabyte edit.pdb debug-symbol
+    file; it is not required to run edit.exe.
+  - Upstream is MIT-licensed: https://github.com/microsoft/edit
+
+INTEGRITY
+  The GitHub release publishes no separate checksum file, so the pinned
+  SHA-256 values are the GitHub release asset digests (platform-computed
+  digests, not publisher-signed checksums):
+    EDFILEWIN  EDWINHASH
+    EDFILELNX  EDLNXHASH
+  Verify the archives by hand:
+    Get-FileHash .\EDFILEWIN -Algorithm SHA256
+    sha256sum ./EDFILELNX
+  Release page: EDSOURCE
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('EDFILEWIN', $script:FileEditWindows).Replace('EDFILELNX', $script:FileEditLinuxX64).Replace('EDVER', $script:EditVersion).Replace('EDWINHASH', $script:EditWindowsSha256).Replace('EDLNXHASH', $script:EditLinuxX64Sha256).Replace('EDSOURCE', $script:EditReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'edit') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline tmux sheet for content\04-etc\tmux\. The archive is the official
+# static musl Linux x86_64 build from tmux/tmux-builds; the hash is the GitHub
+# asset digest because the release publishes no checksum file.
+function Get-TmuxReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+TMUX (STATIC LINUX X64)
+=======================
+{HEADER}
+
+FILES
+  TMFILE   tmux TMVER for Linux x86_64 (static musl tar.gz, 1,156,604
+           bytes): one tmux binary (2,792,752 bytes uncompressed). No
+           install and no shared libraries.
+
+WHY IT IS HERE
+  The main tmux/tmux release is source-only. The tmux/tmux-builds repository
+  is the tmux organization's binary release channel; this Linux x86_64
+  archive is its official static musl build of tmux TMVER. The same release
+  also publishes Linux arm64 and macOS archives; this kit carries the
+  x86_64 Linux one.
+
+HOW TO RUN (copy to a Linux filesystem first)
+    tar -xzf TMFILE
+    chmod +x tmux
+    ./tmux -V
+    ./tmux new -s work
+  On exFAT or FAT the executable bit cannot be set; copy the binary to a
+  writable Linux filesystem first. To install it for all users:
+    sudo install -m 0755 tmux /usr/local/bin/tmux
+  A user-local install can put it in ~/.local/bin instead. The binary is
+  statically linked, so it does not need ncurses, libevent, or utf8proc
+  installed on the target.
+
+INTEGRITY
+  tmux/tmux-builds publishes no separate checksum file with the release,
+  so the pinned SHA-256 is the GitHub asset digest for TMFILE (a
+  platform-computed digest, not a publisher-signed checksum):
+    TMFILE  TMHASH
+    sha256sum TMFILE
+  Verify the version with ./tmux -V after extraction (expect tmux TMVER).
+  The archive is unsigned. The release also carries LICENSES.tar.gz with
+  the license texts for tmux and its bundled libraries (musl, ncurses,
+  libevent, and utf8proc).
+  Release page: TMSOURCE
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('TMFILE', $script:FileTmuxLinuxX64).Replace('TMVER', $script:TmuxVersion).Replace('TMHASH', $script:TmuxLinuxX64Sha256).Replace('TMSOURCE', $script:TmuxReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'tmux') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
@@ -3040,6 +3200,15 @@ function Get-RecoveryCatalog {
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag with an -N suffix marks a rebuild that supersedes the plain tag: re-pin to the newest tag. Download '
     $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
+        # Microsoft Edit: official GitHub binary release for Windows and Linux.
+        # Hashes are GitHub asset digests; the release publishes no checksum
+        # file. The Linux GNU tarball is dynamically linked, not static.
+        [pscustomobject]@{ Name = ('Microsoft Edit ' + $script:EditVersion + ' Windows x64'); Category = '04-etc\edit'; FileName = $script:FileEditWindows; Url = ($script:EditUrlBase + $script:FileEditWindows); AlternateUrl = ''; Hash = $script:EditWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Microsoft Edit 2.0.0 terminal text editor for Windows x64: syntax highlighting, find and replace, and a file picker in a portable ZIP; includes edit.exe and edit.pdb debug symbols, with no installer.'; Released = 'Version 2.0.0, April 2026 (GitHub release published 2026-04-28; 1,152,332 bytes; unsigned).'; SizeNote = 'About 1.1 MB (extracts to about 4.1 MB with edit.pdb).'; Check = ('GitHub release asset digest (microsoft/edit ' + $script:EditTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file. Download ' + $script:EditUrlBase + $script:FileEditWindows + ' into content\04-etc\edit\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('Microsoft Edit ' + $script:EditVersion + ' Linux x64 (GNU)'); Category = '04-etc\edit'; FileName = $script:FileEditLinuxX64; Url = ($script:EditUrlBase + $script:FileEditLinuxX64); AlternateUrl = ''; Hash = $script:EditLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Microsoft Edit 2.0.0 terminal text editor for Linux x86-64 (GNU build): one dynamically linked edit binary with syntax highlighting and find and replace; ICU is loaded at runtime when available.'; Released = 'Version 2.0.0, April 2026 (GitHub release published 2026-04-28; 142,673 bytes; unsigned).'; SizeNote = 'About 140 KB (binary 300,464 bytes uncompressed).'; Check = ('GitHub release asset digest (microsoft/edit ' + $script:EditTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file. Download ' + $script:EditUrlBase + $script:FileEditLinuxX64 + ' into content\04-etc\edit\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        # tmux: tmux/tmux releases are source-only; tmux/tmux-builds is the
+        # tmux organization's static binary channel. The Linux x86_64 archive
+        # is static musl; the hash is the GitHub asset digest.
+        [pscustomobject]@{ Name = ('tmux ' + $script:TmuxVersion + ' Linux x64 (static musl)'); Category = '04-etc\tmux'; FileName = $script:FileTmuxLinuxX64; Url = ($script:TmuxUrlBase + $script:FileTmuxLinuxX64); AlternateUrl = ''; Hash = $script:TmuxLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'tmux 3.8a static Linux x86-64 binary from tmux/tmux-builds: terminal multiplexer with sessions, windows, and panes; one self-contained executable, no shared libraries or install.'; Released = 'Version 3.8a, December 2026 (GitHub release published 2026-12-10; 1,156,604 bytes; unsigned).'; SizeNote = 'About 1.1 MB (binary 2,792,752 bytes uncompressed).'; Check = ('GitHub release asset digest (tmux/tmux-builds ' + $script:TmuxTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file. Download ' + $script:TmuxUrlBase + $script:FileTmuxLinuxX64 + ' into content\04-etc\tmux\ by hand; the next run verifies it against the pinned hash and skips it.') },
         [pscustomobject]@{ Name = 'netboot.xyz'; Category = '01-Network'; FileName = 'netboot.xyz.iso'; Url = 'https://boot.netboot.xyz/ipxe/netboot.xyz.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; NetbootVariant = 'x64'; SidecarUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; SidecarName = 'netboot.xyz-sha256-checksums.txt'; MintHwe = ''; About = 'Network-boot menu that loads installer and utility images over the internet (needs a working network connection).'; Released = 'Rolling release, re-resolved every run (checksum file dated 2026-12-14).'; SizeNote = 'About 3 MB.'; Check = 'Re-download netboot.xyz-sha256-checksums.txt and match the ISO filename.' },
         [pscustomobject]@{ Name = 'netboot.xyz multi-arch'; Category = '01-Network'; FileName = 'netboot.xyz-multiarch.iso'; Url = 'https://boot.netboot.xyz/ipxe/netboot.xyz-multiarch.iso'; AlternateUrl = ''; Hash = ''; HashKind = 'Rolling'; ChecksumUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; NetbootVariant = 'multi'; SidecarUrl = 'https://boot.netboot.xyz/ipxe/netboot.xyz-sha256-checksums.txt'; SidecarName = 'netboot.xyz-sha256-checksums.txt'; MintHwe = ''; About = 'netboot.xyz combined image for x86_64 and ARM64 machines.'; Released = 'Rolling release, re-resolved every run (checksum file dated 2026-12-14).'; SizeNote = 'Combined x86_64 + ARM64 network-boot ISO.'; Check = 'Re-download netboot.xyz-sha256-checksums.txt and match the ISO filename.' },
         [pscustomobject]@{ Name = "Hiren's BootCD PE x64"; Category = '02-Rescue'; FileName = 'HBCD_PE_x64_v2.0.0.iso'; Url = 'https://www.hirensbootcd.org/files/HBCD_PE_x64_v2.0.0.iso'; AlternateUrl = ''; Hash = '16403cdecbb4450452fca4eb6e3aecd3ca5299a430bbac0c31df2e68a990e07c'; HashKind = 'Pinned'; ChecksumUrl = ''; SidecarUrl = ''; SidecarName = ''; NetbootVariant = ''; MintHwe = ''; About = 'Windows PE rescue environment with disk, partition, recovery, and antivirus tools (BootCD PE x64 v2.0.0).'; Released = 'BootCD PE x64 v2.0.0, December 2026 (download page and changelog, released 10 December 2026); the versioned URL and hash are pinned to that build.'; SizeNote = 'About 3.86 GB.'; Check = 'Versioned URL; the official download page publishes the SHA-256, and there is no upstream checksum file. Re-pin only after an official announcement.' },
@@ -5055,6 +5224,8 @@ function Write-PlanTable {
     Write-Detail "static cURL $($script:StaticCurlTag): Windows x64/ARM64 and Linux x64/arm64 .tar.xz archives under 04-etc; nothing is extracted here (Windows tar.exe or 7za, Linux tar with xz or BusyBox, open them)."
     Write-Detail 'Network diagnostics: MTR 0.96 (Linux and Windows x64), testssl.sh 3.2.5 (Linux Bash) and Nmap 7.993 (Linux x64 and Windows installer).'
     Write-Detail "BusyBox $($script:BusyboxVersion): official static x86_64 Linux binary under 04-etc; its tar reads .tar.xz without a system xz."
+    Write-Detail "Microsoft Edit $($script:EditVersion): Windows x64 ZIP and Linux x64 GNU tarball under 04-etc (no installer)."
+    Write-Detail "tmux $($script:TmuxVersion): official static Linux x64 tarball from tmux/tmux-builds under 04-etc."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2} and {3})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7))
@@ -5215,6 +5386,8 @@ function Invoke-PreparePcRecovery {
         ) -join "`r`n"
         Write-ReadmeFile -Path (Join-Path $nmapDir $script:FileReadme) -Text ($nmapHeader + "`r`n`r`n" + $nmapBody)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBusybox)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEdit)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTmux)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -5231,6 +5404,8 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirImgBurn) $script:FileReadme) -Text (Get-ImgBurnReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirFonts) $script:FileReadme) -Text (Get-FontsReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLlamaFile) $script:FileReadme) -Text (Get-LlamaFileReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEdit) $script:FileReadme) -Text (Get-EditReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTmux) $script:FileReadme) -Text (Get-TmuxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.
