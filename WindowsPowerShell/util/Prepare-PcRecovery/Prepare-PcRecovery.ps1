@@ -2128,12 +2128,16 @@ MODES AND FLAGS
 GPU
   llamafile loads ggml-(cuda|rocm|vulkan).(so|dll) from, in order: the
   folder of the executable, the engine bundle, ~/.llamafile/v/<version>,
-  then the home folder. LFEXE and QWEN4EXE carry CUDA and Vulkan for
-  Windows and Linux. The Qwen4 bundle's own Linux engine carries no GPU
-  backends: the stock 0.10.7 Linux .so files beside this README are
-  untested with it, while QWEN4EXE uses its own bundled backends and skips
-  the bundle defaults. NVIDIA needs compute capability 7.5 or newer
-  (RTX 20, GTX 16) and only the driver.
+  then the home folder. Standalone ggml-*.so or ggml-*.dll files in the
+  executable's folder load before the engine's bundled backends. LFEXE
+  and QWEN4EXE bundle CUDA and Vulkan for Windows and Linux. The Qwen4
+  bundle's own Linux engine carries no GPU backends.
+  The stock 0.10.7 Linux .so files beside this README are untested with it.
+  QWEN4EXE also bundles CUDA and Vulkan; with the stock .dll files in this
+  folder they load first, and it also ran with Vulkan from a folder without
+  them.
+  NVIDIA needs compute capability 7.5 or newer (RTX 20, GTX 16) and only
+  the driver.
   AMD without the HIP SDK: use Vulkan. Pass -ngl 999 to offload;
   --gpu nvidia, amd, or vulkan turns a silent CPU fallback into an error;
   --gpu disable forces CPU. On Windows, Qwen4 on AMD Vulkan also needs
@@ -2162,8 +2166,10 @@ INTEGRITY
     QWEN4TREE
   and update the files from each repo together. An in-place update needs
   free space for the largest replacement (about 36.1 GB) while keeping the
-  current file. Never point the catalog at main: the repos replace their
-  files in place on every release.
+  current file; a newly named bundle (for example a new large model) needs
+  its full size free in addition to any old files still in the folder.
+  Never point the catalog at main: the repos replace their files in place
+  on every release.
 
 LICENSE
   llamafile: Apache-2.0; the Qwen4 backport is under MIT like llama.cpp.
@@ -2178,8 +2184,14 @@ NOTES
   - The Gemma bundle embeds the Linux ggml-cuda.so and ggml-vulkan.so; the
     Qwen4 bundle's own engine carries no GPU backends, and the stock 0.10.7
     Linux .so files beside this README were not tested with it. On Windows
-    the GPU path is LFEXE for Gemma and QWEN4EXE for Qwen4, which carry the
-    .dll files. The Qwen4 build does not include ROCm.
+    the GPU path is LFEXE for Gemma and QWEN4EXE for Qwen4; the stock .dll
+    files in this folder take precedence over QWEN4EXE's bundled backends.
+    The Qwen4 repo ships no ROCm backend; the standalone ggml-rocm.* files
+    beside this README are untested with Qwen4.
+  - A model swap keeps the old bundle in this folder because re-runs do
+    not delete files that left the catalog. Delete it by hand (for example
+    the previous Qwen3.8-27B bundle, about 19.1 GB) and remove any old
+    engine you no longer use.
   - The large model's native context is 1048576 tokens and the mid-size
     model's is 131072; an engine's default (-c 0) uses the model's own, so
     pass -c explicitly through an engine (32768 for Qwen4, 16384 for Gemma).
@@ -2191,8 +2203,9 @@ NOTES
   - Verified locally on Windows 11 (Ryzen AI MAX+ 395, 128 GB, 2026-12-15):
     text with -c 32768 --nothink, image input through the extracted
     projector, and Vulkan with --gpu vulkan -ngl 999 -ot
-    per_layer_token_embd=CPU all answered. CUDA was not tested; the Linux
-    direct run was not tested locally (WSL needed the APE loader).
+    per_layer_token_embd=CPU answered, both in this folder and with only
+    the engine and bundle present. CUDA was not tested; the Linux direct
+    run was not tested locally (WSL needed the APE loader).
   - Windows 11 ARM runs the x86-64 engines through emulation; WinPE is
     untested. Documentation: LFDOC
 '@
