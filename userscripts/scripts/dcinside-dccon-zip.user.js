@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.9
+// @version      1.0.10
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -538,19 +538,6 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     return button;
   }
 
-  /** Returns the last wrapper in a consecutive run of double-dccon siblings. */
-  function getDoubleGroupAnchor(wrapper) {
-    let anchor = wrapper;
-    for (let node = wrapper.nextElementSibling; node; node = node.nextElementSibling) {
-      if (node.classList.contains("comment_dccon") && node.classList.contains("double")) {
-        anchor = node;
-      } else if (!node.classList.contains("pop_wrap")) {
-        break;
-      }
-    }
-    return anchor;
-  }
-
   /** Returns or creates the row that holds ZIP buttons for a dccon container. */
   function getButtonRow(el) {
     if (location.hostname === MOBILE_HOST) {
@@ -576,13 +563,14 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
 
     const wrapper = el.closest(".comment_dccon");
     if (wrapper) {
-      const target = wrapper.classList.contains("double") ? getDoubleGroupAnchor(wrapper) : wrapper;
-      const next = target.nextElementSibling;
-      if (next && next.classList.contains(ROW_CLASS)) return next;
-      const row = document.createElement("div");
+      let row = wrapper.querySelector(":scope > ." + ROW_CLASS);
+      if (row) return row;
+      row = document.createElement("div");
       row.className = ROW_CLASS;
-      row.style.cssText = "display:block;clear:both;margin:4px 0 6px;line-height:1;";
-      target.insertAdjacentElement("afterend", row);
+      row.style.cssText = "display:block;clear:left;margin:4px 0 0;line-height:1;";
+      const image = wrapper.querySelector(":scope > .coment_dccon_img");
+      if (image) image.insertAdjacentElement("afterend", row);
+      else wrapper.appendChild(row);
       return row;
     }
 
