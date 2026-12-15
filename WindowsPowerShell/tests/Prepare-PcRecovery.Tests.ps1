@@ -2588,6 +2588,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'Ventoy GitHub release'
             $rootText | Should -Match 'rufus-\*\.exe'
             $rootText | Should -Match 'content\\README\.txt records its on-disk'
+            $rootText | Should -Match 'en-us_windows_11_\*\.iso'
+            $rootText | Should -Match 'Missing files are marked'
             $vcrDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirVcRedist
             $vcrText = [IO.File]::ReadAllText((Join-Path $vcrDir 'README.txt'))
             $vcrText | Should -Match 'Version:\s+14\.52\.37029\.0'

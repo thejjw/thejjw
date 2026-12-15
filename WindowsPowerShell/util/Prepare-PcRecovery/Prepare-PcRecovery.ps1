@@ -673,11 +673,13 @@ STRUCTURE
                         re-verify notes.
 
 CHECKSUMS
-  content\README.txt is the verification sheet for everything under
-  content\. Each entry records the file's SHA-256 (verified this run, the
-  catalog pin, or the on-disk hash for hand-placed/local files), the size,
-  and a Re-verify note naming the upstream source. Hash a file by hand and
-  compare:
+  content\README.txt is the verification sheet for the downloaded and
+  locally built payloads. Each catalog entry records its SHA-256 (verified
+  this run or the catalog pin), the bytes on disk, and a Re-verify note
+  naming the upstream source; entries for hand-placed or locally built
+  files record the on-disk SHA-256 and size. Missing files are marked not
+  present, and topic READMEs list hashes for multi-file payloads (for
+  example, ImgBurn). Hash a file by hand and compare:
     powershell -NoProfile -Command "Get-FileHash <file> -Algorithm SHA256"
     sha256sum <file>                         (Linux)
   Topic READMEs under content\04-etc\ repeat their file names and explain
@@ -693,10 +695,10 @@ CHECKSUMS
     and oscdimg.exe have no published checksum in the script; review them
     before running them elevated and compare with the upstream release or
     publisher page when available.
-  - content\03-Installers\Win11_*.iso is not hash-verified in the catalog
-    because Microsoft links expire; content\README.txt records its on-disk
-    SHA-256 at write time. tiny11.iso is built locally and gets the same
-    on-disk hash entry.
+  - content\03-Installers\Win11_*.iso or en-us_windows_11_*.iso is not
+    hash-verified in the catalog because Microsoft links expire;
+    content\README.txt records its on-disk SHA-256 at write time.
+    tiny11.iso is built locally and gets the same on-disk hash entry.
 
 WINDOWS 11 ISO
   Resolved in English (en-US) through Fido headless. Microsoft links expire,
