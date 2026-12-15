@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.10
+// @version      1.0.11
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -568,9 +568,10 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
       row = document.createElement("div");
       row.className = ROW_CLASS;
       row.style.cssText = "display:block;clear:left;margin:4px 0 0;line-height:1;";
-      const image = wrapper.querySelector(":scope > .coment_dccon_img");
-      if (image) image.insertAdjacentElement("afterend", row);
-      else wrapper.appendChild(row);
+      // Append at the end so .coment_dccon_info stays directly after the image:
+      // the site's hover overlay uses top:auto (static position) and checks
+      // .next(".dccon_over_box"), so anything inserted between them displaces it.
+      wrapper.appendChild(row);
       return row;
     }
 
