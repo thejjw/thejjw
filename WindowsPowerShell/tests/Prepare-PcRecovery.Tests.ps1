@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -122,6 +122,20 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['FileBatLinuxX64'] = 'bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz'
             $expected['BatWindowsSha256'] = '3c0b0a9765bd4679de82a1f2772c522025eea5a1de5f7b97c6fa119c25721b1b'
             $expected['BatLinuxX64Sha256'] = '350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c'
+            $expected['DirAria2'] = 'aria2'
+            $expected['Aria2Version'] = '1.37.0'
+            $expected['Aria2Tag'] = 'release-1.37.0'
+            $expected['Aria2Released'] = '2023-11-15'
+            $expected['Aria2UrlBase'] = 'https://github.com/aria2/aria2/releases/download/release-1.37.0/'
+            $expected['Aria2ReleasesUrl'] = 'https://github.com/aria2/aria2/releases/tag/release-1.37.0'
+            $expected['FileAria2Windows'] = 'aria2-1.37.0-win-64bit-build1.zip'
+            $expected['Aria2WindowsSha256'] = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
+            $expected['Aria2LinuxBuildTag'] = 'v1.37.0'
+            $expected['Aria2LinuxBuildReleased'] = '2025-08-07'
+            $expected['Aria2LinuxBuildUrlBase'] = 'https://github.com/dmesg00/aria2-static-builds/releases/download/v1.37.0/'
+            $expected['Aria2LinuxBuildReleasesUrl'] = 'https://github.com/dmesg00/aria2-static-builds/releases/tag/v1.37.0'
+            $expected['FileAria2LinuxX64'] = 'aria2-1.37.0-linux-gnu-64bit-build1.tar.bz2'
+            $expected['Aria2LinuxX64Sha256'] = '80c0a04aabaedf1f3cf8ec77861547823b7ecc317fb61220b06c28edf97bb964'
             $expected['LlamaFileBonsai25Repo'] = 'jjwsl/ternary-bonsai-2.5-27b-llamafile'
             $expected['LlamaFileBonsai25Revision'] = 'f0941040f99a5db45dbc0d80ef9c6990368c0137'
             $expected['LlamaFileBonsai25Released'] = '2026-12-15'
@@ -1496,6 +1510,77 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'aria2 tools' {
+        It 'pins the official aria2 Windows ZIP and labeled third-party Linux build under 04-etc\aria2' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\aria2' })
+            $rows.Count | Should -Be 2
+            $win = @($rows | Where-Object { $_.FileName -eq $script:FileAria2Windows })
+            $lin = @($rows | Where-Object { $_.FileName -eq $script:FileAria2LinuxX64 })
+            $win.Count | Should -Be 1
+            $lin.Count | Should -Be 1
+            $win[0].Url | Should -Be ($script:Aria2UrlBase + $script:FileAria2Windows)
+            $win[0].Hash | Should -Be $script:Aria2WindowsSha256
+            $win[0].Check | Should -Match 'aria2\.org/install/windows'
+            $win[0].Check | Should -Match 'first-download SHA-256'
+            $win[0].Check | Should -Match 'predates GitHub asset digests'
+            $win[0].About | Should -Match 'native Windows TLS'
+            $win[0].About | Should -Match 'TLSv1\.3 does not work'
+            $win[0].About | Should -Not -Match '--ca-certificate'
+            $win[0].Check | Should -Match 'needs no CA bundle'
+            $win[0].Check | Should -Match 'TLSv1\.3 does not work'
+            (Get-TopicReadmeMeta -Topic 'aria2').Note | Should -Match 'native Windows TLS'
+            $lin[0].Url | Should -Be ($script:Aria2LinuxBuildUrlBase + $script:FileAria2LinuxX64)
+            $lin[0].Hash | Should -Be $script:Aria2LinuxX64Sha256
+            $lin[0].About | Should -Match 'unofficial static build'
+            $lin[0].About | Should -Match 'OpenSSL'
+            $lin[0].About | Should -Match 'ca-certificates\.crt'
+            $lin[0].Check | Should -Match 'third-party'
+            $lin[0].Check | Should -Match 'no Linux binary'
+            $lin[0].Check | Should -Match 'GitHub asset digest'
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.SidecarUrl | Should -BeNullOrEmpty
+                $row.SidecarName | Should -BeNullOrEmpty
+                $row.Check.Contains('content\04-etc\aria2\ by hand') | Should -BeTrue
+            }
+        }
+
+        It 'builds the aria2 sheet with both builds, extraction, CA notes, licenses, and hashes' {
+            $text = Get-Aria2ReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $text.Contains($script:FileAria2Windows) | Should -BeTrue
+            $text.Contains($script:FileAria2LinuxX64) | Should -BeTrue
+            $text.Contains($script:Aria2WindowsSha256) | Should -BeTrue
+            $text.Contains($script:Aria2LinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:Aria2ReleasesUrl) | Should -BeTrue
+            $text.Contains($script:Aria2LinuxBuildReleasesUrl) | Should -BeTrue
+            $text.Contains($script:Aria2Version) | Should -BeTrue
+            $text | Should -Match 'Expand-Archive'
+            $text | Should -Match 'tar -xjf'
+            $text | Should -Match 'chmod \+x aria2-'
+            $text | Should -Match 'statically linked'
+            $text | Should -Match 'native Windows TLS'
+            $text | Should -Match 'TLSv1\.3 does not work'
+            $text | Should -Match 'no CA bundle flag is needed'
+            $text | Should -Not -Match 'HTTPS needs a CA certificate bundle'
+            $text | Should -Match 'ca-certificates\.crt'
+            $text | Should -Match '--ca-certificate'
+            $text | Should -Match 'GPL-2\.0-or-later'
+            $text | Should -Match 'third-party'
+            $text | Should -Match 'no Linux binary'
+            $text | Should -Match 'unsigned'
+            $text | Should -Not -Match 'AZWINFILE|AZLNFILE|AZWINHASH|AZLNHASH|AZVERSION|AZRELEASEURL|AZBUILDURL'
+        }
+
+        It 'names aria2 in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('aria2 ' + [regex]::Escape($script:Aria2Version))
+        }
+    }
+
     Context 'vnc tools' {
         It 'pins TigerVNC and UltraVNC artifacts under 04-etc' {
             $tiger = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\tigervnc' })
@@ -2411,7 +2496,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -2452,6 +2537,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'eza').Released | Should -Be '2026-07-09'
             (Get-TopicReadmeMeta -Topic 'ripgrep').Released | Should -Be '2026-11-22'
             (Get-TopicReadmeMeta -Topic 'bat').Released | Should -Be '2026-11-28'
+            (Get-TopicReadmeMeta -Topic 'aria2').Released | Should -Be '2023-11-15'
         }
 
         It 'parses published_at as string or datetime' {
@@ -2570,7 +2656,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-BtopReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-EzaReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-RipgrepReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-BatReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-BatReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-Aria2ReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2871,7 +2958,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirRipgrep; Name = $script:FileRipgrepWindows; Hash = $script:RipgrepWindowsSha256; Sidecar = $script:FileRipgrepWindowsSha256 },
                     @{ Dir = $script:DirRipgrep; Name = $script:FileRipgrepLinuxX64; Hash = $script:RipgrepLinuxX64Sha256; Sidecar = $script:FileRipgrepLinuxX64Sha256 },
                     @{ Dir = $script:DirBat; Name = $script:FileBatWindows; Hash = $script:BatWindowsSha256; Sidecar = '' },
-                    @{ Dir = $script:DirBat; Name = $script:FileBatLinuxX64; Hash = $script:BatLinuxX64Sha256; Sidecar = '' }
+                    @{ Dir = $script:DirBat; Name = $script:FileBatLinuxX64; Hash = $script:BatLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirAria2; Name = $script:FileAria2Windows; Hash = $script:Aria2WindowsSha256; Sidecar = '' },
+                    @{ Dir = $script:DirAria2; Name = $script:FileAria2LinuxX64; Hash = $script:Aria2LinuxX64Sha256; Sidecar = '' }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -2949,6 +3038,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'eza'
             $rootText | Should -Match 'ripgrep'
             $rootText | Should -Match 'bat'
+            $rootText | Should -Match 'aria2'
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
             $rootText | Should -Match 'static x86_64 BusyBox'
@@ -3096,7 +3186,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\, vcredist\\, curl\\, busybox\\,\s+edit\\, tmux\\, btop\\, eza\\, ripgrep\\, bat\\, mtr\\, nmap\\,\s+testssl\\\.'
+            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+mtr\\,\s+nmap\\,\s+testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
@@ -3147,6 +3237,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             $batText.Contains($script:FileBatWindows) | Should -BeTrue
             $batText.Contains($script:BatLinuxX64Sha256) | Should -BeTrue
             $rootText | Should -Match 'FILE VIEWER \(BAT\)'
+            $contentText.Contains('04-etc\aria2\' + $script:FileAria2Windows) | Should -BeTrue
+            $contentText.Contains('04-etc\aria2\' + $script:FileAria2LinuxX64) | Should -BeTrue
+            $aria2Text = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirAria2) $script:FileReadme))
+            $aria2Text | Should -Match 'Package:\s+aria2'
+            $aria2Text.Contains($script:FileAria2Windows) | Should -BeTrue
+            $aria2Text.Contains($script:Aria2LinuxX64Sha256) | Should -BeTrue
+            $rootText | Should -Match 'DOWNLOAD UTILITY \(ARIA2\)'
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue

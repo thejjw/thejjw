@@ -31,6 +31,9 @@
     carries ripgrep for Windows x64 (MSVC ZIP) and Linux x86-64 (static musl
     tar.gz), with each archive's .sha256 sidecar. content\04-etc\bat\ carries
     bat for Windows x64 (MSVC ZIP) and Linux x86-64 (static musl tar.gz).
+    content\04-etc\aria2\ carries aria2 1.37.0: the official Windows x64 ZIP
+    and an unofficial static Linux x86-64 build from
+    dmesg00/aria2-static-builds (upstream publishes no Linux binary).
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -133,6 +136,18 @@
     Linux tar.gz assets and no checksum file; the x86_64 hashes are GitHub
     asset digests. The MSVC build statically links the CRT; the Linux binary
     is static-pie, and the Windows bat.exe is unsigned.
+    aria2 rows: aria2/aria2 release-1.37.0 publishes Windows and Android
+    binaries but no Linux binary. The Windows x64 ZIP is the official asset;
+    because that 2023 release predates GitHub asset digests and publishes no
+    checksum file, its pin is a first-download SHA-256 that matches the hash
+    published on aria2.org/install/windows (from the winget manifest). The
+    Linux x86-64 tarball is the third-party static build from
+    dmesg00/aria2-static-builds v1.37.0, pinned by its GitHub asset digest
+    and clearly labeled unofficial. The official Windows build uses native
+    Windows TLS/system certificate validation (HTTPS works without a CA
+    bundle); its bundled README.mingw notes that TLSv1.3 does not work,
+    --daemon does not work, and a second Ctrl-C kills it immediately.
+    Neither archive is signed.
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -378,6 +393,27 @@ $script:FileBatWindows = 'bat-' + $script:BatTag + '-x86_64-pc-windows-msvc.zip'
 $script:FileBatLinuxX64 = 'bat-' + $script:BatTag + '-x86_64-unknown-linux-musl.tar.gz'
 $script:BatWindowsSha256 = '3c0b0a9765bd4679de82a1f2772c522025eea5a1de5f7b97c6fa119c25721b1b'
 $script:BatLinuxX64Sha256 = '350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c'
+# aria2: multi-protocol download utility. Upstream aria2/aria2 release-1.37.0
+# ships an official Windows x64 ZIP (and Android/source, no Linux binary).
+# The Linux x86-64 row is the unofficial static build from
+# dmesg00/aria2-static-builds v1.37.0, included so Linux also has a runnable
+# binary; it is labeled third-party everywhere. The Windows release predates
+# GitHub asset digests and has no checksum file, so its first-download pin is
+# corroborated by the hash published on aria2.org/install/windows.
+$script:DirAria2 = 'aria2'
+$script:Aria2Version = '1.37.0'
+$script:Aria2Tag = 'release-1.37.0'
+$script:Aria2Released = '2023-11-15'
+$script:Aria2UrlBase = 'https://github.com/aria2/aria2/releases/download/' + $script:Aria2Tag + '/'
+$script:Aria2ReleasesUrl = 'https://github.com/aria2/aria2/releases/tag/' + $script:Aria2Tag
+$script:FileAria2Windows = 'aria2-' + $script:Aria2Version + '-win-64bit-build1.zip'
+$script:Aria2WindowsSha256 = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
+$script:Aria2LinuxBuildTag = 'v1.37.0'
+$script:Aria2LinuxBuildReleased = '2025-08-07'
+$script:Aria2LinuxBuildUrlBase = 'https://github.com/dmesg00/aria2-static-builds/releases/download/' + $script:Aria2LinuxBuildTag + '/'
+$script:Aria2LinuxBuildReleasesUrl = 'https://github.com/dmesg00/aria2-static-builds/releases/tag/' + $script:Aria2LinuxBuildTag
+$script:FileAria2LinuxX64 = 'aria2-' + $script:Aria2Version + '-linux-gnu-64bit-build1.tar.bz2'
+$script:Aria2LinuxX64Sha256 = '80c0a04aabaedf1f3cf8ec77861547823b7ecc317fb61220b06c28edf97bb964'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -666,6 +702,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'bat' {
             [pscustomobject]@{ Package = 'bat'; Version = $script:BatVersion; Released = $script:BatReleased; Source = $script:BatReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Windows x64 MSVC ZIP and Linux x86-64 static musl tarball; both contain bat, docs, completions, and dual license files.' }
         }
+        'aria2' {
+            [pscustomobject]@{ Package = 'aria2 (download utility)'; Version = $script:Aria2Version; Released = $script:Aria2Released; Source = ($script:Aria2ReleasesUrl + ' (Windows; upstream) and ' + $script:Aria2LinuxBuildReleasesUrl + ' (Linux static build; unofficial)'); Trust = 'first-download SHA-256 pin matching aria2.org for Windows, plus GitHub asset digest for the unofficial Linux static build; see INTEGRITY'; Note = 'Official Windows x64 ZIP is upstream''s only x86 binary and uses native Windows TLS/system certificate validation (no CA bundle needed; TLSv1.3 does not work); upstream publishes no Linux binary, so Linux uses the third-party dmesg00 static build with OpenSSL and ca-certificates.crt.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -823,8 +862,9 @@ STRUCTURE
                         (static tmux for Linux x64), btop\ (static btop for
                         Linux x64), eza\ (Windows and static Linux x64),
                         ripgrep\ (Windows and static Linux x64), bat\ (Windows
-                        and static Linux x64), mtr\, nmap\, and testssl\
-                        (network diagnostics).
+                        and static Linux x64), aria2\ (download utility for
+                        Windows and static Linux x64), mtr\, nmap\, and
+                        testssl\ (network diagnostics).
   content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
                         re-verify notes.
 
@@ -959,6 +999,16 @@ LOCAL LLM (OFFLINE)
   llamafile-qwen4.exe). The topic README has the Windows and Linux commands,
   the Vulkan notes, and the antivirus caveat.
 
+DOWNLOAD UTILITY (ARIA2)
+  content\04-etc\aria2\ carries aria2 1.37.0: the official Windows x64 ZIP
+  (aria2c.exe plus docs) and an unofficial static Linux x86-64 build from
+  dmesg00/aria2-static-builds, because upstream aria2/aria2 publishes no
+  Linux binary. aria2 handles HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink
+  with segmented resumable downloads. The official Windows build uses native
+  Windows TLS/system roots (no CA bundle needed; TLSv1.3 does not work);
+  the Linux archive is OpenSSL-based and includes ca-certificates.crt. The
+  topic README has the commands and integrity notes.
+
 ARCHIVE TOOL (BSDTAR)
   content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
   Windows, built by the libarchive project's own CI. bsdtar reads tar, zip,
@@ -1007,8 +1057,8 @@ FOLDERS
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
-                 edit\, tmux\, btop\, eza\, ripgrep\, bat\, mtr\, nmap\,
-                 testssl\.
+                 edit\, tmux\, btop\, eza\, ripgrep\, bat\, aria2\, mtr\,
+                 nmap\, testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -2226,6 +2276,92 @@ INTEGRITY
   Release page: BATRELEASE
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('WINFILE', $script:FileBatWindows).Replace('LINFILE', $script:FileBatLinuxX64).Replace('WINHASH', $script:BatWindowsSha256).Replace('LINHASH', $script:BatLinuxX64Sha256).Replace('BATVER', $script:BatVersion).Replace('BATRELEASE', $script:BatReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'bat') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline aria2 sheet for content\04-etc\aria2\. The Windows ZIP is the
+# official aria2/aria2 asset; upstream publishes no Linux binary, so the
+# Linux tarball is the labeled third-party dmesg00 static build.
+function Get-Aria2ReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+ARIA2 - MULTI-PROTOCOL DOWNLOAD UTILITY (WINDOWS AND LINUX)
+==========================================================
+{HEADER}
+
+FILES
+  AZWINFILE
+              Official aria2 AZVERSION Windows x64 ZIP (2,475,379 bytes):
+              extracts aria2-AZVERSION-win-64bit-build1\aria2c.exe
+              (5,649,408 bytes, unsigned) plus AUTHORS, ChangeLog, COPYING,
+              LICENSE.OpenSSL, NEWS, README.html, and README.mingw.
+  AZLNFILE
+              Unofficial static Linux x86-64 build by dmesg00
+              (aria2-static-builds v1.37.0, 4,317,451 bytes): extracts
+              aria2-AZVERSION-linux-gnu-64bit-build1/aria2c (9,666,624
+              bytes, statically linked ELF, stripped), ca-certificates.crt,
+              Makefile, man-aria2c, README docs, AUTHORS, ChangeLog, COPYING,
+              and LICENSE.OpenSSL. Upstream aria2 AZVERSION publishes no
+              Linux binary; this third-party build is included so Linux also
+              has a runnable aria2c and is not an upstream artifact.
+
+WINDOWS
+    Expand-Archive .\AZWINFILE -DestinationPath .\aria2
+    .\aria2\aria2-AZVERSION-win-64bit-build1\aria2c.exe --version
+    .\aria2\aria2-AZVERSION-win-64bit-build1\aria2c.exe -x 8 -s 8 -k 1M https://example.com/file.iso
+  Use 7za from ..\7zip\ to open the ZIP when PowerShell is unavailable.
+  HTTPS uses native Windows TLS and the Windows system certificate store;
+  no CA bundle flag is needed for this official build. From the bundled
+  README.mingw: TLSv1.3 does not work, --daemon does not work, and a second
+  Ctrl-C kills aria2 immediately (press Ctrl-C only once; it can lose
+  data). The Windows aria2c.exe is unsigned; verify the ZIP SHA-256. aria2
+  AZVERSION (upstream published 2023-11-15) is still the latest upstream
+  release.
+
+LINUX
+    tar -xjf AZLNFILE
+    chmod +x aria2-AZVERSION-linux-gnu-64bit-build1/aria2c
+    ./aria2-AZVERSION-linux-gnu-64bit-build1/aria2c --version
+    ./aria2-AZVERSION-linux-gnu-64bit-build1/aria2c -x 8 -s 8 -k 1M https://example.com/file.iso
+  The Linux binary is a statically linked, stripped ELF (no shared
+  libraries). The archive includes ca-certificates.crt; if a minimal Linux
+  live image lacks system certificates, pass
+  --ca-certificate=./aria2-AZVERSION-linux-gnu-64bit-build1/ca-certificates.crt.
+  Copy the archive or binary to a Linux filesystem first on exFAT or FAT
+  USB media because those filesystems cannot store the executable bit. The
+  archive includes a Makefile for make install when a system install is
+  wanted.
+
+NOTES
+  - The Windows ZIP is the official aria2/aria2 release artifact: a
+    mingw-w64 static build whose README.mingw lists gmp, expat, sqlite,
+    zlib, c-ares, and libssh2 and no OpenSSL/GnuTLS; it uses native Windows
+    TLS. The Linux tarball is the third-party dmesg00/aria2-static-builds
+    v1.37.0 build from the same 1.37.0 source, with OpenSSL 1.1.1w,
+    libssh2, c-ares, sqlite3, and expat; upstream publishes no Linux binary
+    at all.
+  - aria2 supports HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink. -x/-s
+    set parallel connections, -k sets a split size, and --dir sets the
+    output folder; run aria2c --help for the full options.
+  - License: GPL-2.0-or-later (COPYING); OpenSSL components carry
+    LICENSE.OpenSSL in both archives.
+  - Both archives are unsigned; verify their SHA-256 values.
+
+INTEGRITY
+  AZWINFILE  AZWINHASH
+  AZLNFILE  AZLNHASH
+  Verify the archives by hand:
+    Get-FileHash .\AZWINFILE -Algorithm SHA256
+    sha256sum ./AZLNFILE
+  The upstream GitHub release predates GitHub asset digests and ships no
+  checksum file; the Windows pin is a first-download SHA-256 (2026-12-15)
+  that matches the hash published by aria2.org/install/windows (from the
+  winget package manifest). The Linux pin is the GitHub asset digest of the
+  third-party dmesg00 v1.37.0 release; it is not an aria2 upstream checksum
+  or signature.
+  Official release page: AZRELEASEURL
+  Linux static build page: AZBUILDURL
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('AZWINFILE', $script:FileAria2Windows).Replace('AZLNFILE', $script:FileAria2LinuxX64).Replace('AZWINHASH', $script:Aria2WindowsSha256).Replace('AZLNHASH', $script:Aria2LinuxX64Sha256).Replace('AZVERSION', $script:Aria2Version).Replace('AZRELEASEURL', $script:Aria2ReleasesUrl).Replace('AZBUILDURL', $script:Aria2LinuxBuildReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'aria2') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
@@ -3678,6 +3814,10 @@ function Get-RecoveryCatalog {
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag with an -N suffix marks a rebuild that supersedes the plain tag: re-pin to the newest tag. Download '
     $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
+        # aria2: official Windows x64 ZIP from aria2/aria2; upstream has no
+        # Linux binary, so the Linux row is the unofficial dmesg00 static build.
+        [pscustomobject]@{ Name = ('aria2 ' + $script:Aria2Version + ' Windows x64 (official ZIP)'); Category = '04-etc\aria2'; FileName = $script:FileAria2Windows; Url = ($script:Aria2UrlBase + $script:FileAria2Windows); AlternateUrl = ''; Hash = $script:Aria2WindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'aria2 1.37.0 multi-protocol download utility for Windows x64 (official GitHub ZIP): HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink with resumable segmented downloads; one aria2c.exe plus documentation; unsigned. HTTPS uses native Windows TLS and system certificate validation (no CA bundle needed); the bundled README.mingw notes TLSv1.3 does not work, --daemon does not work, and a second Ctrl-C kills the process immediately.'; Released = 'Version 1.37.0, November 2023 (upstream GitHub release published 2023-11-15; 2,475,379 bytes; unsigned).'; SizeNote = 'About 2.4 MB (aria2c.exe 5,649,408 bytes uncompressed).'; Check = 'aria2/aria2 release-1.37.0 ships no checksum file and predates GitHub asset digests; this is a first-download SHA-256 pin (2026-12-15) that matches the hash published by aria2.org/install/windows from the winget package manifest. The official build needs no CA bundle for HTTPS (native Windows TLS; TLSv1.3 does not work). The ZIP is unsigned. Download https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip into content\04-etc\aria2\ by hand as aria2-1.37.0-win-64bit-build1.zip; the next run verifies it against the pinned hash and skips it.' },
+        [pscustomobject]@{ Name = ('aria2 ' + $script:Aria2Version + ' Linux x64 (static; third-party build)'); Category = '04-etc\aria2'; FileName = $script:FileAria2LinuxX64; Url = ($script:Aria2LinuxBuildUrlBase + $script:FileAria2LinuxX64); AlternateUrl = ''; Hash = $script:Aria2LinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'aria2 1.37.0 multi-protocol download utility for Linux x86-64 (unofficial static build by dmesg00/aria2-static-builds v1.37.0): HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink; statically linked ELF with OpenSSL 1.1.1w, libssh2, c-ares, sqlite3, and expat; archive includes ca-certificates.crt and docs. Upstream aria2/aria2 publishes no Linux binary; verify this third-party build before trusting it.'; Released = 'Version 1.37.0; dmesg00 static build v1.37.0 published 2025-08-07 (upstream source released 2023-11-15; 4,317,451 bytes; unsigned).'; SizeNote = 'About 4.1 MB (aria2c 9,666,624 bytes uncompressed).'; Check = 'Upstream aria2/aria2 release-1.37.0 has no Linux binary; this is the third-party dmesg00/aria2-static-builds v1.37.0 Linux x86-64 build. Its GitHub asset digest is the pinned SHA-256 (a platform digest, not an aria2 upstream checksum or signature; the dmesg00 release publishes no sidecar). Download https://github.com/dmesg00/aria2-static-builds/releases/download/v1.37.0/aria2-1.37.0-linux-gnu-64bit-build1.tar.bz2 into content\04-etc\aria2\ by hand as aria2-1.37.0-linux-gnu-64bit-build1.tar.bz2; the next run verifies it against the pinned hash and skips it.' },
         # bat: official Windows x64 MSVC ZIP and static musl Linux x86_64
         # tarball; both contain bat, docs, completions, and dual licenses.
         [pscustomobject]@{ Name = ('bat ' + $script:BatVersion + ' Windows x64 (MSVC ZIP)'); Category = '04-etc\bat'; FileName = $script:FileBatWindows; Url = ($script:BatUrlBase + $script:FileBatWindows); AlternateUrl = ''; Hash = $script:BatWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bat 0.27.0 cat(1) clone with syntax highlighting for Windows x64 (MSVC ZIP): Git integration, line numbers, and automatic paging; includes docs, completions, and dual license files; bat.exe is unsigned.'; Released = 'Version 0.27.0, November 2026 (GitHub release published 2026-11-28; 4,014,447 bytes; unsigned).'; SizeNote = 'About 4.0 MB (bat.exe 8,411,136 bytes uncompressed).'; Check = ('GitHub release asset digest (sharkdp/bat ' + $script:BatTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file. Download ' + $script:BatUrlBase + $script:FileBatWindows + ' into content\04-etc\bat\ by hand; the next run verifies it against the pinned hash and skips it.') },
@@ -5726,6 +5866,7 @@ function Write-PlanTable {
     Write-Detail "eza $($script:EzaVersion): Windows x64 ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
     Write-Detail "ripgrep $($script:RipgrepVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (with .sha256 sidecars)."
     Write-Detail "bat $($script:BatVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
+    Write-Detail "aria2 $($script:Aria2Version): official Windows x64 ZIP (native Windows TLS, no CA bundle; TLSv1.3 unsupported) and third-party static Linux x64 tarball (includes ca-certificates.crt) under 04-etc."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), Ternary Bonsai 2.5 27B, and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2}, {3}, and {4})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7), $script:LlamaFileBonsai25Revision.Substring(0, 7))
@@ -5892,6 +6033,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEza)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBat)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirAria2)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -5914,6 +6056,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirEza) $script:FileReadme) -Text (Get-EzaReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep) $script:FileReadme) -Text (Get-RipgrepReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBat) $script:FileReadme) -Text (Get-BatReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirAria2) $script:FileReadme) -Text (Get-Aria2ReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.
