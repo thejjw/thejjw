@@ -1878,6 +1878,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             ($rows | Where-Object { $_.FileName -eq $script:FileFont }).Hash | Should -Be $script:FontSha256
             ($rows | Where-Object { $_.FileName -eq $script:FileFontLicense }).Hash | Should -Be $script:FontLicenseSha256
             ($rows | Where-Object { $_.FileName -eq $script:FileFontLicense }).Url | Should -Be ('https://raw.githubusercontent.com/notofonts/noto-cjk/' + $script:FontCommit + '/Sans/LICENSE')
+            ($rows | Where-Object { $_.FileName -eq $script:FileFontLicense }).About | Should -Be 'OFL 1.1 text for the bundled Noto CJK font; upstream Sans/LICENSE renamed byte-for-byte.'
         }
 
         It 'documents the CJK font and general install steps' {
