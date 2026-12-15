@@ -172,9 +172,13 @@
     these are third-party ALPack static Linux x86-64 builds from
     LinuxProativo/StaticHub. Each has a .sha256 sidecar saved beside it.
     The lynx binary is 2.9.2 (older than upstream 2.9.3), cmatrix is 2.0,
-    and bwrap is 0.11.0 (older than upstream 0.13.1). bwrap needs
-    unprivileged user namespaces or a root-owned setuid installation;
-    prefer distro packages for these security-sensitive or older builds.
+    and bwrap is 0.11.0 (older than upstream 0.13.1). lynx is not fully
+    standalone: without -cfg=<file> or LYNX_CFG it exits 1 looking for
+    /etc/lynx/lynx.cfg; an empty config file works for -dump on local files
+    and HTTPS (verified locally), while interactive use also needs TERM and
+    terminfo. bwrap needs unprivileged user namespaces or a root-owned
+    setuid installation; prefer distro packages for these security-sensitive
+    or older builds.
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -801,7 +805,7 @@ function Get-TopicReadmeMeta([string]$Topic) {
             [pscustomobject]@{ Package = 'ShellCheck'; Version = $script:ShellCheckVersion; Released = $script:ShellCheckReleased; Source = $script:ShellCheckReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Official Windows x64 ZIP and static Linux x86_64 tar.gz; no checksum file accompanies the release.' }
         }
         'lynx' {
-            [pscustomobject]@{ Package = 'lynx (static Linux build)'; Version = $script:LynxVersion; Released = $script:LynxReleased; Source = $script:LynxReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build by LinuxProativo/StaticHub; upstream lynx 2.9.3 publishes source only, and this build is 2.9.2.' }
+            [pscustomobject]@{ Package = 'lynx (static Linux build)'; Version = $script:LynxVersion; Released = $script:LynxReleased; Source = $script:LynxReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build by LinuxProativo/StaticHub; upstream lynx 2.9.3 publishes source only, and this build is 2.9.2. Not fully standalone: requires -cfg=<file> or LYNX_CFG (an empty config works for -dump); interactive use also needs TERM/terminfo.' }
         }
         'cmatrix' {
             [pscustomobject]@{ Package = 'cmatrix (static Linux build)'; Version = $script:CMatrixVersion; Released = $script:CMatrixReleased; Source = $script:CMatrixReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build by LinuxProativo/StaticHub; upstream cmatrix v2.0 publishes source only.' }
@@ -1132,8 +1136,10 @@ TEXT BROWSER (LYNX)
   content\04-etc\lynx\ carries a third-party StaticHub static Linux x86-64
   lynx 2.9.2. Upstream lynx stable 2.9.3 publishes source tarballs only and
   the official site has no current Linux or Windows binary; this build is
-  older than 2.9.3 and links OpenSSL 3.5.1. Verify the .sha256 sidecar or
-  prefer a distro package.
+  older than 2.9.3 and links OpenSSL 3.5.1. It is not fully standalone:
+  pass -cfg=<file> or set LYNX_CFG, or it exits 1 looking for
+  /etc/lynx/lynx.cfg; an empty config file is enough for -dump from local
+  files and HTTPS. Verify the .sha256 sidecar or prefer a distro package.
 
 TERMINAL TOOLS (CMATRIX, BUBBLEWRAP)
   content\04-etc\cmatrix\ carries the third-party StaticHub static cmatrix
@@ -2639,14 +2645,31 @@ UPSTREAM AND TRUST
   LinuxProativo/StaticHub on LYNXRELEASEURL; it is lynx LYNXVER, older than
   upstream 2.9.3. It is not an upstream artifact or checksum; verify the
   SHA-256 before running it, and prefer a distro package for regular use.
+  Not fully standalone: it needs a readable config file.
+
+CONFIG REQUIREMENT
+  Without -cfg=<file> or LYNX_CFG, this build exits 1 with:
+    Configuration file "/etc/lynx/lynx.cfg" is not available.
+  Create an empty config file (for example : > lynx.cfg) or point at an
+  existing lynx.cfg, then pass it with -cfg=<file> or set LYNX_CFG:
+    echo '<html><body>local-dump-ok</body></html>' > test.html
+    : > lynx.cfg
+    ./LYNXFILE -cfg=./lynx.cfg -dump test.html
+    ./LYNXFILE -cfg=./lynx.cfg -dump https://example.com/
+    LYNX_CFG=./lynx.cfg ./LYNXFILE -dump https://example.com/
+  Verified locally on 2026-12-15 with the pinned binary: without a config
+  it exited 1 as shown; with a zero-byte config both -dump commands exited
+  0 and printed the local HTML text and the example.com page. An empty
+  config has no site-specific defaults; interactive browsing also needs
+  TERM and terminfo, so use a real lynx.cfg or a distro package if needed.
 
 LINUX
     chmod +x LYNXFILE
     ./LYNXFILE -version
-    ./LYNXFILE https://example.com/
+    ./LYNXFILE -cfg=./lynx.cfg https://example.com/
   Copy it to ~/.local/bin/lynx or /usr/local/bin/lynx on a Linux filesystem;
   exFAT or FAT cannot store the executable bit. It needs a terminal with
-  TERM set for the session; lynx -help lists options.
+  TERM and terminfo set for interactive use; lynx -help lists options.
 
 NOTES
   - Lynx is a text-mode web browser; it supports HTTP/HTTPS, FTP, gopher,
@@ -4231,7 +4254,7 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = ('ShellCheck ' + $script:ShellCheckVersion + ' Linux x64 (static)'); Category = '04-etc\shellcheck'; FileName = $script:FileShellCheckLinuxX64; Url = ($script:ShellCheckUrlBase + $script:FileShellCheckLinuxX64); AlternateUrl = ''; Hash = $script:ShellCheckLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'ShellCheck 0.12.0 shell script static analyzer for Linux x86-64 (official .tar.gz): extracts a statically linked stripped shellcheck (8,360,400 bytes), README.txt, LICENSE.txt, and shellcheck.1 under shellcheck-v0.12.0/; no installer; GPL-3.0.'; Released = 'Version 0.12.0, December 2026 (GitHub release published 2026-12-03; 2,030,480 bytes; unsigned).'; SizeNote = 'About 1.9 MB (shellcheck 8,360,400 bytes uncompressed).'; Check = ('GitHub release asset digest (koalaman/shellcheck ' + $script:ShellCheckTag + '), a platform digest and not a publisher-signed checksum; the release publishes no checksum file. The binary is unsigned. Download ' + $script:ShellCheckUrlBase + $script:FileShellCheckLinuxX64 + ' into content\04-etc\shellcheck\ by hand; the next run verifies it against the pinned hash and skips it.') },
         # lynx/cmatrix/bwrap: third-party StaticHub static Linux builds because
         # upstreams publish source only. Sidecars are saved beside the binaries.
-        [pscustomobject]@{ Name = ('lynx ' + $script:LynxVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\lynx'; FileName = $script:FileLynxLinuxX64; Url = ($script:LynxUrlBase + $script:FileLynxLinuxX64); AlternateUrl = ''; Hash = $script:LynxLinuxX64Sha256; SidecarUrl = ($script:LynxUrlBase + $script:FileLynxSidecar); SidecarName = $script:FileLynxSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'lynx 2.9.2 text-mode web browser for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub; upstream lynx 2.9.3 is source-only): one statically linked stripped ELF built on linux-musl with OpenSSL 3.5.1 and ncurses 6.5; version 2.9.2 is older than upstream stable 2.9.3; verify before trusting it; GPL-2.0.'; Released = 'Version 2.9.2 (31 May 2024); StaticHub build published 2025-10-17 (6,673,120 bytes; unsigned; built 2025-07-05).'; SizeNote = 'About 6.4 MB (6,673,120 bytes).'; Check = ('Official lynx/invisible-island stable 2.9.3 publishes source tarballs only, with no current Linux or Windows binary; this is the third-party LinuxProativo/StaticHub static build (not an upstream artifact). Its ' + $script:FileLynxSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Download ' + $script:LynxUrlBase + $script:FileLynxLinuxX64 + ' into content\04-etc\lynx\ by hand as lynx; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('lynx ' + $script:LynxVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\lynx'; FileName = $script:FileLynxLinuxX64; Url = ($script:LynxUrlBase + $script:FileLynxLinuxX64); AlternateUrl = ''; Hash = $script:LynxLinuxX64Sha256; SidecarUrl = ($script:LynxUrlBase + $script:FileLynxSidecar); SidecarName = $script:FileLynxSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'lynx 2.9.2 text-mode web browser for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub; upstream lynx 2.9.3 is source-only): one statically linked stripped ELF built on linux-musl with OpenSSL 3.5.1 and ncurses 6.5; version 2.9.2 is older than upstream stable 2.9.3; verify before trusting it; GPL-2.0. Not fully standalone: without -cfg=<file> or LYNX_CFG it exits 1 looking for /etc/lynx/lynx.cfg; an empty config file works for -dump on local files and HTTPS, while interactive use also needs TERM and terminfo.'; Released = 'Version 2.9.2 (31 May 2024); StaticHub build published 2025-10-17 (6,673,120 bytes; unsigned; built 2025-07-05).'; SizeNote = 'About 6.4 MB (6,673,120 bytes).'; Check = ('Official lynx/invisible-island stable 2.9.3 publishes source tarballs only, with no current Linux or Windows binary; this is the third-party LinuxProativo/StaticHub static build (not an upstream artifact). Its ' + $script:FileLynxSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. It requires -cfg=<file> or LYNX_CFG: without it lynx exits 1 with Configuration file "/etc/lynx/lynx.cfg" is not available; a zero-byte config file made lynx -dump work locally for a local HTML file and https://example.com/ (verified 2026-12-15). Download ' + $script:LynxUrlBase + $script:FileLynxLinuxX64 + ' into content\04-etc\lynx\ by hand as lynx; the next run verifies it against the pinned hash and skips it.') },
         [pscustomobject]@{ Name = ('cmatrix ' + $script:CMatrixVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\cmatrix'; FileName = $script:FileCMatrixLinuxX64; Url = ($script:CMatrixUrlBase + $script:FileCMatrixLinuxX64); AlternateUrl = ''; Hash = $script:CMatrixLinuxX64Sha256; SidecarUrl = ($script:CMatrixUrlBase + $script:FileCMatrixSidecar); SidecarName = $script:FileCMatrixSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'cmatrix 2.0 terminal Matrix animation for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub; upstream cmatrix v2.0 publishes source only): one statically linked stripped ELF compiled 2026-04-22; interactive ncurses animation; verify before trusting it; GPL-3.0.'; Released = 'Version 2.0 (binary compiled 2026-04-22); StaticHub release published 2026-08-08 (314,920 bytes; unsigned).'; SizeNote = 'About 315 KB (314,920 bytes).'; Check = ('Upstream abishekvashok/cmatrix v2.0 publishes a source tarball only; this is the third-party LinuxProativo/StaticHub static build (not an upstream artifact). Its ' + $script:FileCMatrixSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Download ' + $script:CMatrixUrlBase + $script:FileCMatrixLinuxX64 + ' into content\04-etc\cmatrix\ by hand as cmatrix; the next run verifies it against the pinned hash and skips it.') },
         [pscustomobject]@{ Name = ('bubblewrap ' + $script:BwrapVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\bwrap'; FileName = $script:FileBwrapLinuxX64; Url = ($script:BwrapUrlBase + $script:FileBwrapLinuxX64); AlternateUrl = ''; Hash = $script:BwrapLinuxX64Sha256; SidecarUrl = ($script:BwrapUrlBase + $script:FileBwrapSidecar); SidecarName = $script:FileBwrapSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bubblewrap 0.11.0 unprivileged sandbox helper for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub): one statically linked stripped ELF; upstream containers/bubblewrap latest release 0.13.1 publishes source only and this static build is older (0.11.0). Running bwrap needs unprivileged user namespaces enabled or a root-owned setuid installation; prefer a distro package for security-sensitive sandboxing and verify this third-party build before trusting it; LGPL-2.1-or-later.'; Released = 'Version 0.11.0; StaticHub release published 2026-08-08 (137,608 bytes; unsigned).'; SizeNote = 'About 134 KB (137,608 bytes).'; Check = ('Upstream containers/bubblewrap v0.13.1 publishes source tar.xz only; this is the third-party LinuxProativo/StaticHub static build of bubblewrap 0.11.0 (older than upstream 0.13.1) and is not an upstream artifact. Its ' + $script:FileBwrapSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Requires unprivileged user namespaces or setuid-root; prefer a distro package for security-sensitive use. Download ' + $script:BwrapUrlBase + $script:FileBwrapLinuxX64 + ' into content\04-etc\bwrap\ by hand as bwrap; the next run verifies it against the pinned hash and skips it.') },
         # aria2: official Windows x64 ZIP from aria2/aria2; upstream has no
@@ -6289,7 +6312,7 @@ function Write-PlanTable {
     Write-Detail "aria2 $($script:Aria2Version): official Windows x64 ZIP (native Windows TLS, no CA bundle; TLSv1.3 unsupported) and third-party static Linux x64 tarball (OpenSSL 1.1.1w is end-of-life; includes ca-certificates.crt) under 04-etc."
     Write-Detail "jq $($script:JqVersion): official Windows x64 and static Linux x64 executables with sha256sum.txt sidecar under 04-etc."
     Write-Detail "ShellCheck $($script:ShellCheckVersion): official Windows x64 ZIP and static Linux x64 tar.gz under 04-etc."
-    Write-Detail "lynx $($script:LynxVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream 2.9.3 source only)."
+    Write-Detail "lynx $($script:LynxVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream 2.9.3 source only; needs -cfg or LYNX_CFG, empty config works for -dump)."
     Write-Detail "cmatrix $($script:CMatrixVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream source only)."
     Write-Detail "bubblewrap $($script:BwrapVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream 0.13.1 source only; needs userns or setuid)."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
