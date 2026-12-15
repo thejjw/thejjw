@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2|Jq|ShellCheck|Lynx|CMatrix|Bwrap)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -136,6 +136,56 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['Aria2LinuxBuildReleasesUrl'] = 'https://github.com/dmesg00/aria2-static-builds/releases/tag/v1.37.0'
             $expected['FileAria2LinuxX64'] = 'aria2-1.37.0-linux-gnu-64bit-build1.tar.bz2'
             $expected['Aria2LinuxX64Sha256'] = '80c0a04aabaedf1f3cf8ec77861547823b7ecc317fb61220b06c28edf97bb964'
+            $expected['DirJq'] = 'jq'
+            $expected['JqVersion'] = '1.8.2'
+            $expected['JqTag'] = 'jq-1.8.2'
+            $expected['JqReleased'] = '2026-06-20'
+            $expected['JqUrlBase'] = 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/'
+            $expected['JqReleasesUrl'] = 'https://github.com/jqlang/jq/releases/tag/jq-1.8.2'
+            $expected['FileJqWindows'] = 'jq-windows-amd64.exe'
+            $expected['FileJqLinuxX64'] = 'jq-linux-amd64'
+            $expected['JqWindowsSha256'] = 'a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627'
+            $expected['JqLinuxX64Sha256'] = 'b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f'
+            $expected['JqSumsUrl'] = 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/sha256sum.txt'
+            $expected['FileJqSums'] = 'sha256sum-jq-1.8.2.txt'
+            $expected['DirShellCheck'] = 'shellcheck'
+            $expected['ShellCheckVersion'] = '0.12.0'
+            $expected['ShellCheckTag'] = 'v0.12.0'
+            $expected['ShellCheckReleased'] = '2026-12-03'
+            $expected['ShellCheckUrlBase'] = 'https://github.com/koalaman/shellcheck/releases/download/v0.12.0/'
+            $expected['ShellCheckReleasesUrl'] = 'https://github.com/koalaman/shellcheck/releases/tag/v0.12.0'
+            $expected['FileShellCheckWindows'] = 'shellcheck-v0.12.0.zip'
+            $expected['FileShellCheckLinuxX64'] = 'shellcheck-v0.12.0.linux.x86_64.tar.gz'
+            $expected['ShellCheckWindowsSha256'] = '42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507'
+            $expected['ShellCheckLinuxX64Sha256'] = '11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e'
+            $expected['DirLynx'] = 'lynx'
+            $expected['LynxVersion'] = '2.9.2'
+            $expected['LynxBuildTag'] = 'lynx'
+            $expected['LynxReleased'] = '2025-10-17'
+            $expected['LynxUrlBase'] = 'https://github.com/LinuxProativo/StaticHub/releases/download/lynx/'
+            $expected['LynxReleasesUrl'] = 'https://github.com/LinuxProativo/StaticHub/releases/tag/lynx'
+            $expected['FileLynxLinuxX64'] = 'lynx'
+            $expected['FileLynxSidecar'] = 'lynx.sha256'
+            $expected['LynxLinuxX64Sha256'] = '3c736f7a064e21a7f8c6500207e20379f71fa20f3aeaf7549909a7928a8e9489'
+            $expected['DirCMatrix'] = 'cmatrix'
+            $expected['CMatrixVersion'] = '2.0'
+            $expected['CMatrixBuildTag'] = 'cmatrix'
+            $expected['CMatrixReleased'] = '2026-08-08'
+            $expected['CMatrixUrlBase'] = 'https://github.com/LinuxProativo/StaticHub/releases/download/cmatrix/'
+            $expected['CMatrixReleasesUrl'] = 'https://github.com/LinuxProativo/StaticHub/releases/tag/cmatrix'
+            $expected['FileCMatrixLinuxX64'] = 'cmatrix'
+            $expected['FileCMatrixSidecar'] = 'cmatrix.sha256'
+            $expected['CMatrixLinuxX64Sha256'] = 'e84940fab10e2d8c4955b48a9b4575c0fd1568273b22ade18e0a692706f2b728'
+            $expected['DirBwrap'] = 'bwrap'
+            $expected['BwrapVersion'] = '0.11.0'
+            $expected['BwrapOfficialVersion'] = '0.13.1'
+            $expected['BwrapBuildTag'] = 'bwrap'
+            $expected['BwrapReleased'] = '2026-08-08'
+            $expected['BwrapUrlBase'] = 'https://github.com/LinuxProativo/StaticHub/releases/download/bwrap/'
+            $expected['BwrapReleasesUrl'] = 'https://github.com/LinuxProativo/StaticHub/releases/tag/bwrap'
+            $expected['FileBwrapLinuxX64'] = 'bwrap'
+            $expected['FileBwrapSidecar'] = 'bwrap.sha256'
+            $expected['BwrapLinuxX64Sha256'] = '690b7b485dda751109b29df2991014367e3b443a0fe8d1f50e1db08ef2e01299'
             $expected['LlamaFileBonsai25Repo'] = 'jjwsl/ternary-bonsai-2.5-27b-llamafile'
             $expected['LlamaFileBonsai25Revision'] = 'f0941040f99a5db45dbc0d80ef9c6990368c0137'
             $expected['LlamaFileBonsai25Released'] = '2026-12-15'
@@ -1596,6 +1646,187 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'jq tools' {
+        It 'pins the official jq Windows and Linux executables with the shared sidecar under 04-etc\jq' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\jq' })
+            $rows.Count | Should -Be 2
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Url | Should -Match '^https://github\.com/jqlang/jq/releases/download/jq-1\.8\.2/jq-(?:windows-amd64\.exe|linux-amd64)$'
+                $row.SidecarUrl | Should -Be $script:JqSumsUrl
+                $row.SidecarName | Should -Be $script:FileJqSums
+                $row.Check | Should -Match 'sha256sum\.txt sidecar'
+                $row.Check | Should -Match 'GitHub asset digest'
+                $row.Check | Should -Match 'unsigned'
+                $row.Check.Contains('content\04-etc\jq\ by hand') | Should -BeTrue
+            }
+            ($rows | Where-Object { $_.FileName -eq $script:FileJqWindows }).Hash | Should -Be $script:JqWindowsSha256
+            ($rows | Where-Object { $_.FileName -eq $script:FileJqLinuxX64 }).Hash | Should -Be $script:JqLinuxX64Sha256
+        }
+
+        It 'builds the jq sheet with executable use, sidecar, license, and hashes' {
+            $text = Get-JqReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $text.Contains($script:FileJqWindows) | Should -BeTrue
+            $text.Contains($script:FileJqLinuxX64) | Should -BeTrue
+            $text.Contains($script:FileJqSums) | Should -BeTrue
+            $text.Contains($script:JqSumsUrl) | Should -BeTrue
+            $text.Contains($script:JqWindowsSha256) | Should -BeTrue
+            $text.Contains($script:JqLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:JqReleasesUrl) | Should -BeTrue
+            $text.Contains($script:JqVersion) | Should -BeTrue
+            $text | Should -Match 'chmod \+x'
+            $text | Should -Match 'statically linked'
+            $text | Should -Match 'sha256sum'
+            $text | Should -Match 'MIT'
+            $text | Should -Match 'unsigned'
+            $text | Should -Not -Match 'JQWINFILE|JQLINFILE|JQWINSHA|JQLINSHA|JQSUMSFILE|JQSUMSURL|JQVER|JQRELEASEURL'
+        }
+
+        It 'names jq in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('jq ' + [regex]::Escape($script:JqVersion))
+        }
+    }
+
+    Context 'shellcheck tools' {
+        It 'pins the official ShellCheck Windows and Linux archives under 04-etc\shellcheck' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\shellcheck' })
+            $rows.Count | Should -Be 2
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Url | Should -Match '^https://github\.com/koalaman/shellcheck/releases/download/v0\.12\.0/shellcheck-v0\.12\.0(?:\.zip|\.linux\.x86_64\.tar\.gz)$'
+                $row.SidecarUrl | Should -BeNullOrEmpty
+                $row.SidecarName | Should -BeNullOrEmpty
+                $row.Check | Should -Match 'GitHub release asset digest'
+                $row.Check | Should -Match 'not a publisher-signed checksum'
+                $row.Check | Should -Match 'publishes no checksum file'
+                $row.Check.Contains('content\04-etc\shellcheck\ by hand') | Should -BeTrue
+            }
+            $rows.FileName | Should -Contain $script:FileShellCheckWindows
+            $rows.FileName | Should -Contain $script:FileShellCheckLinuxX64
+            ($rows | Where-Object { $_.FileName -eq $script:FileShellCheckWindows }).Hash | Should -Be $script:ShellCheckWindowsSha256
+            ($rows | Where-Object { $_.FileName -eq $script:FileShellCheckLinuxX64 }).Hash | Should -Be $script:ShellCheckLinuxX64Sha256
+        }
+
+        It 'builds the ShellCheck sheet with extraction, static linkage, and license' {
+            $text = Get-ShellCheckReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $text.Contains($script:FileShellCheckWindows) | Should -BeTrue
+            $text.Contains($script:FileShellCheckLinuxX64) | Should -BeTrue
+            $text.Contains($script:ShellCheckWindowsSha256) | Should -BeTrue
+            $text.Contains($script:ShellCheckLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:ShellCheckReleasesUrl) | Should -BeTrue
+            $text.Contains($script:ShellCheckVersion) | Should -BeTrue
+            $text | Should -Match 'Expand-Archive'
+            $text | Should -Match 'tar -xzf'
+            $text | Should -Match 'chmod \+x'
+            $text | Should -Match 'statically linked'
+            $text | Should -Match 'GPL-3\.0|GNU General Public License version 3'
+            $text | Should -Match 'unsigned'
+            $text | Should -Not -Match 'SCWINFILE|SCLINFILE|SCWINSHA|SCLINSHA|SCVER|SCRELEASEURL'
+        }
+
+        It 'names ShellCheck in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('ShellCheck ' + [regex]::Escape($script:ShellCheckVersion))
+        }
+    }
+
+    Context 'third-party static Linux tools' {
+        It 'pins StaticHub lynx, cmatrix, and bubblewrap with sidecars and caveats' {
+            $lynx = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\lynx' })
+            $cm = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\cmatrix' })
+            $bw = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\bwrap' })
+            $lynx.Count | Should -Be 1
+            $cm.Count | Should -Be 1
+            $bw.Count | Should -Be 1
+            $lynx[0].Url | Should -Be ($script:LynxUrlBase + $script:FileLynxLinuxX64)
+            $lynx[0].SidecarUrl | Should -Be ($script:LynxUrlBase + $script:FileLynxSidecar)
+            $lynx[0].SidecarName | Should -Be $script:FileLynxSidecar
+            $lynx[0].Hash | Should -Be $script:LynxLinuxX64Sha256
+            $lynx[0].About | Should -Match 'third-party'
+            $lynx[0].About | Should -Match 'source-only'
+            $lynx[0].About | Should -Match '2\.9\.3'
+            $lynx[0].Check | Should -Match 'not an upstream artifact'
+            $lynx[0].Check | Should -Match 'github asset digest'
+            $cm[0].Url | Should -Be ($script:CMatrixUrlBase + $script:FileCMatrixLinuxX64)
+            $cm[0].SidecarUrl | Should -Be ($script:CMatrixUrlBase + $script:FileCMatrixSidecar)
+            $cm[0].SidecarName | Should -Be $script:FileCMatrixSidecar
+            $cm[0].Hash | Should -Be $script:CMatrixLinuxX64Sha256
+            $cm[0].Check | Should -Match 'source tarball only'
+            $cm[0].Check | Should -Match 'not an upstream artifact'
+            $bw[0].Url | Should -Be ($script:BwrapUrlBase + $script:FileBwrapLinuxX64)
+            $bw[0].SidecarUrl | Should -Be ($script:BwrapUrlBase + $script:FileBwrapSidecar)
+            $bw[0].SidecarName | Should -Be $script:FileBwrapSidecar
+            $bw[0].Hash | Should -Be $script:BwrapLinuxX64Sha256
+            $bw[0].About | Should -Match '0\.13\.1'
+            $bw[0].About | Should -Match '0\.11\.0'
+            $bw[0].About | Should -Match 'user namespaces'
+            $bw[0].About | Should -Match 'setuid'
+            $bw[0].Check | Should -Match 'older than upstream 0\.13\.1'
+            $bw[0].Check | Should -Match 'setuid-root'
+            foreach ($row in @($lynx[0], $cm[0], $bw[0])) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.Check | Should -Match 'third-party|not an upstream'
+                $row.Url | Should -Not -Match '/main/'
+            }
+        }
+
+        It 'builds the StaticHub sheets with third-party warnings and hashes' {
+            $lynxText = Get-LynxReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $lynxText.Contains($script:FileLynxLinuxX64) | Should -BeTrue
+            $lynxText.Contains($script:FileLynxSidecar) | Should -BeTrue
+            $lynxText.Contains($script:LynxLinuxX64Sha256) | Should -BeTrue
+            $lynxText.Contains($script:LynxReleasesUrl) | Should -BeTrue
+            $lynxText | Should -Match 'third-party'
+            $lynxText | Should -Match 'ALPack'
+            $lynxText | Should -Match '2\.9\.3'
+            $lynxText | Should -Match 'OpenSSL 3\.5\.1'
+            $lynxText | Should -Match 'GNU General Public License version 2'
+            $lynxText | Should -Match 'statically linked|statically'
+            $lynxText | Should -Not -Match 'LYNXFILE|LYNXHASH|LYNXSIDECAR|LYNXVER|LYNXRELEASEURL'
+            $cmText = Get-CMatrixReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $cmText.Contains($script:FileCMatrixLinuxX64) | Should -BeTrue
+            $cmText.Contains($script:FileCMatrixSidecar) | Should -BeTrue
+            $cmText.Contains($script:CMatrixLinuxX64Sha256) | Should -BeTrue
+            $cmText.Contains($script:CMatrixReleasesUrl) | Should -BeTrue
+            $cmText | Should -Match 'third-party'
+            $cmText | Should -Match 'GNU General Public License version 3'
+            $cmText | Should -Match 'compiled 2026-04-22'
+            $cmText | Should -Not -Match 'CMFILE|CMHASH|CMSIDECAR|CMVER|CMRELEASEURL'
+            $bwText = Get-BwrapReadmeText -RunStartedUtc '2026-12-15 00:00 UTC' -WrittenUtc '2026-12-15 00:00 UTC'
+            $bwText.Contains($script:FileBwrapLinuxX64) | Should -BeTrue
+            $bwText.Contains($script:FileBwrapSidecar) | Should -BeTrue
+            $bwText.Contains($script:BwrapLinuxX64Sha256) | Should -BeTrue
+            $bwText.Contains($script:BwrapReleasesUrl) | Should -BeTrue
+            $bwText | Should -Match 'third-party'
+            $bwText | Should -Match '0\.11\.0'
+            $bwText | Should -Match '0\.13\.1'
+            $bwText | Should -Match 'user namespaces'
+            $bwText | Should -Match 'setuid'
+            $bwText | Should -Match 'LGPL-2\.1-or-later'
+            $bwText | Should -Not -Match 'BWPFILE|BWPHASH|BWPSIDECAR|BWPVER|BWPOFFICIAL|BWPRELEASEURL'
+        }
+
+        It 'names lynx, cmatrix, and bubblewrap in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('lynx ' + [regex]::Escape($script:LynxVersion))
+            $plan | Should -Match ('cmatrix ' + [regex]::Escape($script:CMatrixVersion))
+            $plan | Should -Match ('bubblewrap ' + [regex]::Escape($script:BwrapVersion))
+        }
+    }
+
     Context 'vnc tools' {
         It 'pins TigerVNC and UltraVNC artifacts under 04-etc' {
             $tiger = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\tigervnc' })
@@ -2511,7 +2742,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -2553,6 +2784,11 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'ripgrep').Released | Should -Be '2026-11-22'
             (Get-TopicReadmeMeta -Topic 'bat').Released | Should -Be '2026-11-28'
             (Get-TopicReadmeMeta -Topic 'aria2').Released | Should -Be '2023-11-15'
+            (Get-TopicReadmeMeta -Topic 'jq').Released | Should -Be '2026-06-20'
+            (Get-TopicReadmeMeta -Topic 'shellcheck').Released | Should -Be '2026-12-03'
+            (Get-TopicReadmeMeta -Topic 'lynx').Released | Should -Be '2025-10-17'
+            (Get-TopicReadmeMeta -Topic 'cmatrix').Released | Should -Be '2026-08-08'
+            (Get-TopicReadmeMeta -Topic 'bwrap').Released | Should -Be '2026-08-08'
         }
 
         It 'parses published_at as string or datetime' {
@@ -2672,7 +2908,12 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-EzaReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-RipgrepReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-BatReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-Aria2ReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-Aria2ReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-JqReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-ShellCheckReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-LynxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-CMatrixReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-BwrapReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -2975,7 +3216,14 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirBat; Name = $script:FileBatWindows; Hash = $script:BatWindowsSha256; Sidecar = '' },
                     @{ Dir = $script:DirBat; Name = $script:FileBatLinuxX64; Hash = $script:BatLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirAria2; Name = $script:FileAria2Windows; Hash = $script:Aria2WindowsSha256; Sidecar = '' },
-                    @{ Dir = $script:DirAria2; Name = $script:FileAria2LinuxX64; Hash = $script:Aria2LinuxX64Sha256; Sidecar = '' }
+                    @{ Dir = $script:DirAria2; Name = $script:FileAria2LinuxX64; Hash = $script:Aria2LinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirJq; Name = $script:FileJqWindows; Hash = $script:JqWindowsSha256; Sidecar = $script:FileJqSums },
+                    @{ Dir = $script:DirJq; Name = $script:FileJqLinuxX64; Hash = $script:JqLinuxX64Sha256; Sidecar = $script:FileJqSums },
+                    @{ Dir = $script:DirShellCheck; Name = $script:FileShellCheckWindows; Hash = $script:ShellCheckWindowsSha256; Sidecar = '' },
+                    @{ Dir = $script:DirShellCheck; Name = $script:FileShellCheckLinuxX64; Hash = $script:ShellCheckLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirLynx; Name = $script:FileLynxLinuxX64; Hash = $script:LynxLinuxX64Sha256; Sidecar = $script:FileLynxSidecar },
+                    @{ Dir = $script:DirCMatrix; Name = $script:FileCMatrixLinuxX64; Hash = $script:CMatrixLinuxX64Sha256; Sidecar = $script:FileCMatrixSidecar },
+                    @{ Dir = $script:DirBwrap; Name = $script:FileBwrapLinuxX64; Hash = $script:BwrapLinuxX64Sha256; Sidecar = $script:FileBwrapSidecar }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -3054,6 +3302,10 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'ripgrep'
             $rootText | Should -Match 'bat'
             $rootText | Should -Match 'aria2'
+            $rootText | Should -Match 'JSON PROCESSOR \(JQ\)'
+            $rootText | Should -Match 'SHELL LINTER \(SHELLCHECK\)'
+            $rootText | Should -Match 'TEXT BROWSER \(LYNX\)'
+            $rootText | Should -Match 'TERMINAL TOOLS \(CMATRIX, BUBBLEWRAP\)'
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
             $rootText | Should -Match 'static x86_64 BusyBox'
@@ -3201,7 +3453,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+mtr\\,\s+nmap\\,\s+testssl\\\.'
+            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+jq\\,\s+shellcheck\\,\s+lynx\\,\s+cmatrix\\,\s+bwrap\\,\s+mtr\\,\s+nmap\\,\s+testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
@@ -3259,6 +3511,29 @@ Describe 'Prepare-PcRecovery.ps1' {
             $aria2Text.Contains($script:FileAria2Windows) | Should -BeTrue
             $aria2Text.Contains($script:Aria2LinuxX64Sha256) | Should -BeTrue
             $rootText | Should -Match 'DOWNLOAD UTILITY \(ARIA2\)'
+            $contentText.Contains('04-etc\jq\' + $script:FileJqWindows) | Should -BeTrue
+            $contentText.Contains('04-etc\jq\' + $script:FileJqLinuxX64) | Should -BeTrue
+            $contentText.Contains($script:FileJqSums) | Should -BeTrue
+            $contentText.Contains('04-etc\shellcheck\' + $script:FileShellCheckWindows) | Should -BeTrue
+            $contentText.Contains('04-etc\shellcheck\' + $script:FileShellCheckLinuxX64) | Should -BeTrue
+            $contentText.Contains('04-etc\lynx\' + $script:FileLynxLinuxX64) | Should -BeTrue
+            $contentText.Contains('04-etc\cmatrix\' + $script:FileCMatrixLinuxX64) | Should -BeTrue
+            $contentText.Contains('04-etc\bwrap\' + $script:FileBwrapLinuxX64) | Should -BeTrue
+            $jqText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirJq) $script:FileReadme))
+            $jqText | Should -Match 'Package:\s+jq'
+            $jqText.Contains($script:JqWindowsSha256) | Should -BeTrue
+            $shellcheckText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirShellCheck) $script:FileReadme))
+            $shellcheckText | Should -Match 'Package:\s+ShellCheck'
+            $shellcheckText.Contains($script:ShellCheckLinuxX64Sha256) | Should -BeTrue
+            $lynxText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirLynx) $script:FileReadme))
+            $lynxText | Should -Match 'Package:\s+lynx'
+            $lynxText.Contains($script:LynxLinuxX64Sha256) | Should -BeTrue
+            $cmatrixText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirCMatrix) $script:FileReadme))
+            $cmatrixText | Should -Match 'Package:\s+cmatrix'
+            $cmatrixText.Contains($script:CMatrixLinuxX64Sha256) | Should -BeTrue
+            $bwrapText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirBwrap) $script:FileReadme))
+            $bwrapText | Should -Match 'Package:\s+bubblewrap'
+            $bwrapText.Contains($script:BwrapLinuxX64Sha256) | Should -BeTrue
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue

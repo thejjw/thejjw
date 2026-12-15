@@ -34,6 +34,14 @@
     content\04-etc\aria2\ carries aria2 1.37.0: the official Windows x64 ZIP
     and an unofficial static Linux x86-64 build from
     dmesg00/aria2-static-builds (upstream publishes no Linux binary).
+    content\04-etc\jq\ carries jq 1.8.2 official Windows and static Linux
+    binaries with the release sha256sum.txt sidecar;
+    content\04-etc\shellcheck\ carries ShellCheck 0.12.0 official Windows ZIP
+    and static Linux tar.gz; content\04-etc\lynx\ carries a third-party
+    StaticHub static Linux lynx 2.9.2 (upstream 2.9.3 is source-only);
+    content\04-etc\cmatrix\ carries a third-party StaticHub static cmatrix
+    2.0; content\04-etc\bwrap\ carries a third-party StaticHub static
+    bubblewrap 0.11.0 (upstream 0.13.1 is source-only).
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -151,6 +159,22 @@
     1.1.1 series reached EOL on 2023-09-11 and gets no public security
     fixes), so treat it as an offline fallback and prefer a distro aria2
     package for HTTPS when available. Neither archive is signed.
+    jq rows: jqlang/jq jq-1.8.2 publishes official Windows x64 and static
+    Linux x86-64 binaries plus sha256sum.txt (shared sidecar saved as
+    sha256sum-jq-1.8.2.txt); both hashes match the sidecar and GitHub asset
+    digests. Both executables are unsigned.
+    shellcheck rows: koalaman/shellcheck v0.12.0 publishes an official
+    Windows ZIP and a static Linux x86-64 .tar.gz (chosen over .tar.xz);
+    no checksum file accompanies the release, so hashes are GitHub asset
+    digests. Both are unsigned.
+    lynx/cmatrix/bwrap rows: upstream publishes source only (lynx stable
+    2.9.3, cmatrix v2.0 source tar, bubblewrap 0.13.1 source tar.xz), so
+    these are third-party ALPack static Linux x86-64 builds from
+    LinuxProativo/StaticHub. Each has a .sha256 sidecar saved beside it.
+    The lynx binary is 2.9.2 (older than upstream 2.9.3), cmatrix is 2.0,
+    and bwrap is 0.11.0 (older than upstream 0.13.1). bwrap needs
+    unprivileged user namespaces or a root-owned setuid installation;
+    prefer distro packages for these security-sensitive or older builds.
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -417,6 +441,68 @@ $script:Aria2LinuxBuildUrlBase = 'https://github.com/dmesg00/aria2-static-builds
 $script:Aria2LinuxBuildReleasesUrl = 'https://github.com/dmesg00/aria2-static-builds/releases/tag/' + $script:Aria2LinuxBuildTag
 $script:FileAria2LinuxX64 = 'aria2-' + $script:Aria2Version + '-linux-gnu-64bit-build1.tar.bz2'
 $script:Aria2LinuxX64Sha256 = '80c0a04aabaedf1f3cf8ec77861547823b7ecc317fb61220b06c28edf97bb964'
+# jq: official Windows x64 and static Linux x86_64 executables plus the
+# release's shared sha256sum.txt sidecar. No archives to extract.
+$script:DirJq = 'jq'
+$script:JqVersion = '1.8.2'
+$script:JqTag = 'jq-1.8.2'
+$script:JqReleased = '2026-06-20'
+$script:JqUrlBase = 'https://github.com/jqlang/jq/releases/download/' + $script:JqTag + '/'
+$script:JqReleasesUrl = 'https://github.com/jqlang/jq/releases/tag/' + $script:JqTag
+$script:FileJqWindows = 'jq-windows-amd64.exe'
+$script:FileJqLinuxX64 = 'jq-linux-amd64'
+$script:JqWindowsSha256 = 'a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627'
+$script:JqLinuxX64Sha256 = 'b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f'
+$script:JqSumsUrl = $script:JqUrlBase + 'sha256sum.txt'
+$script:FileJqSums = 'sha256sum-jq-' + $script:JqVersion + '.txt'
+# ShellCheck: official Windows ZIP and static Linux x86_64 tar.gz. The tar.gz
+# avoids requiring xz on the Linux host; no checksum file accompanies it.
+$script:DirShellCheck = 'shellcheck'
+$script:ShellCheckVersion = '0.12.0'
+$script:ShellCheckTag = 'v0.12.0'
+$script:ShellCheckReleased = '2026-12-03'
+$script:ShellCheckUrlBase = 'https://github.com/koalaman/shellcheck/releases/download/' + $script:ShellCheckTag + '/'
+$script:ShellCheckReleasesUrl = 'https://github.com/koalaman/shellcheck/releases/tag/' + $script:ShellCheckTag
+$script:FileShellCheckWindows = 'shellcheck-' + $script:ShellCheckTag + '.zip'
+$script:FileShellCheckLinuxX64 = 'shellcheck-' + $script:ShellCheckTag + '.linux.x86_64.tar.gz'
+$script:ShellCheckWindowsSha256 = '42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507'
+$script:ShellCheckLinuxX64Sha256 = '11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e'
+# lynx: upstream invisible-island publishes stable 2.9.3 source tarballs only
+# and no current Linux or Windows binary. The Linux row is the third-party
+# ALPack static build from LinuxProativo/StaticHub, version 2.9.2.
+$script:DirLynx = 'lynx'
+$script:LynxVersion = '2.9.2'
+$script:LynxBuildTag = 'lynx'
+$script:LynxReleased = '2025-10-17'
+$script:LynxUrlBase = 'https://github.com/LinuxProativo/StaticHub/releases/download/' + $script:LynxBuildTag + '/'
+$script:LynxReleasesUrl = 'https://github.com/LinuxProativo/StaticHub/releases/tag/' + $script:LynxBuildTag
+$script:FileLynxLinuxX64 = 'lynx'
+$script:FileLynxSidecar = 'lynx.sha256'
+$script:LynxLinuxX64Sha256 = '3c736f7a064e21a7f8c6500207e20379f71fa20f3aeaf7549909a7928a8e9489'
+# cmatrix: upstream abishekvashok/cmatrix v2.0 publishes a source tarball only.
+# The Linux row is the third-party ALPack static build from StaticHub.
+$script:DirCMatrix = 'cmatrix'
+$script:CMatrixVersion = '2.0'
+$script:CMatrixBuildTag = 'cmatrix'
+$script:CMatrixReleased = '2026-08-08'
+$script:CMatrixUrlBase = 'https://github.com/LinuxProativo/StaticHub/releases/download/' + $script:CMatrixBuildTag + '/'
+$script:CMatrixReleasesUrl = 'https://github.com/LinuxProativo/StaticHub/releases/tag/' + $script:CMatrixBuildTag
+$script:FileCMatrixLinuxX64 = 'cmatrix'
+$script:FileCMatrixSidecar = 'cmatrix.sha256'
+$script:CMatrixLinuxX64Sha256 = 'e84940fab10e2d8c4955b48a9b4575c0fd1568273b22ade18e0a692706f2b728'
+# bubblewrap: upstream containers/bubblewrap v0.13.1 publishes a source tar.xz
+# only. The Linux row is the third-party ALPack static build from StaticHub,
+# version 0.11.0 (older than upstream).
+$script:DirBwrap = 'bwrap'
+$script:BwrapVersion = '0.11.0'
+$script:BwrapOfficialVersion = '0.13.1'
+$script:BwrapBuildTag = 'bwrap'
+$script:BwrapReleased = '2026-08-08'
+$script:BwrapUrlBase = 'https://github.com/LinuxProativo/StaticHub/releases/download/' + $script:BwrapBuildTag + '/'
+$script:BwrapReleasesUrl = 'https://github.com/LinuxProativo/StaticHub/releases/tag/' + $script:BwrapBuildTag
+$script:FileBwrapLinuxX64 = 'bwrap'
+$script:FileBwrapSidecar = 'bwrap.sha256'
+$script:BwrapLinuxX64Sha256 = '690b7b485dda751109b29df2991014367e3b443a0fe8d1f50e1db08ef2e01299'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -708,6 +794,21 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'aria2' {
             [pscustomobject]@{ Package = 'aria2 (download utility)'; Version = $script:Aria2Version; Released = $script:Aria2Released; Source = ($script:Aria2ReleasesUrl + ' (Windows; upstream) and ' + $script:Aria2LinuxBuildReleasesUrl + ' (Linux static build; unofficial)'); Trust = 'first-download SHA-256 pin matching aria2.org for Windows, plus GitHub asset digest for the unofficial Linux static build; see INTEGRITY'; Note = 'Official Windows x64 ZIP is upstream''s only x86 binary and uses native Windows TLS/system certificate validation (no CA bundle needed; TLSv1.3 does not work). Upstream publishes no Linux binary, so Linux uses the third-party dmesg00 static build with OpenSSL 1.1.1w (end-of-life since 2023-09-11; no public security fixes) and ca-certificates.crt; prefer a distro package for HTTPS when available.' }
         }
+        'jq' {
+            [pscustomobject]@{ Package = 'jq'; Version = $script:JqVersion; Released = $script:JqReleased; Source = $script:JqReleasesUrl; Trust = 'release sha256sum.txt sidecar (saved beside the binaries) plus GitHub asset digest; see INTEGRITY'; Note = 'Official Windows x64 and static Linux x86_64 executables; no extraction; both unsigned.' }
+        }
+        'shellcheck' {
+            [pscustomobject]@{ Package = 'ShellCheck'; Version = $script:ShellCheckVersion; Released = $script:ShellCheckReleased; Source = $script:ShellCheckReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Official Windows x64 ZIP and static Linux x86_64 tar.gz; no checksum file accompanies the release.' }
+        }
+        'lynx' {
+            [pscustomobject]@{ Package = 'lynx (static Linux build)'; Version = $script:LynxVersion; Released = $script:LynxReleased; Source = $script:LynxReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build by LinuxProativo/StaticHub; upstream lynx 2.9.3 publishes source only, and this build is 2.9.2.' }
+        }
+        'cmatrix' {
+            [pscustomobject]@{ Package = 'cmatrix (static Linux build)'; Version = $script:CMatrixVersion; Released = $script:CMatrixReleased; Source = $script:CMatrixReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build by LinuxProativo/StaticHub; upstream cmatrix v2.0 publishes source only.' }
+        }
+        'bwrap' {
+            [pscustomobject]@{ Package = 'bubblewrap (static Linux build)'; Version = $script:BwrapVersion; Released = $script:BwrapReleased; Source = $script:BwrapReleasesUrl; Trust = 'StaticHub .sha256 sidecar (saved beside the binary) plus GitHub asset digest; third-party build, not an upstream checksum; see INTEGRITY'; Note = 'Third-party ALPack static Linux x86_64 build of bubblewrap 0.11.0; upstream 0.13.1 is source-only and this build is older. Needs unprivileged user namespaces or setuid-root; prefer a distro package for security-sensitive sandboxing.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -866,8 +967,11 @@ STRUCTURE
                         Linux x64), eza\ (Windows and static Linux x64),
                         ripgrep\ (Windows and static Linux x64), bat\ (Windows
                         and static Linux x64), aria2\ (download utility for
-                        Windows and static Linux x64), mtr\, nmap\, and
-                        testssl\ (network diagnostics).
+                        Windows and static Linux x64), jq\ (JSON processor),
+                        shellcheck\ (shell linter), lynx\ (static text
+                        browser), cmatrix\ (static terminal animation), bwrap\
+                        (static sandbox helper), mtr\, nmap\, and testssl\
+                        (network diagnostics).
   content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
                         re-verify notes.
 
@@ -1014,6 +1118,31 @@ DOWNLOAD UTILITY (ARIA2)
   ca-certificates.crt; prefer a distro aria2 package for HTTPS when
   available. The topic README has the commands and integrity notes.
 
+JSON PROCESSOR (JQ)
+  content\04-etc\jq\ carries official jq 1.8.2 Windows x64 and static Linux
+  x64 executables with the release's sha256sum.txt sidecar. Run jq.exe or
+  chmod +x jq-linux-amd64; filter JSON from files or pipes; MIT license.
+
+SHELL LINTER (SHELLCHECK)
+  content\04-etc\shellcheck\ carries official ShellCheck 0.12.0 as a Windows
+  x64 ZIP and a static Linux x86-64 tar.gz. Use shellcheck script.sh to
+  analyze shell scripts; GPL-3.0 license; no installer.
+
+TEXT BROWSER (LYNX)
+  content\04-etc\lynx\ carries a third-party StaticHub static Linux x86-64
+  lynx 2.9.2. Upstream lynx stable 2.9.3 publishes source tarballs only and
+  the official site has no current Linux or Windows binary; this build is
+  older than 2.9.3 and links OpenSSL 3.5.1. Verify the .sha256 sidecar or
+  prefer a distro package.
+
+TERMINAL TOOLS (CMATRIX, BUBBLEWRAP)
+  content\04-etc\cmatrix\ carries the third-party StaticHub static cmatrix
+  2.0 (upstream publishes source only) for the terminal Matrix animation.
+  content\04-etc\bwrap\ carries the third-party StaticHub static bubblewrap
+  0.11.0; upstream bubblewrap is 0.13.1 and source-only, so this build is
+  older and security-sensitive: bwrap needs unprivileged user namespaces or
+  a root-owned setuid installation, and a distro package is preferable.
+
 ARCHIVE TOOL (BSDTAR)
   content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
   Windows, built by the libarchive project's own CI. bsdtar reads tar, zip,
@@ -1062,8 +1191,8 @@ FOLDERS
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
-                 edit\, tmux\, btop\, eza\, ripgrep\, bat\, aria2\, mtr\,
-                 nmap\, testssl\.
+                 edit\, tmux\, btop\, eza\, ripgrep\, bat\, aria2\, jq\,
+                 shellcheck\, lynx\, cmatrix\, bwrap\, mtr\, nmap\, testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -2373,6 +2502,274 @@ INTEGRITY
   Linux static build page: AZBUILDURL
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('AZWINFILE', $script:FileAria2Windows).Replace('AZLNFILE', $script:FileAria2LinuxX64).Replace('AZWINHASH', $script:Aria2WindowsSha256).Replace('AZLNHASH', $script:Aria2LinuxX64Sha256).Replace('AZVERSION', $script:Aria2Version).Replace('AZRELEASEURL', $script:Aria2ReleasesUrl).Replace('AZBUILDURL', $script:Aria2LinuxBuildReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'aria2') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline jq sheet for content\04-etc\jq\: official Windows and static Linux
+# executables plus the release's shared sha256sum.txt sidecar.
+function Get-JqReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+JQ - COMMAND-LINE JSON PROCESSOR (WINDOWS AND LINUX)
+====================================================
+{HEADER}
+
+FILES
+  JQWINFILE
+              Official jq JQVER for Windows x64 (1,035,264 bytes,
+              unsigned): a single executable; no archive and no installer.
+  JQLINFILE
+              Official jq JQVER for Linux x86-64 (2,267,912 bytes,
+              statically linked, stripped): a single executable; no archive
+              and no installer.
+  JQSUMSFILE
+              Shared sidecar saved from the release's sha256sum.txt (2,302
+              bytes); lists JQWINFILE and JQLINFILE (and the jq-win64.exe
+              and jq-linux64 aliases) with their SHA-256 values.
+
+WINDOWS
+    .\JQWINFILE --version
+    '{"a":1}' | .\JQWINFILE .a
+  Copy or rename it to jq.exe and put it on PATH if desired. The Windows
+  executable is unsigned; verify its SHA-256.
+
+LINUX
+    chmod +x JQLINFILE
+    ./JQLINFILE --version
+    echo '{"a":1}' | ./JQLINFILE .a
+  The Linux binary is statically linked and stripped, so it needs no shared
+  libraries. Copy it to ~/.local/bin/jq or /usr/local/bin/jq on a Linux
+  filesystem; exFAT or FAT cannot store the executable bit.
+
+NOTES
+  - jq is a lightweight command-line JSON processor; it reads JSON from
+    files or stdin and filters, transforms, and formats values.
+  - License: MIT (COPYING in the jq source repository).
+  - Both executables are unsigned; verify the hashes below.
+
+INTEGRITY
+    JQWINFILE  JQWINSHA
+    JQLINFILE  JQLINSHA
+  The release publishes sha256sum.txt; the script saves it as JQSUMSFILE
+  next to the binaries and the pinned values match both it and the GitHub
+  asset digests. Verify by hand:
+    Get-FileHash .\JQWINFILE -Algorithm SHA256
+    sha256sum ./JQLINFILE
+  Sidecar: JQSUMSURL
+  Release page: JQRELEASEURL
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('JQWINFILE', $script:FileJqWindows).Replace('JQLINFILE', $script:FileJqLinuxX64).Replace('JQWINSHA', $script:JqWindowsSha256).Replace('JQLINSHA', $script:JqLinuxX64Sha256).Replace('JQSUMSFILE', $script:FileJqSums).Replace('JQSUMSURL', $script:JqSumsUrl).Replace('JQVER', $script:JqVersion).Replace('JQRELEASEURL', $script:JqReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'jq') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline ShellCheck sheet for content\04-etc\shellcheck\: official Windows
+# ZIP and static Linux tar.gz.
+function Get-ShellCheckReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+SHELLCHECK - SHELL SCRIPT STATIC ANALYZER (WINDOWS AND LINUX)
+=============================================================
+{HEADER}
+
+FILES
+  SCWINFILE
+              Official ShellCheck SCVER Windows x64 ZIP (2,061,605 bytes):
+              extracts shellcheck.exe (7,815,168 bytes, unsigned),
+              README.txt, LICENSE.txt, and shellcheck.1 at the archive root.
+  SCLINFILE
+              Official ShellCheck SCVER Linux x86-64 .tar.gz (2,030,480
+              bytes): extracts shellcheck-SCVER/shellcheck (8,360,400 bytes,
+              statically linked, stripped), README.txt, LICENSE.txt, and
+              shellcheck.1.
+
+WINDOWS
+    Expand-Archive .\SCWINFILE -DestinationPath .\shellcheck
+    .\shellcheck\shellcheck.exe --version
+    .\shellcheck\shellcheck.exe script.sh
+  Use 7za from ..\7zip\ if PowerShell is unavailable. The executable is
+  named shellcheck.exe; no installer.
+
+LINUX
+    tar -xzf SCLINFILE
+    chmod +x shellcheck-SCVER/shellcheck
+    ./shellcheck-SCVER/shellcheck --version
+    ./shellcheck-SCVER/shellcheck script.sh
+  The Linux binary is statically linked and stripped; copy it to
+  ~/.local/bin/shellcheck or /usr/local/bin/shellcheck on a Linux
+  filesystem; exFAT or FAT cannot store the executable bit.
+
+NOTES
+  - ShellCheck gives static analysis for bash, sh, dash, and ksh scripts
+    and points out common bugs; run shellcheck --help for options.
+  - License: GNU General Public License version 3 (LICENSE.txt).
+  - The Windows executable is unsigned; verify the archive SHA-256.
+  - The release publishes no separate checksum file; hashes are GitHub
+    asset digests (platform digests, not publisher-signed checksums).
+
+INTEGRITY
+    SCWINFILE  SCWINSHA
+    SCLINFILE  SCLINSHA
+  Verify the archives by hand:
+    Get-FileHash .\SCWINFILE -Algorithm SHA256
+    sha256sum ./SCLINFILE
+  Release page: SCRELEASEURL
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('SCWINFILE', $script:FileShellCheckWindows).Replace('SCLINFILE', $script:FileShellCheckLinuxX64).Replace('SCWINSHA', $script:ShellCheckWindowsSha256).Replace('SCLINSHA', $script:ShellCheckLinuxX64Sha256).Replace('SCVER', $script:ShellCheckVersion).Replace('SCRELEASEURL', $script:ShellCheckReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'shellcheck') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline lynx sheet for content\04-etc\lynx\: the third-party StaticHub
+# static Linux build (upstream publishes source only).
+function Get-LynxReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+LYNX - TEXT-MODE WEB BROWSER (STATIC LINUX BUILD)
+=================================================
+{HEADER}
+
+FILE
+  LYNXFILE
+              Third-party statically linked Linux x86-64 lynx LYNXVER
+              (6,673,120 bytes, stripped; built on linux-musl with OpenSSL
+              3.5.1 and ncurses 6.5). The release also ships LYNXSIDECAR,
+              saved beside it.
+
+UPSTREAM AND TRUST
+  The official Lynx site (lynx.invisible-island.net) publishes stable
+  upstream 2.9.3 as source tarballs only and has no current Linux or
+  Windows binary; the Win32 builds it mentions are external or archived.
+  This executable is the third-party ALPack static build published by
+  LinuxProativo/StaticHub on LYNXRELEASEURL; it is lynx LYNXVER, older than
+  upstream 2.9.3. It is not an upstream artifact or checksum; verify the
+  SHA-256 before running it, and prefer a distro package for regular use.
+
+LINUX
+    chmod +x LYNXFILE
+    ./LYNXFILE -version
+    ./LYNXFILE https://example.com/
+  Copy it to ~/.local/bin/lynx or /usr/local/bin/lynx on a Linux filesystem;
+  exFAT or FAT cannot store the executable bit. It needs a terminal with
+  TERM set for the session; lynx -help lists options.
+
+NOTES
+  - Lynx is a text-mode web browser; it supports HTTP/HTTPS, FTP, gopher,
+    local files, and keyboard navigation.
+  - Upstream license: GNU General Public License version 2; the static
+    build links OpenSSL 3.5.1 (Apache-2.0) and ncurses 6.5.
+  - The binary is unsigned; verify the hash below.
+
+INTEGRITY
+    LYNXFILE  LYNXHASH
+    LYNXSIDECAR
+  The sidecar is a sha256sum-style line for LYNXFILE; the pinned value
+  matches both it and the GitHub asset digest:
+    Get-FileHash .\LYNXFILE -Algorithm SHA256
+    sha256sum ./LYNXFILE
+  Release page: LYNXRELEASEURL
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('LYNXFILE', $script:FileLynxLinuxX64).Replace('LYNXHASH', $script:LynxLinuxX64Sha256).Replace('LYNXSIDECAR', $script:FileLynxSidecar).Replace('LYNXVER', $script:LynxVersion).Replace('LYNXRELEASEURL', $script:LynxReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'lynx') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline cmatrix sheet for content\04-etc\cmatrix\: the third-party StaticHub
+# static Linux build (upstream publishes source only).
+function Get-CMatrixReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+CMATRIX - TERMINAL MATRIX ANIMATION (STATIC LINUX BUILD)
+=======================================================
+{HEADER}
+
+FILE
+  CMFILE
+              Third-party statically linked Linux x86-64 cmatrix CMVER
+              (314,920 bytes, stripped; compiled 2026-04-22). The release
+              also ships CMSIDECAR, saved beside it.
+
+UPSTREAM AND TRUST
+  Upstream abishekvashok/cmatrix v2.0 publishes a source tarball only (no
+  official binary). This executable is the third-party ALPack static build
+  published by LinuxProativo/StaticHub on CMRELEASEURL; it is not an
+  upstream artifact or checksum. Verify the SHA-256 before running it, and
+  prefer a distro package for regular use.
+
+LINUX
+    chmod +x CMFILE
+    ./CMFILE -V
+    ./CMFILE
+  Press q to quit. Copy it to ~/.local/bin/cmatrix or /usr/local/bin/cmatrix
+  on a Linux filesystem; exFAT or FAT cannot store the executable bit. It
+  needs a terminal with TERM set correctly.
+
+NOTES
+  - cmatrix is the classic scrolling Matrix-style terminal animation;
+    run cmatrix -h for options such as -a, -b, -B, -c, -C color, -u delay,
+    -l, -s, and -x.
+  - Upstream license: GNU General Public License version 3.
+  - The binary is unsigned; verify the hash below.
+
+INTEGRITY
+    CMFILE  CMHASH
+    CMSIDECAR
+  The sidecar is a sha256sum-style line for CMFILE; the pinned value
+  matches both it and the GitHub asset digest:
+    Get-FileHash .\CMFILE -Algorithm SHA256
+    sha256sum ./CMFILE
+  Release page: CMRELEASEURL
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('CMFILE', $script:FileCMatrixLinuxX64).Replace('CMHASH', $script:CMatrixLinuxX64Sha256).Replace('CMSIDECAR', $script:FileCMatrixSidecar).Replace('CMVER', $script:CMatrixVersion).Replace('CMRELEASEURL', $script:CMatrixReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'cmatrix') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline bubblewrap sheet for content\04-etc\bwrap\: the third-party
+# StaticHub static Linux build (upstream publishes source only).
+function Get-BwrapReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+BUBBLEWRAP - UNPRIVILEGED SANDBOX HELPER (STATIC LINUX BUILD)
+============================================================
+{HEADER}
+
+FILE
+  BWPFILE
+              Third-party statically linked Linux x86-64 bubblewrap
+              BWPVER (137,608 bytes, stripped). The release also ships
+              BWPSIDECAR, saved beside it.
+
+UPSTREAM AND SECURITY CAVEAT
+  Upstream containers/bubblewrap latest release is BWPOFFICIAL and
+  publishes a source tar.xz only (no official binary). This executable is
+  the third-party ALPack static build published by LinuxProativo/StaticHub
+  on BWPRELEASEURL; it is bubblewrap BWPVER, older than upstream
+  BWPOFFICIAL, and is not an upstream artifact or checksum. bubblewrap is
+  security-sensitive: prefer a distro package, and verify the SHA-256
+  before trusting this binary.
+
+RUNNING BWRAP
+  Running bwrap needs either unprivileged user namespaces enabled in the
+  kernel or a root-owned setuid bwrap installation. A copy on exFAT or FAT
+  cannot carry the setuid bit; only set setuid on a root-owned copy you
+  verified. For a quick check:
+    chmod +x BWPFILE
+    ./BWPFILE --version
+    ./BWPFILE --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent /bin/sh
+  The example may fail with Operation not permitted where user namespaces
+  are disabled; use a distro package or a setuid-root installation there.
+  Copy the binary to a Linux filesystem before running it.
+
+NOTES
+  - bubblewrap runs commands in a sandbox using Linux namespaces and
+    common sandbox filesystem bindings; run bwrap --help for the command
+    line. Version 0.11.0 may lack fixes present in upstream 0.13.1.
+  - Upstream license: GNU Lesser General Public License version 2.1 or
+    later (LGPL-2.1-or-later).
+  - The binary is unsigned; verify the hash below.
+
+INTEGRITY
+    BWPFILE  BWPHASH
+    BWPSIDECAR
+  The sidecar is a sha256sum-style line for BWPFILE; the pinned value
+  matches both it and the GitHub asset digest:
+    Get-FileHash .\BWPFILE -Algorithm SHA256
+    sha256sum ./BWPFILE
+  Release page: BWPRELEASEURL
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('BWPFILE', $script:FileBwrapLinuxX64).Replace('BWPHASH', $script:BwrapLinuxX64Sha256).Replace('BWPSIDECAR', $script:FileBwrapSidecar).Replace('BWPVER', $script:BwrapVersion).Replace('BWPOFFICIAL', $script:BwrapOfficialVersion).Replace('BWPRELEASEURL', $script:BwrapReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'bwrap') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
@@ -3825,6 +4222,18 @@ function Get-RecoveryCatalog {
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag with an -N suffix marks a rebuild that supersedes the plain tag: re-pin to the newest tag. Download '
     $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
+        # jq: official Windows x64 and static Linux x86_64 executables with
+        # the shared sha256sum.txt sidecar saved under a versioned name.
+        [pscustomobject]@{ Name = ('jq ' + $script:JqVersion + ' Windows x64'); Category = '04-etc\jq'; FileName = $script:FileJqWindows; Url = ($script:JqUrlBase + $script:FileJqWindows); AlternateUrl = ''; Hash = $script:JqWindowsSha256; SidecarUrl = $script:JqSumsUrl; SidecarName = $script:FileJqSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'jq 1.8.2 command-line JSON processor for Windows x64: one official unsigned jq-windows-amd64.exe, no installer; filter and transform JSON from files or pipes; MIT license.'; Released = 'Version 1.8.2, June 2026 (GitHub release published 2026-06-20; 1,035,264 bytes; unsigned).'; SizeNote = 'About 1.0 MB (1,035,264 bytes).'; Check = ('Official jq-1.8.2 sha256sum.txt sidecar (saved as ' + $script:FileJqSums + ') lists this hash and it matches the GitHub asset digest. The executable is unsigned. Download ' + $script:JqUrlBase + $script:FileJqWindows + ' into content\04-etc\jq\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('jq ' + $script:JqVersion + ' Linux x64 (static)'); Category = '04-etc\jq'; FileName = $script:FileJqLinuxX64; Url = ($script:JqUrlBase + $script:FileJqLinuxX64); AlternateUrl = ''; Hash = $script:JqLinuxX64Sha256; SidecarUrl = $script:JqSumsUrl; SidecarName = $script:FileJqSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'jq 1.8.2 command-line JSON processor for Linux x86-64: one official static ELF (statically linked, stripped), no shared libraries or installer; filter and transform JSON from files or pipes; MIT license.'; Released = 'Version 1.8.2, June 2026 (GitHub release published 2026-06-20; 2,267,912 bytes; unsigned).'; SizeNote = 'About 2.2 MB (2,267,912 bytes).'; Check = ('Official jq-1.8.2 sha256sum.txt sidecar (saved as ' + $script:FileJqSums + ') lists this hash and it matches the GitHub asset digest. The binary is unsigned. Download ' + $script:JqUrlBase + $script:FileJqLinuxX64 + ' into content\04-etc\jq\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        # shellcheck: official Windows ZIP and static Linux tar.gz.
+        [pscustomobject]@{ Name = ('ShellCheck ' + $script:ShellCheckVersion + ' Windows x64'); Category = '04-etc\shellcheck'; FileName = $script:FileShellCheckWindows; Url = ($script:ShellCheckUrlBase + $script:FileShellCheckWindows); AlternateUrl = ''; Hash = $script:ShellCheckWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'ShellCheck 0.12.0 shell script static analyzer for Windows x64 (official ZIP): extracts shellcheck.exe (7,815,168 bytes, unsigned), README.txt, LICENSE.txt, and shellcheck.1 at the archive root; no installer; GPL-3.0.'; Released = 'Version 0.12.0, December 2026 (GitHub release published 2026-12-03; 2,061,605 bytes; unsigned).'; SizeNote = 'About 2.0 MB (shellcheck.exe 7,815,168 bytes uncompressed).'; Check = ('GitHub release asset digest (koalaman/shellcheck ' + $script:ShellCheckTag + '), a platform digest and not a publisher-signed checksum; the release publishes no checksum file. The executable is unsigned. Download ' + $script:ShellCheckUrlBase + $script:FileShellCheckWindows + ' into content\04-etc\shellcheck\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('ShellCheck ' + $script:ShellCheckVersion + ' Linux x64 (static)'); Category = '04-etc\shellcheck'; FileName = $script:FileShellCheckLinuxX64; Url = ($script:ShellCheckUrlBase + $script:FileShellCheckLinuxX64); AlternateUrl = ''; Hash = $script:ShellCheckLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'ShellCheck 0.12.0 shell script static analyzer for Linux x86-64 (official .tar.gz): extracts a statically linked stripped shellcheck (8,360,400 bytes), README.txt, LICENSE.txt, and shellcheck.1 under shellcheck-v0.12.0/; no installer; GPL-3.0.'; Released = 'Version 0.12.0, December 2026 (GitHub release published 2026-12-03; 2,030,480 bytes; unsigned).'; SizeNote = 'About 1.9 MB (shellcheck 8,360,400 bytes uncompressed).'; Check = ('GitHub release asset digest (koalaman/shellcheck ' + $script:ShellCheckTag + '), a platform digest and not a publisher-signed checksum; the release publishes no checksum file. The binary is unsigned. Download ' + $script:ShellCheckUrlBase + $script:FileShellCheckLinuxX64 + ' into content\04-etc\shellcheck\ by hand; the next run verifies it against the pinned hash and skips it.') },
+        # lynx/cmatrix/bwrap: third-party StaticHub static Linux builds because
+        # upstreams publish source only. Sidecars are saved beside the binaries.
+        [pscustomobject]@{ Name = ('lynx ' + $script:LynxVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\lynx'; FileName = $script:FileLynxLinuxX64; Url = ($script:LynxUrlBase + $script:FileLynxLinuxX64); AlternateUrl = ''; Hash = $script:LynxLinuxX64Sha256; SidecarUrl = ($script:LynxUrlBase + $script:FileLynxSidecar); SidecarName = $script:FileLynxSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'lynx 2.9.2 text-mode web browser for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub; upstream lynx 2.9.3 is source-only): one statically linked stripped ELF built on linux-musl with OpenSSL 3.5.1 and ncurses 6.5; version 2.9.2 is older than upstream stable 2.9.3; verify before trusting it; GPL-2.0.'; Released = 'Version 2.9.2 (31 May 2024); StaticHub build published 2025-10-17 (6,673,120 bytes; unsigned; built 2025-07-05).'; SizeNote = 'About 6.4 MB (6,673,120 bytes).'; Check = ('Official lynx/invisible-island stable 2.9.3 publishes source tarballs only, with no current Linux or Windows binary; this is the third-party LinuxProativo/StaticHub static build (not an upstream artifact). Its ' + $script:FileLynxSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Download ' + $script:LynxUrlBase + $script:FileLynxLinuxX64 + ' into content\04-etc\lynx\ by hand as lynx; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('cmatrix ' + $script:CMatrixVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\cmatrix'; FileName = $script:FileCMatrixLinuxX64; Url = ($script:CMatrixUrlBase + $script:FileCMatrixLinuxX64); AlternateUrl = ''; Hash = $script:CMatrixLinuxX64Sha256; SidecarUrl = ($script:CMatrixUrlBase + $script:FileCMatrixSidecar); SidecarName = $script:FileCMatrixSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'cmatrix 2.0 terminal Matrix animation for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub; upstream cmatrix v2.0 publishes source only): one statically linked stripped ELF compiled 2026-04-22; interactive ncurses animation; verify before trusting it; GPL-3.0.'; Released = 'Version 2.0 (binary compiled 2026-04-22); StaticHub release published 2026-08-08 (314,920 bytes; unsigned).'; SizeNote = 'About 315 KB (314,920 bytes).'; Check = ('Upstream abishekvashok/cmatrix v2.0 publishes a source tarball only; this is the third-party LinuxProativo/StaticHub static build (not an upstream artifact). Its ' + $script:FileCMatrixSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Download ' + $script:CMatrixUrlBase + $script:FileCMatrixLinuxX64 + ' into content\04-etc\cmatrix\ by hand as cmatrix; the next run verifies it against the pinned hash and skips it.') },
+        [pscustomobject]@{ Name = ('bubblewrap ' + $script:BwrapVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\bwrap'; FileName = $script:FileBwrapLinuxX64; Url = ($script:BwrapUrlBase + $script:FileBwrapLinuxX64); AlternateUrl = ''; Hash = $script:BwrapLinuxX64Sha256; SidecarUrl = ($script:BwrapUrlBase + $script:FileBwrapSidecar); SidecarName = $script:FileBwrapSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bubblewrap 0.11.0 unprivileged sandbox helper for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub): one statically linked stripped ELF; upstream containers/bubblewrap latest release 0.13.1 publishes source only and this static build is older (0.11.0). Running bwrap needs unprivileged user namespaces enabled or a root-owned setuid installation; prefer a distro package for security-sensitive sandboxing and verify this third-party build before trusting it; LGPL-2.1-or-later.'; Released = 'Version 0.11.0; StaticHub release published 2026-08-08 (137,608 bytes; unsigned).'; SizeNote = 'About 134 KB (137,608 bytes).'; Check = ('Upstream containers/bubblewrap v0.13.1 publishes source tar.xz only; this is the third-party LinuxProativo/StaticHub static build of bubblewrap 0.11.0 (older than upstream 0.13.1) and is not an upstream artifact. Its ' + $script:FileBwrapSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Requires unprivileged user namespaces or setuid-root; prefer a distro package for security-sensitive use. Download ' + $script:BwrapUrlBase + $script:FileBwrapLinuxX64 + ' into content\04-etc\bwrap\ by hand as bwrap; the next run verifies it against the pinned hash and skips it.') },
         # aria2: official Windows x64 ZIP from aria2/aria2; upstream has no
         # Linux binary, so the Linux row is the unofficial dmesg00 static build.
         [pscustomobject]@{ Name = ('aria2 ' + $script:Aria2Version + ' Windows x64 (official ZIP)'); Category = '04-etc\aria2'; FileName = $script:FileAria2Windows; Url = ($script:Aria2UrlBase + $script:FileAria2Windows); AlternateUrl = ''; Hash = $script:Aria2WindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'aria2 1.37.0 multi-protocol download utility for Windows x64 (official GitHub ZIP): HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink with resumable segmented downloads; one aria2c.exe plus documentation; unsigned. HTTPS uses native Windows TLS and system certificate validation (no CA bundle needed); the bundled README.mingw notes TLSv1.3 does not work, --daemon does not work, and a second Ctrl-C kills the process immediately.'; Released = 'Version 1.37.0, November 2023 (upstream GitHub release published 2023-11-15; 2,475,379 bytes; unsigned).'; SizeNote = 'About 2.4 MB (aria2c.exe 5,649,408 bytes uncompressed).'; Check = 'aria2/aria2 release-1.37.0 ships no checksum file and predates GitHub asset digests; this is a first-download SHA-256 pin (2026-12-15) that matches the hash published by aria2.org/install/windows from the winget package manifest. The official build needs no CA bundle for HTTPS (native Windows TLS; TLSv1.3 does not work). The ZIP is unsigned. Download https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip into content\04-etc\aria2\ by hand as aria2-1.37.0-win-64bit-build1.zip; the next run verifies it against the pinned hash and skips it.' },
@@ -5878,6 +6287,11 @@ function Write-PlanTable {
     Write-Detail "ripgrep $($script:RipgrepVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (with .sha256 sidecars)."
     Write-Detail "bat $($script:BatVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
     Write-Detail "aria2 $($script:Aria2Version): official Windows x64 ZIP (native Windows TLS, no CA bundle; TLSv1.3 unsupported) and third-party static Linux x64 tarball (OpenSSL 1.1.1w is end-of-life; includes ca-certificates.crt) under 04-etc."
+    Write-Detail "jq $($script:JqVersion): official Windows x64 and static Linux x64 executables with sha256sum.txt sidecar under 04-etc."
+    Write-Detail "ShellCheck $($script:ShellCheckVersion): official Windows x64 ZIP and static Linux x64 tar.gz under 04-etc."
+    Write-Detail "lynx $($script:LynxVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream 2.9.3 source only)."
+    Write-Detail "cmatrix $($script:CMatrixVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream source only)."
+    Write-Detail "bubblewrap $($script:BwrapVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream 0.13.1 source only; needs userns or setuid)."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), Ternary Bonsai 2.5 27B, and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2}, {3}, and {4})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7), $script:LlamaFileBonsai25Revision.Substring(0, 7))
@@ -6045,6 +6459,11 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBat)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirAria2)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirJq)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirShellCheck)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLynx)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCMatrix)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBwrap)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -6068,6 +6487,11 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep) $script:FileReadme) -Text (Get-RipgrepReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBat) $script:FileReadme) -Text (Get-BatReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirAria2) $script:FileReadme) -Text (Get-Aria2ReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirJq) $script:FileReadme) -Text (Get-JqReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirShellCheck) $script:FileReadme) -Text (Get-ShellCheckReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLynx) $script:FileReadme) -Text (Get-LynxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCMatrix) $script:FileReadme) -Text (Get-CMatrixReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBwrap) $script:FileReadme) -Text (Get-BwrapReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.
