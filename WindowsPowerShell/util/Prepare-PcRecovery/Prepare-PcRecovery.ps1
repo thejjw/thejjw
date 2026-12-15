@@ -675,7 +675,9 @@ STRUCTURE
 CHECKSUMS
   content\README.txt is the verification sheet for the downloaded and
   locally built payloads. Each catalog entry records its SHA-256 (verified
-  this run or the catalog pin), the bytes on disk, and a Re-verify note
+  this run, or the catalog pin for pinned files; netboot.xyz and the VC++
+  Redistributable entries have no pin and show a hash only when they were
+  resolved and verified this run), the bytes on disk, and a Re-verify note
   naming the upstream source; entries for hand-placed or locally built
   files record the on-disk SHA-256 and size. Missing files are marked not
   present, and topic READMEs list hashes for multi-file payloads (for
