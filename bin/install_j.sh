@@ -1319,7 +1319,8 @@ nrd() {
 * Write short, imperative descriptions (e.g. `feat: add input validation`,
   `fix: off-by-one in retry loop`).
 * Never append Co-Authored-By trailers to commit messages.
-* Use purpose-based branch names (e.g. `feat/<description>`,
+* Ask the user whether they want the work done on a separate branch. If so,
+  use purpose-based branch names (e.g. `feat/<description>`,
   `fix/<description>`, `docs/<description>`); never use `agent/`, `ai/`, or
   `codex/` prefixes unless explicitly directed.
   * `opencode` exception: commit fixes for `[oc-advisor-note]` or `oc-advisor`
