@@ -41,7 +41,10 @@
     thejjw/lynx-static (upstream is source-only); content\04-etc\cmatrix\
     carries a third-party StaticHub static cmatrix 2.0; content\04-etc\bwrap\
     carries the static Linux x86-64 musl bubblewrap 0.13.1 build from
-    thejjw/bubblewrap-static (upstream is source-only).
+    thejjw/bubblewrap-static (upstream is source-only). content\04-etc\zstd\
+    carries zstd 1.6.0: the official Windows x64 ZIP and a static Linux
+    x86-64 musl build from thejjw/zstd-static (upstream publishes no Linux
+    binary).
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -78,7 +81,7 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File .\Prepare-PcRecovery.ps1 -Destination C:\Temp\pc-recovery-test -Elevate -WhatIf
 .NOTES
     Copyright (c) 2026 @thejjw. All rights reserved.
-    Last Updated: December 15, 2026
+    Last Updated: December 16, 2026
 
     Catalog: per-row About / Released / SizeNote / Hash / Check entries in
     Get-RecoveryCatalog. Re-pin Pinned rows only, using the checklist in the
@@ -184,6 +187,14 @@
     upstream removed setuid mode in v0.12.0 and this build uses no setuid or
     file capabilities; prefer distro packages for security-sensitive
     sandboxing.
+    zstd rows: official Windows x64 ZIP from meta/zstd v1.6.0 plus a static
+    musl Linux x86-64 build from thejjw/zstd-static, because upstream
+    publishes no Linux binary. The Windows ZIP carries zstd.exe plus libzstd
+    DLL/static libraries, headers, examples, and supports .zst/.gz/.lz4 (no
+    .xz); the Linux static build adds .xz. Hashes are GitHub asset digests
+    (platform digests, not publisher-signed checksums); the upstream source
+    tarball's own .sha256/.sig assets cover only the source. Both binaries
+    are unsigned. zstd 1.6.0 is a security release (CVE-2026-124851).
     static cURL rows: one stunnel/static-curl release tag (a tag with an -N
     suffix is a rebuild that supersedes the plain tag) for Windows x64/ARM64 and
     Linux x64/arm64, all .tar.xz. Hashes are the GitHub asset digest, a
@@ -509,6 +520,24 @@ $script:BwrapUrlBase = 'https://github.com/thejjw/bubblewrap-static/releases/dow
 $script:BwrapReleasesUrl = 'https://github.com/thejjw/bubblewrap-static/releases/tag/' + $script:BwrapBuildTag
 $script:FileBwrapLinuxX64 = 'bubblewrap-' + $script:BwrapVersion + '-x86_64-linux-musl.tar.gz'
 $script:BwrapLinuxX64Sha256 = 'f6d359b3fa525616cb0309eae2ed6a31145b8a1ddc28bc1080681bfbc86eabfc'
+# zstd: meta/zstd publishes Windows binaries and source tarballs only, so the
+# Windows row uses the official ZIP and the Linux row is the static musl
+# thejjw/zstd-static build. Hashes are GitHub asset digests (no checksum file
+# accompanies the binary assets); both archives are unsigned.
+$script:DirZstd = 'zstd'
+$script:ZstdVersion = '1.6.0'
+$script:ZstdTag = 'v1.6.0'
+$script:ZstdReleased = '2026-11-23'
+$script:ZstdUrlBase = 'https://github.com/meta/zstd/releases/download/' + $script:ZstdTag + '/'
+$script:ZstdReleasesUrl = 'https://github.com/meta/zstd/releases/tag/' + $script:ZstdTag
+$script:FileZstdWindows = 'zstd-v1.6.0-win64.zip'
+$script:ZstdWindowsSha256 = 'd1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2'
+$script:ZstdLinuxBuildTag = 'v1.6.0'
+$script:ZstdLinuxBuildReleased = '2026-12-16'
+$script:ZstdLinuxBuildUrlBase = 'https://github.com/thejjw/zstd-static/releases/download/' + $script:ZstdLinuxBuildTag + '/'
+$script:ZstdLinuxBuildReleasesUrl = 'https://github.com/thejjw/zstd-static/releases/tag/' + $script:ZstdLinuxBuildTag
+$script:FileZstdLinuxX64 = 'zstd-1.6.0-x86_64-linux-musl.tar.gz'
+$script:ZstdLinuxX64Sha256 = '089c3157b395e48d8e4f1a181ee7ff19346bb6718315a01661bfd2597cb82d36'
 # VNC: TigerVNC viewer on both platforms plus the Linux X11 server; UltraVNC
 # supplies the Windows server/viewer. The generic TigerVNC archive has no
 # w0vncserver, so Wayland stays with distro packages or built-in sharing.
@@ -815,6 +844,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'bwrap' {
             [pscustomobject]@{ Package = 'bubblewrap (static Linux build)'; Version = $script:BwrapVersion; Released = $script:BwrapReleased; Source = $script:BwrapReleasesUrl; Trust = 'GitHub asset digest for the thejjw/bubblewrap-static build (not an upstream checksum); source tarball pinned in the build repo; see INTEGRITY'; Note = 'Static musl Linux x86_64 build of bubblewrap 0.13.1 by thejjw/bubblewrap-static from upstream source; libcap linked statically and SELinux disabled. Requires unprivileged user namespaces; upstream removed setuid mode in v0.12.0. Prefer a distro package for security-sensitive sandboxing.' }
         }
+        'zstd' {
+            [pscustomobject]@{ Package = 'zstd'; Version = $script:ZstdVersion; Released = $script:ZstdReleased; Source = ($script:ZstdReleasesUrl + ' (Windows; upstream) and ' + $script:ZstdLinuxBuildReleasesUrl + ' (Linux static musl build; thejjw/zstd-static)'); Trust = 'GitHub asset digest for the official Windows ZIP (platform digest, not a publisher-signed checksum) plus GitHub asset digest for the thejjw Linux static build; source tarball pinned in the build repo; see INTEGRITY'; Note = 'Official Windows x64 ZIP (zstd.exe plus libzstd DLL/static libraries, headers, examples; supports .zst, .gz, and .lz4; no .xz) and a static musl Linux x86-64 build from thejjw/zstd-static (supports .zst, .gz, .xz, and .lz4). Upstream publishes no Linux binary; dual BSD-3-Clause/GPL-2.0; v1.6.0 is a security release.' }
+        }
         'tigervnc' {
             [pscustomobject]@{ Package = 'TigerVNC'; Version = $script:TigerVncVersion; Released = $script:TigerVncReleased; Source = $script:TigerVncUrlBase; Trust = 'EXE first-download SHA-256 pin + Authenticode (Brian Hinz); tarball first-download pin; no publisher checksum; see INTEGRITY'; Note = 'Windows viewer and Linux X11 viewer/server; no Windows server.' }
         }
@@ -976,7 +1008,8 @@ STRUCTURE
                         Windows and static Linux x64), jq\ (JSON processor),
                         shellcheck\ (shell linter), lynx\ (static text
                         browser), cmatrix\ (static terminal animation), bwrap\
-                        (static sandbox helper), mtr\, nmap\, and testssl\
+                        (static sandbox helper), zstd\ (compressor for Windows
+                        and static Linux x64), mtr\, nmap\, and testssl\
                         (network diagnostics).
   content\README.txt    Per-folder contents, sizes, SHA-256 hashes, and
                         re-verify notes.
@@ -1093,6 +1126,15 @@ FILE VIEWER (BAT)
   automatic paging. The MSVC build statically links the CRT. See its README
   for commands and the SHA-256 values.
 
+COMPRESSOR (ZSTD)
+  content\04-etc\zstd\ carries zstd 1.6.0: the official Windows x64 ZIP
+  (zstd.exe plus libzstd DLL/static libraries, headers, and examples) and a
+  static musl Linux x86-64 build from thejjw/zstd-static because upstream
+  publishes no Linux binary. zstd compresses and decompresses .zst; the
+  Windows build supports .zst, .gz, and .lz4 (no .xz), and the Linux build
+  adds .xz. Upstream is dual-licensed BSD-3-Clause/GPL-2.0, and v1.6.0 is a
+  security release. See its README for commands and the SHA-256 values.
+
 REMOTE DESKTOP (VNC)
   content\04-etc\tigervnc\ has the cross-platform viewer and Linux X11 server.
   content\04-etc\ultravnc\ has the Windows server and viewer, portable ZIP plus
@@ -1202,7 +1244,8 @@ FOLDERS
                  python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
                  edit\, tmux\, btop\, eza\, ripgrep\, bat\, aria2\, jq\,
-                 shellcheck\, lynx\, cmatrix\, bwrap\, mtr\, nmap\, testssl\.
+                 shellcheck\, lynx\, cmatrix\, bwrap\, zstd\, mtr\, nmap\,
+                 testssl\.
 
 NOTES
   - Ventoy itself is a tool, not an ISO: see ..\ventoy\Ventoy2Disk.exe.
@@ -2819,6 +2862,88 @@ INTEGRITY
     return Add-TopicReadmeHeader -Text $text.Replace('BWPFILE', $script:FileBwrapLinuxX64).Replace('BWPHASH', $script:BwrapLinuxX64Sha256).Replace('BWPVER', $script:BwrapVersion).Replace('BWPRELEASEURL', $script:BwrapReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'bwrap') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
+# Offline zstd sheet for content\04-etc\zstd\. The Windows ZIP is the
+# official meta/zstd release; the Linux archive is the static musl build from
+# thejjw/zstd-static because upstream publishes no Linux binary. Hashes are
+# GitHub asset digests (platform digests, not publisher-signed checksums).
+function Get-ZstdReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+ZSTD (WINDOWS AND STATIC LINUX X64)
+===================================
+{HEADER}
+
+FILES
+  ZSTWINFILE   zstd ZSTVER for Windows x64 (official GitHub ZIP, 1,560,495
+               bytes): extracts zstd-vZSTVER-win64\zstd.exe (1,548,299
+               bytes, unsigned, runs standalone), README.md,
+               dll\libzstd.dll, dll\libzstd.dll.a, dll\libzstd.lib,
+               static\libzstd_static.lib, include\*.h, and example\. No
+               LICENSE/COPYING is inside the ZIP.
+  ZSTLNFILE   zstd ZSTVER for Linux x86-64 (static musl tar.gz, 681,608
+               bytes): extracts zstd-ZSTVER-x86_64-linux-musl/zstd
+               (1,464,008 bytes, static-pie linked, stripped), LICENSE,
+               COPYING, README.txt, version.txt, build-packages.txt, and
+               licenses/ (musl, zlib, xz, lz4). Built by thejjw/zstd-static
+               from the pinned upstream source tarball zstd-ZSTVER.tar.gz
+               (SHA-256 ZSTSRC).
+
+WINDOWS
+    Expand-Archive .\ZSTWINFILE -DestinationPath .\zstd
+    .\zstd\zstd-vZSTVER-win64\zstd.exe --version
+    .\zstd\zstd-vZSTVER-win64\zstd.exe file.txt
+    .\zstd\zstd-vZSTVER-win64\zstd.exe -d file.txt.zst
+  Use 7za from ..\7zip\ to open the ZIP when PowerShell is unavailable.
+  The Windows binary supports .zst (default), .gz, and .lz4; .xz is not
+  available in this build. Select other formats with --format=gzip or
+  --format=lz4. zstd.exe needs no DLL beside it.
+
+LINUX
+    tar -xzf ZSTLNFILE
+    chmod +x zstd-ZSTVER-x86_64-linux-musl/zstd
+    ./zstd-ZSTVER-x86_64-linux-musl/zstd --version
+    ./zstd-ZSTVER-x86_64-linux-musl/zstd file.txt
+    ./zstd-ZSTVER-x86_64-linux-musl/zstd -d file.txt.zst
+  The Linux build is static-pie linked and stripped, so it needs no shared
+  libraries or musl loader. Copy the archive or binary to a Linux filesystem
+  before running it when the USB stick is exFAT or FAT: those filesystems
+  cannot store the executable bit, so chmod +x cannot make it runnable there.
+  For a user-local install, copy zstd to ~/.local/bin; for all users, copy
+  it to /usr/local/bin. It supports .zst (default), .gz, .xz, and .lz4
+  (select with --format=...).
+
+REQUIREMENTS AND NOTES
+  - Upstream meta/zstd publishes Windows binaries and source tarballs only,
+    no Linux binary or package. The Linux row is the static musl build from
+    thejjw/zstd-static made from the pinned upstream source tarball.
+  - The Windows ZIP omits LICENSE/COPYING; upstream is dual-licensed under
+    BSD-3-Clause (LICENSE) or GPL-2.0 (COPYING):
+    https://github.com/meta/zstd/blob/vZSTVER/LICENSE
+    https://github.com/meta/zstd/blob/vZSTVER/COPYING
+    The Linux archive carries both plus notices for musl, zlib, liblzma, and
+    lz4 in licenses/.
+  - Version ZSTVER is a security release fixing CVE-2026-124851; upgrading
+    is recommended.
+  - Both executables are unsigned; verify the archive SHA-256.
+
+INTEGRITY
+  The GitHub releases publish no separate checksum file for the binary
+  archives; the pins are GitHub release asset digests (platform-computed
+  digests, not publisher-signed checksums):
+    ZSTWINFILE  ZSTWINHASH
+    ZSTLNFILE  ZSTLNHASH
+  The upstream source tarball publishes zstd-ZSTVER.tar.gz.sha256 and .sig;
+  the Linux build repository records the pinned source SHA-256 ZSTSRC.
+  Verify the archives by hand:
+    Get-FileHash .\ZSTWINFILE -Algorithm SHA256
+    sha256sum ./ZSTLNFILE
+  Release pages:
+    ZSTWINPAGE
+    ZSTLNPAGE
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('ZSTWINFILE', $script:FileZstdWindows).Replace('ZSTLNFILE', $script:FileZstdLinuxX64).Replace('ZSTVER', $script:ZstdVersion).Replace('ZSTWINHASH', $script:ZstdWindowsSha256).Replace('ZSTLNHASH', $script:ZstdLinuxX64Sha256).Replace('ZSTSRC', '2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8').Replace('ZSTWINPAGE', $script:ZstdReleasesUrl).Replace('ZSTLNPAGE', $script:ZstdLinuxBuildReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'zstd') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
 # Offline TigerVNC sheet for content\04-etc\tigervnc\.
 function Get-TigerVncReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
@@ -4282,6 +4407,10 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = ('lynx ' + $script:LynxVersion + ' Linux x64 (static musl; thejjw build)'); Category = '04-etc\lynx'; FileName = $script:FileLynxLinuxX64; Url = ($script:LynxUrlBase + $script:FileLynxLinuxX64); AlternateUrl = ''; Hash = $script:LynxLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'lynx 2.9.3 text-mode web browser for Linux x86-64 (static musl build by thejjw/lynx-static from the upstream source tarball): static-pie stripped ELF with OpenSSL 3.5.10 and ncursesw 6.6; archive contains lynx, lynx.cfg, lynx.lss, ca-certificates.crt, run-lynx wrapper, licenses, and build notes; GPL-2.0. Not fully standalone: the raw binary requires -cfg=<file> or LYNX_CFG (it exits 1 looking for /etc/lynx/lynx.cfg otherwise); run-lynx sets LYNX_CFG and SSL_CERT_FILE from the archive. Interactive use also needs TERM and terminfo; NLS is disabled (English messages only).'; Released = 'Version 2.9.3 (26 May 2026); thejjw/lynx-static build published 2026-12-15 (3,388,711 bytes; unsigned; built against Alpine 3.24).'; SizeNote = 'About 3.2 MB (3,388,711 bytes).'; Check = ('Official lynx/invisible-island stable 2.9.3 publishes source tarballs only, with no current Linux or Windows binary; this is the static musl build from thejjw/lynx-static v2.9.3, made from the pinned upstream source tarball (SHA-256 174b7f2866a60f3247ba75f5c7dbb10b124aede4a1359312de15f3bfebd2050f). Its GitHub release asset digest is the pinned SHA-256; the release carries SHA256SUMS and the upstream source tarball, and the binary is unsigned. It requires -cfg=<file> or LYNX_CFG: without it lynx exits 1 with Configuration file "/etc/lynx/lynx.cfg" is not available; the archive includes lynx.cfg, ca-certificates.crt, and run-lynx, which sets LYNX_CFG and SSL_CERT_FILE (verified with the built archive for local and HTTPS -dump). Interactive use needs TERM and terminfo. Download ' + $script:LynxUrlBase + $script:FileLynxLinuxX64 + ' into content\04-etc\lynx\ by hand as ' + $script:FileLynxLinuxX64 + '; the next run verifies it against the pinned hash and skips it.') },
         [pscustomobject]@{ Name = ('cmatrix ' + $script:CMatrixVersion + ' Linux x64 (static; third-party build)'); Category = '04-etc\cmatrix'; FileName = $script:FileCMatrixLinuxX64; Url = ($script:CMatrixUrlBase + $script:FileCMatrixLinuxX64); AlternateUrl = ''; Hash = $script:CMatrixLinuxX64Sha256; SidecarUrl = ($script:CMatrixUrlBase + $script:FileCMatrixSidecar); SidecarName = $script:FileCMatrixSidecar; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'cmatrix 2.0 terminal Matrix animation for Linux x86-64 (third-party ALPack static build by LinuxProativo/StaticHub; upstream cmatrix v2.0 publishes source only): one statically linked stripped ELF compiled 2026-04-22; interactive ncurses animation; verify before trusting it; GPL-3.0.'; Released = 'Version 2.0 (binary compiled 2026-04-22); StaticHub release published 2026-08-08 (314,920 bytes; unsigned).'; SizeNote = 'About 315 KB (314,920 bytes).'; Check = ('Upstream abishekvashok/cmatrix v2.0 publishes a source tarball only; this is the third-party LinuxProativo/StaticHub static build (not an upstream artifact). Its ' + $script:FileCMatrixSidecar + ' sidecar lists the pinned SHA-256, which matches the GitHub asset digest; the binary is unsigned. Download ' + $script:CMatrixUrlBase + $script:FileCMatrixLinuxX64 + ' into content\04-etc\cmatrix\ by hand as cmatrix; the next run verifies it against the pinned hash and skips it.') },
         [pscustomobject]@{ Name = ('bubblewrap ' + $script:BwrapVersion + ' Linux x64 (static musl; thejjw build)'); Category = '04-etc\bwrap'; FileName = $script:FileBwrapLinuxX64; Url = ($script:BwrapUrlBase + $script:FileBwrapLinuxX64); AlternateUrl = ''; Hash = $script:BwrapLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'bubblewrap 0.13.1 unprivileged sandbox helper for Linux x86-64 (static musl build by thejjw/bubblewrap-static from the upstream source tarball): static-pie stripped ELF with libcap 2.78 statically linked, SELinux disabled; archive contains bwrap, COPYING/COPYING.LIB, licenses, and build notes; LGPL-2.1-or-later. Running bwrap requires unprivileged user namespaces enabled in the kernel; upstream removed setuid mode in v0.12.0, so this build uses no setuid or file capabilities. Prefer a distro package for security-sensitive sandboxing.'; Released = 'Version 0.13.1 (upstream release 2026-10-14); thejjw/bubblewrap-static build published 2026-12-15 (101,620 bytes; unsigned; built against Alpine 3.24).'; SizeNote = 'About 99 KB (101,620 bytes).'; Check = ('Upstream containers/bubblewrap v0.13.1 publishes source only; this is the static musl build from thejjw/bubblewrap-static v0.13.1, made from the pinned upstream source tarball (SHA-256 b5cdc362b4bbe8906318ec68418de1fb050a8c6701534a81c0e94088ad74c22e). Its GitHub release asset digest is the pinned SHA-256; the release carries SHA256SUMS and the upstream source tarball, and the binary is unsigned. Requires unprivileged user namespaces; setuid mode was removed upstream in v0.12.0 and this build uses no setuid or file capabilities. Prefer a distro package for security-sensitive sandboxing. Download ' + $script:BwrapUrlBase + $script:FileBwrapLinuxX64 + ' into content\04-etc\bwrap\ by hand as ' + $script:FileBwrapLinuxX64 + '; the next run verifies it against the pinned hash and skips it.') },
+        # zstd: official Windows x64 ZIP from meta/zstd; upstream has no
+        # Linux binary, so the Linux row is the static musl thejjw/zstd-static build.
+        [pscustomobject]@{ Name = ('zstd ' + $script:ZstdVersion + ' Windows x64'); Category = '04-etc\zstd'; FileName = $script:FileZstdWindows; Url = ($script:ZstdUrlBase + $script:FileZstdWindows); AlternateUrl = ''; Hash = $script:ZstdWindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'zstd 1.6.0 fast lossless compressor for Windows x64 (official GitHub ZIP): zstd.exe plus libzstd DLL/static libraries, headers, and examples; compresses and decompresses .zst, .gz, and .lz4; dual BSD-3-Clause/GPL-2.0; no installer; unsigned.'; Released = 'Version 1.6.0, November 2026 (GitHub release published 2026-11-23; 1,560,495 bytes; unsigned).'; SizeNote = 'About 1.6 MB (1,560,495 bytes; zstd.exe 1,548,299 bytes).'; Check = ('GitHub release asset digest for the official Windows ZIP, a platform digest and not a publisher-signed checksum; no checksum file accompanies the Windows binaries (the source tarballs publish .sha256 and .sig). zstd.exe is unsigned and runs standalone; the ZIP also carries libzstd DLL/static libraries, headers, and examples, and supports .zst, .gz, and .lz4 (no .xz). Download ' + $script:ZstdUrlBase + $script:FileZstdWindows + ' into content\04-etc\zstd\ by hand; the next run verifies it against the pinned hash and skips it.') }
+        [pscustomobject]@{ Name = ('zstd ' + $script:ZstdVersion + ' Linux x64 (static musl; thejjw build)'); Category = '04-etc\zstd'; FileName = $script:FileZstdLinuxX64; Url = ($script:ZstdLinuxBuildUrlBase + $script:FileZstdLinuxX64); AlternateUrl = ''; Hash = $script:ZstdLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'zstd 1.6.0 fast lossless compressor for Linux x86-64 (static musl build by thejjw/zstd-static from the upstream source tarball): static-pie stripped ELF built with static zlib, liblzma, and lz4; compresses and decompresses .zst, .gz, .xz, and .lz4; archive includes zstd, LICENSE, COPYING, licenses, version.txt, build-packages.txt, and README.txt; dual BSD-3-Clause/GPL-2.0.'; Released = 'Version 1.6.0, November 2026; Linux static build published 2026-12-16 (GitHub release; 681,608 bytes; unsigned).'; SizeNote = 'About 680 KB (binary 1,464,008 bytes uncompressed).'; Check = ('GitHub release asset digest for the thejjw/zstd-static v1.6.0 Linux static build (not an upstream checksum); built from the pinned upstream source tarball zstd-1.6.0.tar.gz (SHA-256 2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8); the release publishes SHA256SUMS and the source tarball. Download ' + $script:ZstdLinuxBuildUrlBase + $script:FileZstdLinuxX64 + ' into content\04-etc\zstd\ by hand; the next run verifies it against the pinned hash and skips it.') }
         # aria2: official Windows x64 ZIP from aria2/aria2; upstream has no
         # Linux binary, so the Linux row is the static musl thejjw/aria2-static build.
         [pscustomobject]@{ Name = ('aria2 ' + $script:Aria2Version + ' Windows x64 (official ZIP)'); Category = '04-etc\aria2'; FileName = $script:FileAria2Windows; Url = ($script:Aria2UrlBase + $script:FileAria2Windows); AlternateUrl = ''; Hash = $script:Aria2WindowsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'aria2 1.37.0 multi-protocol download utility for Windows x64 (official GitHub ZIP): HTTP/HTTPS, FTP, SFTP, BitTorrent, and Metalink with resumable segmented downloads; one aria2c.exe plus documentation; unsigned. HTTPS uses native Windows TLS and system certificate validation (no CA bundle needed); the bundled README.mingw notes TLSv1.3 does not work, --daemon does not work, and a second Ctrl-C kills the process immediately.'; Released = 'Version 1.37.0, November 2023 (upstream GitHub release published 2023-11-15; 2,475,379 bytes; unsigned).'; SizeNote = 'About 2.4 MB (aria2c.exe 5,649,408 bytes uncompressed).'; Check = 'aria2/aria2 release-1.37.0 ships no checksum file and predates GitHub asset digests; this is a first-download SHA-256 pin (2026-12-15) that matches the hash published by aria2.org/install/windows from the winget package manifest. The official build needs no CA bundle for HTTPS (native Windows TLS; TLSv1.3 does not work). The ZIP is unsigned. Download https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip into content\04-etc\aria2\ by hand as aria2-1.37.0-win-64bit-build1.zip; the next run verifies it against the pinned hash and skips it.' },
@@ -6340,6 +6469,7 @@ function Write-PlanTable {
     Write-Detail "lynx $($script:LynxVersion): static Linux x64 musl tarball from thejjw/lynx-static under 04-etc (upstream 2.9.3 source only; includes lynx.cfg and run-lynx wrapper; raw binary needs -cfg or LYNX_CFG)."
     Write-Detail "cmatrix $($script:CMatrixVersion): third-party StaticHub static Linux x64 binary under 04-etc (upstream source only)."
     Write-Detail "bubblewrap $($script:BwrapVersion): static Linux x64 musl tarball from thejjw/bubblewrap-static under 04-etc (upstream 0.13.1 source only; requires userns; setuid mode removed upstream in v0.12.0)."
+    Write-Detail "zstd $($script:ZstdVersion): official Windows x64 ZIP and static Linux x64 musl tarball from thejjw/zstd-static under 04-etc."
     Write-Detail 'TigerVNC viewer/Linux server and UltraVNC Windows server/viewer under 04-etc.'
     Write-Detail "Firefox ESR: latest en-US win64 resolved live; pinned $($script:FirefoxFallbackVersion) fallback if metadata/checksum lookup fails."
     Write-Detail ("llamafile {0}: stock engine, patched Qwen4 engine, Bonsai-8B (default), Gemma 4 E4B (mid-size), Ternary Bonsai 2.5 27B, and Qwen4-35B-A3B (large) model bundles, CUDA/Vulkan/ROCm GPU backends under content\04-etc\{1}\ (Hugging Face commits {2}, {3}, and {4})." -f $script:LlamaFileVersion, $script:DirLlamaFile, $script:LlamaFileRevision.Substring(0, 7), $script:LlamaFileQwen4Revision.Substring(0, 7), $script:LlamaFileBonsai25Revision.Substring(0, 7))
@@ -6512,6 +6642,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLynx)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCMatrix)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBwrap)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirZstd)
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
@@ -6540,6 +6671,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLynx) $script:FileReadme) -Text (Get-LynxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCMatrix) $script:FileReadme) -Text (Get-CMatrixReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBwrap) $script:FileReadme) -Text (Get-BwrapReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirZstd) $script:FileReadme) -Text (Get-ZstdReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         # Provisional sheets so live topics still have documentation if the
         # run is interrupted before their downloads. Never replace a sheet from
         # an earlier run; the post-step writes refresh them on success.

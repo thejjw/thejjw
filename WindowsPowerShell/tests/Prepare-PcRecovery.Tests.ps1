@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2|Jq|ShellCheck|Lynx|CMatrix|Bwrap)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2|Jq|ShellCheck|Lynx|CMatrix|Bwrap|Zstd)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -183,6 +183,20 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['BwrapReleasesUrl'] = 'https://github.com/thejjw/bubblewrap-static/releases/tag/v0.13.1'
             $expected['FileBwrapLinuxX64'] = 'bubblewrap-0.13.1-x86_64-linux-musl.tar.gz'
             $expected['BwrapLinuxX64Sha256'] = 'f6d359b3fa525616cb0309eae2ed6a31145b8a1ddc28bc1080681bfbc86eabfc'
+            $expected['DirZstd'] = 'zstd'
+            $expected['ZstdVersion'] = '1.6.0'
+            $expected['ZstdTag'] = 'v1.6.0'
+            $expected['ZstdReleased'] = '2026-11-23'
+            $expected['ZstdUrlBase'] = 'https://github.com/meta/zstd/releases/download/v1.6.0/'
+            $expected['ZstdReleasesUrl'] = 'https://github.com/meta/zstd/releases/tag/v1.6.0'
+            $expected['FileZstdWindows'] = 'zstd-v1.6.0-win64.zip'
+            $expected['ZstdWindowsSha256'] = 'd1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2'
+            $expected['ZstdLinuxBuildTag'] = 'v1.6.0'
+            $expected['ZstdLinuxBuildReleased'] = '2026-12-16'
+            $expected['ZstdLinuxBuildUrlBase'] = 'https://github.com/thejjw/zstd-static/releases/download/v1.6.0/'
+            $expected['ZstdLinuxBuildReleasesUrl'] = 'https://github.com/thejjw/zstd-static/releases/tag/v1.6.0'
+            $expected['FileZstdLinuxX64'] = 'zstd-1.6.0-x86_64-linux-musl.tar.gz'
+            $expected['ZstdLinuxX64Sha256'] = '089c3157b395e48d8e4f1a181ee7ff19346bb6718315a01661bfd2597cb82d36'
             $expected['LlamaFileBonsai25Repo'] = 'jjwsl/ternary-bonsai-2.5-27b-llamafile'
             $expected['LlamaFileBonsai25Revision'] = 'f0941040f99a5db45dbc0d80ef9c6990368c0137'
             $expected['LlamaFileBonsai25Released'] = '2026-12-15'
@@ -270,6 +284,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\eza'
             $names | Should -Contain '04-etc\ripgrep'
             $names | Should -Contain '04-etc\bat'
+            $names | Should -Contain '04-etc\zstd'
             foreach ($name in $names) { $name | Should -Match '^\d\d-[A-Za-z]+(\\[a-z0-9-]+)?$' }
         }
 
@@ -1005,7 +1020,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             Mock Save-CatalogRow { $script:order += $Row.FileName }
             Save-CatalogContent -Root (Join-Path $TestDrive 'pyorder') -NetbootArch 'x64' -MintHwe 'None'
             $script:order[0] | Should -Be 'netboot.xyz.iso'
-            $script:order[-1] | Should -Be $script:FileWinScpPortable
+            $script:order[-1] | Should -Be $script:FileZstdWindows
             $fedora = [array]::IndexOf($script:order, 'Fedora-Workstation-Live-45-1.4.x86_64.iso')
             $pythonEmbed = [array]::IndexOf($script:order, $script:FilePythonEmbed)
             $pythonInstaller = [array]::IndexOf($script:order, $script:FilePythonInstaller)
@@ -1408,6 +1423,62 @@ Describe 'Prepare-PcRecovery.ps1' {
             Write-PlanTable
             $plan = $script:planLines -join "`n"
             $plan | Should -Match ('btop ' + [regex]::Escape($script:BtopVersion))
+        }
+    }
+
+    Context 'zstd tools' {
+        It 'pins the official zstd Windows ZIP and the thejjw static Linux build under 04-etc\zstd' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\zstd' })
+            $rows.Count | Should -Be 2
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.SidecarUrl | Should -BeNullOrEmpty
+                $row.SidecarName | Should -BeNullOrEmpty
+                $row.Check.Contains('content\04-etc\zstd\ by hand') | Should -BeTrue
+            }
+            $win = @($rows | Where-Object { $_.FileName -eq $script:FileZstdWindows })
+            $lin = @($rows | Where-Object { $_.FileName -eq $script:FileZstdLinuxX64 })
+            $win.Count | Should -Be 1
+            $lin.Count | Should -Be 1
+            $win[0].Url | Should -Be ($script:ZstdUrlBase + $script:FileZstdWindows)
+            $win[0].Hash | Should -Be $script:ZstdWindowsSha256
+            $win[0].About | Should -Match 'official GitHub ZIP'
+            $win[0].Check | Should -Match 'not a publisher-signed checksum'
+            $lin[0].Url | Should -Be ($script:ZstdLinuxBuildUrlBase + $script:FileZstdLinuxX64)
+            $lin[0].Hash | Should -Be $script:ZstdLinuxX64Sha256
+            $lin[0].About | Should -Match 'thejjw/zstd-static'
+            $lin[0].Check | Should -Match 'pinned upstream source tarball'
+            (Get-TopicReadmeMeta -Topic 'zstd').Note | Should -Match 'no Linux binary'
+        }
+
+        It 'builds the zstd sheet with extraction, formats, licenses, and hashes' {
+            $text = Get-ZstdReadmeText -RunStartedUtc '2026-12-16 00:00 UTC' -WrittenUtc '2026-12-16 00:00 UTC'
+            $text.Contains($script:FileZstdWindows) | Should -BeTrue
+            $text.Contains($script:FileZstdLinuxX64) | Should -BeTrue
+            $text.Contains($script:ZstdWindowsSha256) | Should -BeTrue
+            $text.Contains($script:ZstdLinuxX64Sha256) | Should -BeTrue
+            $text.Contains($script:ZstdReleasesUrl) | Should -BeTrue
+            $text.Contains($script:ZstdLinuxBuildReleasesUrl) | Should -BeTrue
+            $text.Contains($script:ZstdVersion) | Should -BeTrue
+            $text | Should -Match 'Expand-Archive'
+            $text | Should -Match 'zstd\.exe --version'
+            $text | Should -Match 'tar -xzf'
+            $text | Should -Match 'chmod \+x zstd-'
+            $text | Should -Match 'static-pie'
+            $text | Should -Match 'no \.xz'
+            $text | Should -Match 'BSD-3-Clause'
+            $text | Should -Match 'CVE-2026-124851'
+            $text | Should -Match 'not publisher-signed checksums'
+            $text | Should -Not -Match 'ZSTWINFILE|ZSTLNFILE|ZSTVER|ZSTWINHASH|ZSTLNHASH|ZSTSRC|ZSTWINPAGE|ZSTLNPAGE'
+        }
+
+        It 'names zstd in the plan table' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('zstd ' + [regex]::Escape($script:ZstdVersion))
         }
     }
 
@@ -2769,7 +2840,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap', 'zstd')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -2816,6 +2887,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'lynx').Released | Should -Be '2026-12-15'
             (Get-TopicReadmeMeta -Topic 'cmatrix').Released | Should -Be '2026-08-08'
             (Get-TopicReadmeMeta -Topic 'bwrap').Released | Should -Be '2026-12-15'
+            (Get-TopicReadmeMeta -Topic 'zstd').Released | Should -Be '2026-11-23'
         }
 
         It 'parses published_at as string or datetime' {
@@ -2940,7 +3012,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-ShellCheckReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-LynxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-CMatrixReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-BwrapReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-BwrapReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-ZstdReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -3250,7 +3323,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirShellCheck; Name = $script:FileShellCheckLinuxX64; Hash = $script:ShellCheckLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirLynx; Name = $script:FileLynxLinuxX64; Hash = $script:LynxLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirCMatrix; Name = $script:FileCMatrixLinuxX64; Hash = $script:CMatrixLinuxX64Sha256; Sidecar = $script:FileCMatrixSidecar },
-                    @{ Dir = $script:DirBwrap; Name = $script:FileBwrapLinuxX64; Hash = $script:BwrapLinuxX64Sha256; Sidecar = '' }
+                    @{ Dir = $script:DirBwrap; Name = $script:FileBwrapLinuxX64; Hash = $script:BwrapLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirZstd; Name = $script:FileZstdWindows; Hash = $script:ZstdWindowsSha256; Sidecar = '' },
+                    @{ Dir = $script:DirZstd; Name = $script:FileZstdLinuxX64; Hash = $script:ZstdLinuxX64Sha256; Sidecar = '' }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -3481,7 +3556,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+jq\\,\s+shellcheck\\,\s+lynx\\,\s+cmatrix\\,\s+bwrap\\,\s+mtr\\,\s+nmap\\,\s+testssl\\\.'
+            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+jq\\,\s+shellcheck\\,\s+lynx\\,\s+cmatrix\\,\s+bwrap\\,\s+zstd\\,\s+mtr\\,\s+nmap\\,\s+testssl\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
@@ -3531,6 +3606,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $batText | Should -Match 'Package:\s+bat'
             $batText.Contains($script:FileBatWindows) | Should -BeTrue
             $batText.Contains($script:BatLinuxX64Sha256) | Should -BeTrue
+            $rootText | Should -Match 'COMPRESSOR \(ZSTD\)'
             $rootText | Should -Match 'FILE VIEWER \(BAT\)'
             $contentText.Contains('04-etc\aria2\' + $script:FileAria2Windows) | Should -BeTrue
             $contentText.Contains('04-etc\aria2\' + $script:FileAria2LinuxX64) | Should -BeTrue
@@ -3562,6 +3638,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             $bwrapText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirBwrap) $script:FileReadme))
             $bwrapText | Should -Match 'Package:\s+bubblewrap'
             $bwrapText.Contains($script:BwrapLinuxX64Sha256) | Should -BeTrue
+            $contentText.Contains('04-etc\zstd\' + $script:FileZstdWindows) | Should -BeTrue
+            $contentText.Contains('04-etc\zstd\' + $script:FileZstdLinuxX64) | Should -BeTrue
+            $zstdText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirZstd) $script:FileReadme))
+            $zstdText | Should -Match 'Package:\s+zstd'
+            $zstdText.Contains($script:FileZstdWindows) | Should -BeTrue
+            $zstdText.Contains($script:ZstdLinuxX64Sha256) | Should -BeTrue
             foreach ($vcrRow in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\vcredist' })) {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue
