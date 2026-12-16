@@ -3556,7 +3556,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+jq\\,\s+shellcheck\\,\s+lynx\\,\s+cmatrix\\,\s+bwrap\\,\s+zstd\\,\s+mtr\\,\s+nmap\\,\s+testssl\\.'
+            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+jq\\,\s+shellcheck\\,\s+lynx\\,\s+cmatrix\\,\s+bwrap\\,\s+zstd\\,\s+mtr\\,\s+nmap\\,\s+testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
