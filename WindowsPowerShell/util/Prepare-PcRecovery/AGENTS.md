@@ -89,10 +89,13 @@ The suite needs Pester 6 (the inbox 3.4.0 cannot run `Should -Be`); see
 the change; the `-WhatIf` smoke prints the plan table and must not touch the
 network or disk.
 
-For a real run use `C:\Temp\pc-recovery-test` (non-elevated, with
-`$env:GH_TOKEN = gh auth token` first, so GitHub lookups and CI artifacts are not
-rate-limited), then a second run: both must report `Failed: 0`, and the second
-must be all verified skips. On a tree with no
+Do not start a real (non-`-WhatIf`) run by default. Free space on the machine
+cannot be assumed, so first ask the user whether to run a real download and
+which `-Root` destination to use; proceed only when they explicitly approve a
+destination. For an approved destination, run non-elevated with
+`$env:GH_TOKEN = gh auth token` first (so GitHub lookups and CI artifacts are
+not rate-limited), then run a second time: both must report `Failed: 0`, and the
+second must be all verified skips. On a tree with no
 `content\03-Installers\tiny11\tiny11.iso`, a non-elevated run records the
 expected `Tiny11 ISO` skip-failure and exits 1, so pass `-SkipTiny11` when the
 build is out of scope, or `-Elevate` from a non-elevated shell with inline sudo
