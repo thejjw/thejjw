@@ -230,7 +230,7 @@ $_AiKeysInternal = @{
     Names    = @(
         'DEEPSEEK_API_KEY'
         'ZAI_API_KEY'
-        'MINIMAX_API_KEY'
+        'MINIMAX_CODE_API_KEY'
         'KIMI_CODE_PLAN_API_KEY'
         'QWEN_TOKEN_PLAN_API_KEY'
         'GEMINI_API_KEY'
@@ -615,7 +615,7 @@ $_CcrInternal = @{
         }
         minimax = @{
             base        = 'https://api.minimax.io/anthropic/v1/messages'
-            key         = '$MINIMAX_API_KEY'
+            key         = '$MINIMAX_CODE_API_KEY'
             # Bare ids on purpose: the Anthropic transformer forwards these strings verbatim, and
             # MiniMax's API silently falls back to legacy MiniMax-M3 for any id it does not know
             # (the [1m] suffix is a Claude Code-side marker and is not understood server-side).
@@ -11488,10 +11488,10 @@ function claudemm {
     Launches Claude Code through the MiniMax endpoint.
 
 .DESCRIPTION
-    Reads the MiniMax API key from the MINIMAX_API_KEY environment variable
+    Reads the MiniMax API key from the MINIMAX_CODE_API_KEY environment variable
     (current session first, then User scope), runs one-time claudemm MCP setup,
     configures runtime environment, then invokes claude with the supplied arguments.
-    If MINIMAX_API_KEY is not set, the function aborts and prints setup guidance.
+    If MINIMAX_CODE_API_KEY is not set, the function aborts and prints setup guidance.
 
 .EXAMPLE
     claudemm
@@ -11500,7 +11500,7 @@ function claudemm {
     claudemm "Explain the current repository"
 
 .EXAMPLE
-    [Environment]::SetEnvironmentVariable('MINIMAX_API_KEY', '<your_key>', 'User')
+    [Environment]::SetEnvironmentVariable('MINIMAX_CODE_API_KEY', '<your_key>', 'User')
     # Restart PowerShell, then run:
     claudemm
 
@@ -11509,10 +11509,10 @@ function claudemm {
     Last Edit: 2026-05
 #>
     # Read key using GetAiApiKey helper (process first, then Credential Manager, then legacy User env)
-    $key = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY')
+    $key = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY')
 
     if (-not $key) {
-        Write-Host "MINIMAX_API_KEY is not set. Aborting." -ForegroundColor Red
+        Write-Host "MINIMAX_CODE_API_KEY is not set. Aborting." -ForegroundColor Red
         Write-Host ""
         Write-Host "Please set it securely using: Set-AiApiKeysCS" -ForegroundColor Yellow
         return
@@ -11987,7 +11987,7 @@ function Install-ClaudeCCRSetup {
     Z.AI token. Defaults to GetAiApiKey 'ZAI_API_KEY'.
 
 .PARAMETER MiniMaxKey
-    MiniMax API key. Defaults to GetAiApiKey 'MINIMAX_API_KEY'. Optional; if missing, MiniMax
+    MiniMax API key. Defaults to GetAiApiKey 'MINIMAX_CODE_API_KEY'. Optional; if missing, MiniMax
     is omitted from Providers and the longContext route falls back to DeepSeek.
 
 .PARAMETER DeepSeekKey
@@ -12021,7 +12021,7 @@ function Install-ClaudeCCRSetup {
     )
 
     if ([string]::IsNullOrWhiteSpace($ZaiToken))    { $ZaiToken    = $_ProfileHelpers.GetAiApiKey('ZAI_API_KEY') }
-    if ([string]::IsNullOrWhiteSpace($MiniMaxKey))  { $MiniMaxKey  = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY') }
+    if ([string]::IsNullOrWhiteSpace($MiniMaxKey))  { $MiniMaxKey  = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY') }
     if ([string]::IsNullOrWhiteSpace($DeepSeekKey)) { $DeepSeekKey = $_ProfileHelpers.GetAiApiKey('DEEPSEEK_API_KEY') }
     if ([string]::IsNullOrWhiteSpace($GeminiKey))   { $GeminiKey   = $_ProfileHelpers.GetAiApiKey('GEMINI_API_KEY') }
 
@@ -12054,7 +12054,7 @@ function Install-ClaudeCCRSetup {
         [void](Install-ClaudemmSetup -Token $MiniMaxKey -Force:$Force)
     }
     else {
-        Write-Host "cccr: MINIMAX_API_KEY not set -- MiniMax MCP setup skipped" -ForegroundColor Yellow
+        Write-Host "cccr: MINIMAX_CODE_API_KEY not set -- MiniMax MCP setup skipped" -ForegroundColor Yellow
     }
 
     # Skip config rewrite when both the sentinel and config.json exist and -Force was not passed.
@@ -12201,14 +12201,14 @@ function cccr {
         Write-Host "Please set it securely using: Set-AiApiKeysCS" -ForegroundColor Yellow
         return
     }
-    $miniMaxKey  = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY')
+    $miniMaxKey  = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY')
     $deepSeekKey = $_ProfileHelpers.GetAiApiKey('DEEPSEEK_API_KEY')
     $geminiKey   = $_ProfileHelpers.GetAiApiKey('GEMINI_API_KEY')
 
     # Snapshot every env var we may transiently mutate so the caller's session is untouched
     # once claude exits (or this function returns early).
     $originalEnvVars = $_ProfileHelpers.SaveProcessEnvVars(@(
-        'ZAI_API_KEY', 'MINIMAX_API_KEY', 'DEEPSEEK_API_KEY', 'GEMINI_API_KEY',
+        'ZAI_API_KEY', 'MINIMAX_CODE_API_KEY', 'DEEPSEEK_API_KEY', 'GEMINI_API_KEY',
         'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY',
         'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
         'ANTHROPIC_DEFAULT_OPUS_MODEL', 'API_TIMEOUT_MS', 'NO_PROXY',
@@ -12224,7 +12224,7 @@ function cccr {
         # the Windows Credential Manager; surface them as process env so $ZAI_API_KEY, etc.
         # resolve inside config.json. They are torn down in the finally block.
         $env:ZAI_API_KEY = $zaiToken
-        if ($miniMaxKey)  { $env:MINIMAX_API_KEY  = $miniMaxKey }
+        if ($miniMaxKey)  { $env:MINIMAX_CODE_API_KEY = $miniMaxKey }
         if ($deepSeekKey) { $env:DEEPSEEK_API_KEY = $deepSeekKey }
         if ($geminiKey)   { $env:GEMINI_API_KEY   = $geminiKey }
 
@@ -12317,7 +12317,7 @@ function Invoke-RemoteClaudeCodeMM {
 Runs Claude Code on a remote SSH endpoint via MiniMax with temporary remote state.
 
 .DESCRIPTION
-Reads the API key from MINIMAX_API_KEY if not provided, then runs the remote
+Reads the API key from MINIMAX_CODE_API_KEY if not provided, then runs the remote
 Claude launcher with MiniMax endpoint defaults. The remote invocation always
 uses --dangerously-skip-permissions; a root login additionally sets IS_SANDBOX=1
 so Claude Code accepts that flag under uid 0.
@@ -12330,7 +12330,7 @@ Optional SSH login name. Do not use this with a user@host RemoteHost value.
 
 .PARAMETER ApiKey
 MiniMax API key for the remote session.
-Optional -- falls back to MINIMAX_API_KEY env var.
+Optional -- falls back to MINIMAX_CODE_API_KEY env var.
 
 .PARAMETER Port
 SSH port to connect to. Defaults to 22.
@@ -12342,7 +12342,7 @@ Path to an OpenSSH or PuTTY PPK private key.
 Invoke-RemoteClaudeCodeMM remote-host -RemoteUser user
 
 .EXAMPLE
-Invoke-RemoteClaudeCodeMM -RemoteHost user@remote-host -ApiKey $env:MINIMAX_API_KEY
+Invoke-RemoteClaudeCodeMM -RemoteHost user@remote-host -ApiKey $env:MINIMAX_CODE_API_KEY
 
 .NOTES
 Author: jjw(@thejjw)
@@ -12364,11 +12364,11 @@ Last Edit: 2026-10
     )
 
     if ([string]::IsNullOrWhiteSpace($ApiKey)) {
-        $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY')
+        $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY')
     }
 
     if (-not $ApiKey) {
-        Write-Host "MINIMAX_API_KEY is not set. Aborting." -ForegroundColor Red
+        Write-Host "MINIMAX_CODE_API_KEY is not set. Aborting." -ForegroundColor Red
         Write-Host ""
         Write-Host "Please set it securely using: Set-AiApiKeysCS" -ForegroundColor Yellow
         return
@@ -15739,7 +15739,7 @@ Set-Alias -Name aiu -Value Invoke-AiUpgrade
 # Provides provider-specific Get-*Usage functions and Get-AllAiUsage to discover
 # and run the currently loaded usage functions. Call the provider functions after
 # the vault credentials load further down (Load-AiApiKeysFromCS) so
-# $env:MINIMAX_API_KEY, $env:ZAI_API_KEY, $env:DEEPSEEK_API_KEY, and
+# $env:MINIMAX_CODE_API_KEY, $env:ZAI_API_KEY, $env:DEEPSEEK_API_KEY, and
 # $env:KIMI_CODE_PLAN_API_KEY and $env:OPENCODE_GO_API_KEY are populated.
 
 # --- Get-MinimaxUsage ------------------------------------------------------
@@ -15753,13 +15753,13 @@ function Get-MinimaxUsage {
     Queries MiniMax's token-plan endpoint and reports per-model remaining quotas and burn rate.
 .DESCRIPTION
     Calls https://www.minimax.io/v1/token_plan/remains with the API key in
-    $env:MINIMAX_API_KEY, computes time-until-reset and burn rate
+    $env:MINIMAX_CODE_API_KEY, computes time-until-reset and burn rate
     (used / elapsed) for both the current interval and the current week per
     model, and flags concerns when remaining percent drops below threshold
     or burn outpaces linear consumption. Stores the parsed response in
     $Global:minimaxLastQuery and returns it.
 .PARAMETER ApiKey
-    MiniMax API key. Defaults to $env:MINIMAX_API_KEY.
+    MiniMax API key. Defaults to $env:MINIMAX_CODE_API_KEY.
 .PARAMETER LowPercent
     Remaining-percent threshold below which a model is reported as LOW.
 .PARAMETER CriticalPercent
@@ -15782,7 +15782,7 @@ function Get-MinimaxUsage {
 #>
     [CmdletBinding()]
     param(
-        [string]$ApiKey = $env:MINIMAX_API_KEY,
+        [string]$ApiKey = $env:MINIMAX_CODE_API_KEY,
         [int]$LowPercent = 30,
         [int]$CriticalPercent = 10,
         [int]$ResetWarnHours = 1,
@@ -15792,8 +15792,8 @@ function Get-MinimaxUsage {
 
     $_ProfileHelpers.WriteUsageTimestamp($MyInvocation.MyCommand.Name)
 
-    if (-not $ApiKey) { $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY') }
-    if (-not $ApiKey) { Write-Error 'MINIMAX_API_KEY not set (env var or -ApiKey).'; return }
+    if (-not $ApiKey) { $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY') }
+    if (-not $ApiKey) { Write-Error 'MINIMAX_CODE_API_KEY not set (env var or -ApiKey).'; return }
 
     $headers = @{
         'Content-Type'  = 'application/json'

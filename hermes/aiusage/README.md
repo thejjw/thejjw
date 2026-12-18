@@ -51,7 +51,7 @@ Resolution order per provider: explicit value, process environment,
 Set `HERMES_HOME` to relocate that directory; unset or empty means the
 current user's home (`~/.hermes`).
 Variable names: `ZAI_API_KEY`/`GLM_API_KEY`, `KIMI_CODE_PLAN_API_KEY`/
-`KIMI_API_KEY`, `MINIMAX_API_KEY`, `DEEPSEEK_API_KEY`.
+`KIMI_API_KEY`, `MINIMAX_CODE_API_KEY`, `DEEPSEEK_API_KEY`.
 
 Keys are never printed or logged. A missing key becomes an `unavailable` line in
 the report instead of an error.

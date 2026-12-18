@@ -20,7 +20,7 @@ HERMES_HOME = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 KEY_ENV_NAMES = {
     "zai": ("ZAI_API_KEY", "GLM_API_KEY"),
     "kimi": ("KIMI_CODE_PLAN_API_KEY", "KIMI_API_KEY"),
-    "minimax": ("MINIMAX_API_KEY",),
+    "minimax": ("MINIMAX_CODE_API_KEY",),
     "deepseek": ("DEEPSEEK_API_KEY",),
 }
 

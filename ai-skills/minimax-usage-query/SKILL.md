@@ -13,8 +13,8 @@ Query **token usage** and **remaining quota** from MiniMax platform. Returns JSO
 ## Configuration
 
 **API Key:**
-- **Windows:** Read from the `$env:MINIMAX_API_KEY` environment variable. In the personal Windows setup, this is usually loaded from Windows Credential Store by the `Load-AiApiKeysFromCS` function in the PowerShell profile.
-- **Linux/Mac:** Read from the `MINIMAX_API_KEY` environment variable.
+- **Windows:** Read from the `$env:MINIMAX_CODE_API_KEY` environment variable. In the personal Windows setup, this is usually loaded from Windows Credential Store by the `Load-AiApiKeysFromCS` function in the PowerShell profile.
+- **Linux/Mac:** Read from the `MINIMAX_CODE_API_KEY` environment variable.
 
 ## API Endpoint
 
@@ -32,19 +32,19 @@ Query **token usage** and **remaining quota** from MiniMax platform. Returns JSO
 ```bash
 curl -s 'https://www.minimax.io/v1/token_plan/remains' \
   -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $MINIMAX_API_KEY"
+  -H "Authorization: Bearer $MINIMAX_CODE_API_KEY"
 ```
 
 ### PowerShell
 ```powershell
 $headers = @{
     'Content-Type' = 'application/json'
-    'Authorization' = "Bearer $env:MINIMAX_API_KEY"
+    'Authorization' = "Bearer $env:MINIMAX_CODE_API_KEY"
 }
 Invoke-RestMethod -Uri 'https://www.minimax.io/v1/token_plan/remains' -Headers $headers
 ```
 
-> Note: On Windows, `$env:MINIMAX_API_KEY` may not expand inside `curl` arguments — use `$MINIMAX_API_KEY` with bash-style curl, or use `Invoke-RestMethod` for PowerShell.
+> Note: On Windows, `$env:MINIMAX_CODE_API_KEY` may not expand inside `curl` arguments — use `$MINIMAX_CODE_API_KEY` with bash-style curl, or use `Invoke-RestMethod` for PowerShell.
 > Note: pipe to `jq` if available for formatted output
 
 ## Response
