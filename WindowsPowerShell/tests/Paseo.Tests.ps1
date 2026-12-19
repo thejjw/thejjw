@@ -88,19 +88,36 @@ Describe 'Invoke-PaseoCliJson' {
 }
 
 Describe 'Paseo inventory failures' {
+    It 'keeps a healthy CLI when npm reports an unrelated package problem' {
+        Mock Write-Warning {}
+        Mock npm {
+            $global:LASTEXITCODE = 1
+            '{"error":{"code":"ELSPROBLEMS"},"dependencies":{"@getpaseo/cli":{"version":"1.0.0"},"bad":{"missing":true}}}'
+        }
+
+        $inventory = Get-GlobalNpmInventory
+
+        $inventory.Packages['@getpaseo/cli'] | Should -Be '1.0.0'
+        $inventory.Unhealthy | Should -Contain 'bad'
+        $inventory.Incomplete | Should -BeFalse
+    }
+
     It 'blocks both installers for <Reason>' -ForEach @(
         @{ Reason = 'empty output'; Json = '' }
         @{ Reason = 'invalid dependencies'; Json = '{"dependencies":[]}' }
         @{ Reason = 'an npm error'; Json = '{"error":{"code":"EACCES"}}' }
+        @{ Reason = 'a partial inventory'; Json = '{"error":{"code":"EACCES"},"dependencies":{}}' }
+        @{ Reason = 'an unexplained failure'; Json = '{"dependencies":{}}'; Code = 1 }
         @{ Reason = 'a broken entry'; Json = '{"dependencies":{"@getpaseo/cli":{"invalid":true,"version":"1.0.0"}}}' }
     ) {
         $script:inventoryJson = $Json
+        $script:inventoryExit = [int]$Code
         Mock Get-Command { [pscustomobject]@{ Name = $Name } }
         Mock Test-Path { $false }
         Mock Get-ChildItem {}
         Mock Write-Warning {}
         Mock Write-Host {}
-        Mock npm { $global:LASTEXITCODE = 0; $script:inventoryJson }
+        Mock npm { $global:LASTEXITCODE = $script:inventoryExit; $script:inventoryJson }
         Mock node { 'v24.11.0' }
         Mock Invoke-WingetPackage {}
         Mock Add-PaseoStartup {}
@@ -123,6 +140,17 @@ Describe 'Get-PaseoInstallState' {
         Mock Test-Path { $LiteralPath -eq 'C:\npm-prefix\paseo.cmd' }
         Mock Get-ChildItem { }
         Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = [pscustomobject]@{ localDaemon = 'running'; desktopManaged = $false }; Text = '' } }
+    }
+
+    It 'allows a fresh app install without npm unless a startup entry suggests a CLI' {
+        Mock Get-Command { $null }
+
+        (Get-PaseoInstallState).NpmStateKnown | Should -BeTrue
+
+        Mock Test-Path { $LiteralPath -eq $script:shortcutPath }
+        $state = Get-PaseoInstallState
+        $state.NpmStateKnown | Should -BeFalse
+        $state.DaemonStateKnown | Should -BeFalse
     }
 
     It 'reports the npm install, its shim and a running npm daemon' {

@@ -13365,7 +13365,10 @@ function Get-GlobalNpmInventory {
     if ($exitCode -ne 0) {
         Write-Warning "npm global inventory returned exit code $exitCode; healthy entries will still be used."
     }
-    return [pscustomobject]@{ Available = $true; Packages = $packages; Unhealthy = $unhealthy }
+    # Keep healthy entries, but a partial result after an I/O error cannot
+    # prove that an unlisted package is absent. ELSPROBLEMS lists broken entries.
+    $incomplete = ($exitCode -ne 0 -or $data.error) -and $data.error.code -ne 'ELSPROBLEMS'
+    return [pscustomobject]@{ Available = $true; Packages = $packages; Unhealthy = $unhealthy; Incomplete = $incomplete }
 }
 
 function Remove-NpmRetiredPackageDir {
@@ -14112,7 +14115,8 @@ function Get-PaseoInstallState {
     the npm shim), and StartupShortcut / StartupShortcutExists (the shell:startup
     entry written by Add-PaseoStartup). DaemonStateKnown is $false when the npm
     CLI is installed but its daemon status could not be read (or was skipped).
-    NpmStateKnown is false for an unreadable inventory or a broken Paseo entry.
+    NpmStateKnown is false for a broken entry or an inconclusive inventory,
+    including a leftover startup entry when npm is unavailable.
 .PARAMETER SkipDaemon
     Skips the daemon status query, which starts Node and costs about a second.
 .EXAMPLE
@@ -14130,7 +14134,11 @@ function Get-PaseoInstallState {
 
     $npmVersion = $null
     $npmShim = $null
-    $npmStateKnown = $true
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) $config.StartupShortcutName
+    $shortcutExists = Test-Path -LiteralPath $shortcut
+    # A sign-in shortcut can still launch the npm shim by absolute path
+    # even when npm has disappeared from this shell's PATH.
+    $npmStateKnown = -not $shortcutExists
     if (Get-Command npm -ErrorAction SilentlyContinue) {
         $inventory = Get-GlobalNpmInventory
         $npmStateKnown = $inventory.Available -and $config.NpmPackage -notin $inventory.Unhealthy
@@ -14146,6 +14154,7 @@ function Get-PaseoInstallState {
                 if (Test-Path -LiteralPath $candidate) { $npmShim = $candidate }
             }
         }
+        elseif ($inventory.Incomplete) { $npmStateKnown = $false }
     }
 
     # Apps & Features covers winget, a manual download, and per-user or all-users installs.
@@ -14189,7 +14198,6 @@ function Get-PaseoInstallState {
         }
     }
 
-    $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) $config.StartupShortcutName
     return [pscustomobject]@{
         NpmStateKnown         = $npmStateKnown
         NpmVersion            = $npmVersion
@@ -14199,7 +14207,7 @@ function Get-PaseoInstallState {
         DaemonDesktopManaged  = $daemonDesktopManaged
         DaemonStateKnown      = $daemonStateKnown
         StartupShortcut       = $shortcut
-        StartupShortcutExists = Test-Path -LiteralPath $shortcut
+        StartupShortcutExists = $shortcutExists
     }
 }
 
@@ -16192,6 +16200,11 @@ function Invoke-AiUpgrade {
     # they never show up in the not-installed report below.
     $npmHooks = @($_AiToolsInternal.NpmUpgradeHooks | Where-Object { $_ })
     $hookedNpm = @($npmHooks | ForEach-Object { $_.Package })
+    foreach ($name in $hookedNpm) {
+        if ($name -in $inventory.Unhealthy) {
+            Add-DeferredNote -Message "$name not updated: npm reported a broken package. Check npm ls -g --depth=0."
+        }
+    }
     $managedNpm = @(@($_AiToolsInternal.NpmPackages) + @($_AiToolsInternal.MoreAiNpmPackages) + $hookedNpm | Where-Object { $_ } | Sort-Object -Unique)
     $npmPackages = @($managedNpm | Where-Object { $inventory.Packages.ContainsKey($_) })
     if ($npmPackages.Count -eq 0) {

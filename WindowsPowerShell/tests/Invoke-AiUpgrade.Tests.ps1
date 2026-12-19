@@ -809,6 +809,15 @@ Describe 'Invoke-AiUpgrade managed packages' {
             Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
         }
 
+        It 'reports a broken hooked package without running its hooks' {
+            $script:inventoryJson = '{"dependencies":{"@hooked/cli":{"version":"1.0.0","invalid":true}}}'
+
+            Invoke-AiUpgrade
+
+            Should -Invoke Write-Host -ParameterFilter { $Object -like '*@hooked/cli not updated*broken package*' }
+            Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
+        }
+
         It 'does not report an absent hooked package as skipped' {
             $script:inventoryJson = '{"dependencies":{"@qwen-code/qwen-code":{"version":"1.0.0"}}}'
             $script:outdatedJson = '{}'
