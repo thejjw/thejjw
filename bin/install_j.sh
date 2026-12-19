@@ -770,6 +770,18 @@ if ! command -v age >/dev/null 2>&1; then
   exit 1
 fi
 
+# Never feed the shell a partial response, even when curl fails after writing
+# a valid prefix. Keep the temporary file and cleanup trap local to this call.
+_jjw_run_installer() (
+  local url="$1" script
+  shift
+  script="$(mktemp)" || return 1
+  trap 'rm -f -- "$script"' EXIT
+  curl --proto '=https' --tlsv1.2 -fsSL -o "$script" "$url" || return 1
+  [[ -s "$script" ]] || { echo "Empty installer: $url" >&2; return 1; }
+  "$@" < "$script"
+)
+
 # ---------------------------------------------------------------------------
 # Ghostty terminal - Ubuntu only, opt-in via --ghostty
 # ---------------------------------------------------------------------------
@@ -780,7 +792,7 @@ if $INSTALL_GHOSTTY; then
     echo "ghostty: already installed -- skipping (use --force to reinstall)"
   else
     echo "ghostty: installing via mkasberg/ghostty-ubuntu..."
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/mkasberg/ghostty-ubuntu/HEAD/install.sh)"
+    _jjw_run_installer https://raw.githubusercontent.com/mkasberg/ghostty-ubuntu/HEAD/install.sh /bin/bash
     echo "ghostty: done"
   fi
 fi
@@ -792,9 +804,15 @@ fi
 if command -v node &>/dev/null && command -v npm &>/dev/null; then
   echo "node $(node -v) / npm $(npm -v) already installed -- skipping nvm"
 else
-  curl -o- "$NVM_INSTALL_URL" | bash
-  # shellcheck disable=SC1090
-  source ~/.nvm/nvm.sh && nvm install --lts
+  _jjw_run_installer "$NVM_INSTALL_URL" bash
+  # Match nvm's install directory, including XDG and custom locations.
+  if [[ -z "${NVM_DIR:-}" ]]; then
+    NVM_DIR="${XDG_CONFIG_HOME:+$XDG_CONFIG_HOME/nvm}"
+    export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+  fi
+  # shellcheck disable=SC1091
+  source "$NVM_DIR/nvm.sh"
+  nvm install --lts
 fi
 
 # ---------------------------------------------------------------------------
@@ -821,7 +839,7 @@ if command -v uv &>/dev/null; then
   echo "uv $(uv --version 2>/dev/null || echo 'installed') already present -- skipping"
 else
   echo "uv: installing via astral.sh..."
-  curl -LsSf "$UV_INSTALL_URL" | sh
+  _jjw_run_installer "$UV_INSTALL_URL" sh
   # Add default uv installation paths to current session so subsequent MCP setups don't fail
   export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 fi
@@ -832,7 +850,7 @@ fi
 if command -v agy &>/dev/null; then
   echo "agy $(agy --version 2>/dev/null || echo 'installed') already present -- skipping"
 else
-  curl -fsSL https://antigravity.google/cli/install.sh | bash
+  _jjw_run_installer https://antigravity.google/cli/install.sh bash
 fi
 
 # ---------------------------------------------------------------------------
@@ -841,7 +859,7 @@ fi
 if command -v claude &>/dev/null; then
   echo "claude $(claude --version 2>/dev/null || echo 'installed') already present -- skipping"
 else
-  curl -fsSL https://claude.ai/install.sh | bash
+  _jjw_run_installer https://claude.ai/install.sh bash
 fi
 
 # ---------------------------------------------------------------------------
@@ -850,25 +868,32 @@ fi
 if command -v codex &>/dev/null; then
   echo "codex $(codex --version 2>/dev/null || echo 'installed') already present -- skipping"
 else
-  curl -fsSL https://chatgpt.com/codex/install.sh | sh
+  _jjw_run_installer https://chatgpt.com/codex/install.sh sh
 fi
 
 # ---------------------------------------------------------------------------
 # misc functions
 # ---------------------------------------------------------------------------
 
+# >>> misc profile installer >>>
 MISC_MARKER="# >>> install_j_misc >>>"
+MISC_VERSION_MARKER="# install_j_misc version 2"
 
-if $FORCE_REINSTALL; then
-  remove_profile_section "$PROFILE" "# >>> install_j_misc >>>" "# <<< install_j_misc <<<"
+if $FORCE_REINSTALL || { grep -qxF "$MISC_MARKER" "$PROFILE" 2>/dev/null &&
+    ! grep -qxF "$MISC_VERSION_MARKER" "$PROFILE"; }; then
+  remove_profile_section "$PROFILE" "$MISC_MARKER" "# <<< install_j_misc <<<"
 fi
 
-if grep -qF "$MISC_MARKER" "$PROFILE" 2>/dev/null; then
+if grep -qxF "$MISC_MARKER" "$PROFILE" 2>/dev/null; then
   echo "install_j_misc: already in $PROFILE -- skipping"
 else
+  {
+    echo
+    echo "$MISC_MARKER"
+    echo "$MISC_VERSION_MARKER"
+    declare -f _jjw_run_installer
+  } >> "$PROFILE"
   cat >> "$PROFILE" << 'MISC_EOF'
-
-# >>> install_j_misc >>>
 
 setup_swap() {
     if swapon --show | grep -q .; then
@@ -932,10 +957,8 @@ install_docker() {
         return 0
     fi
     echo "install_docker: installing docker..."
-    curl -fsSL https://get.docker.com -o get-docker.sh
-    sudo sh get-docker.sh
-    sudo usermod -aG docker "$USER"
-    rm -fv get-docker.sh
+    _jjw_run_installer https://get.docker.com sudo sh || return 1
+    sudo usermod -aG docker "$USER" || return 1
     echo "install_docker: done (you may need to log out and back in)"
 }
 
@@ -981,7 +1004,7 @@ install_rust() {
         return 0
     fi
     echo "install_rust: installing rust via rustup..."
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    _jjw_run_installer https://sh.rustup.rs sh -s -- -y || return 1
     echo "install_rust: done (you may need to restart your shell or run 'source \$HOME/.cargo/env')"
 }
 
@@ -991,18 +1014,16 @@ install_dotnet() {
         return 0
     fi
     echo "install_dotnet: installing dotnet via dotnet-install.sh..."
-    curl -fsSL https://dot.net/v1/dotnet-install.sh | bash
+    _jjw_run_installer https://dot.net/v1/dotnet-install.sh bash || return 1
     export DOTNET_ROOT="$HOME/.dotnet"
     export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"
 
     local profile_file="${HOME}/.bashrc"
     [[ "$(uname -s)" == "Darwin" ]] && profile_file="${HOME}/.zshrc"
 
-    if ! grep -q "DOTNET_ROOT" "$profile_file" 2>/dev/null; then
-        echo "" >> "$profile_file"
-        echo '# .NET Core' >> "$profile_file"
-        echo 'export DOTNET_ROOT="$HOME/.dotnet"' >> "$profile_file"
-        echo 'export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"' >> "$profile_file"
+    if ! grep -Fxq 'export DOTNET_ROOT="$HOME/.dotnet"' "$profile_file" 2>/dev/null; then
+        printf '\n%s\n%s\n%s\n' '# .NET Core' 'export DOTNET_ROOT="$HOME/.dotnet"' \
+            'export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"' >> "$profile_file" || return 1
         echo "install_dotnet: added DOTNET_ROOT to $profile_file"
     fi
 
@@ -1017,6 +1038,7 @@ MISC_EOF
 
   echo "install_j_misc: added to $PROFILE"
 fi
+# <<< misc profile installer <<<
 
 # ---------------------------------------------------------------------------
 # tcping - embed a /dev/tcp probe only when no tcping executable exists
@@ -2020,7 +2042,7 @@ fi
 # claudez-remote (claudezr) - remote Claude Code via Z.AI
 # ---------------------------------------------------------------------------
 CLAUDEZR_MARKER="# >>> claudez-remote >>>"
-CLAUDEZR_VERSION_MARKER="# remote_claude_base version 11"
+CLAUDEZR_VERSION_MARKER="# remote_claude_base version 12"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudez-remote >>>" "# <<< claudez-remote <<<"
@@ -2036,7 +2058,7 @@ else
   sed -e "s|__NVM_VERSION__|${NVM_VERSION}|g" \
       -e "s|__UV_INSTALL_URL__|${UV_INSTALL_URL}|g" >> "$PROFILE" << 'CLAUDERZR_EOF'
 # >>> claudez-remote >>>
-# remote_claude_base version 11
+# remote_claude_base version 12
 
 # _claude_sq - single-quote escape a value for safe bash embedding.
 _claude_sq() {
@@ -2069,11 +2091,11 @@ remote_claude_base() {
   encoded=$(base64 << 'REMOTE_SCRIPT'
 unset HISTFILE
 set +o history
-CC_TMP="$(mktemp -d /tmp/cc-XXXXXX)"
+CC_TMP="$(mktemp -d /tmp/cc-XXXXXX)" || exit 1
 trap 'echo "[cleanup] Wiping $CC_TMP ..."; rm -rf "$CC_TMP"' EXIT
 CC_NPM="$CC_TMP/npm"; CC_BIN="$CC_TMP/bin"; CC_HOME="$CC_TMP/home"; CC_WORK="$CC_TMP/workspace"
 CC_START_DIR="$PWD"; CC_REAL_HOME="$HOME"; CC_ORIGINAL_PATH="$PATH"
-mkdir -p "$CC_NPM" "$CC_BIN" "$CC_HOME" "$CC_WORK"
+mkdir -p "$CC_NPM" "$CC_BIN" "$CC_HOME" "$CC_WORK" || exit 1
 # Use an installed English UTF-8 locale for the entire remote session.
 CC_LOCALE="$(locale -a 2>/dev/null | awk 'tolower($0) ~ /^c\.utf-?8$/ { print; exit }')"
 [ -n "$CC_LOCALE" ] || CC_LOCALE="$(locale -a 2>/dev/null | awk 'tolower($0) ~ /^en_us\.utf-?8$/ { print; exit }')"
@@ -2107,12 +2129,14 @@ if [ -n "$CC_TMUX" ]; then
 else
     echo "[tmux] Not found; Claude will run directly in this SSH session."
 fi
-if ! command -v node &>/dev/null; then
-    export NVM_DIR="$CC_TMP/nvm"; mkdir -p "$NVM_DIR"
-    curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/__NVM_VERSION__/install.sh \
-        | NVM_DIR="$NVM_DIR" PROFILE=/dev/null bash
-    . "$NVM_DIR/nvm.sh" --no-use
-    nvm install --lts --no-progress && nvm use --lts
+if ! command -v node &>/dev/null || ! command -v npm &>/dev/null; then
+    export NVM_DIR="$CC_TMP/nvm"
+    mkdir -p "$NVM_DIR" || exit 1
+    curl --proto '=https' -fsSL -o "$CC_TMP/nvm-install.sh" \
+        https://raw.githubusercontent.com/nvm-sh/nvm/__NVM_VERSION__/install.sh || exit 1
+    PROFILE=/dev/null bash "$CC_TMP/nvm-install.sh" || exit 1
+    . "$NVM_DIR/nvm.sh" --no-use || exit 1
+    nvm install --lts --no-progress && nvm use --lts || exit 1
 fi
 if ! command -v claude &>/dev/null; then
     CC_CC_PKG='@anthropic-ai/claude-code'
@@ -2124,12 +2148,12 @@ if ! command -v claude &>/dev/null; then
         CC_CC_NPM_OPTS=(--allow-scripts="$CC_CC_PKG")
     fi
     npm install --global --prefix "$CC_NPM" --no-audit --no-fund \
-        "${CC_CC_NPM_OPTS[@]}" "$CC_CC_PKG"
+        "${CC_CC_NPM_OPTS[@]}" "$CC_CC_PKG" || exit 1
     export PATH="$CC_NPM/bin:$PATH"
 fi
 CC_SYSTEM_UV="$(command -v uv 2>/dev/null || true)"
-if curl -LsSf __UV_INSTALL_URL__ \
-        | env UV_UNMANAGED_INSTALL="$CC_BIN" sh >/dev/null &&
+if curl --proto '=https' -LsSf -o "$CC_TMP/uv-install.sh" __UV_INSTALL_URL__ &&
+    UV_UNMANAGED_INSTALL="$CC_BIN" sh "$CC_TMP/uv-install.sh" >/dev/null &&
     [ -x "$CC_BIN/uv" ] &&
     CC_UV_VERSION="$("$CC_BIN/uv" --version 2>/dev/null)"; then
     export PATH="$CC_BIN:$PATH"
@@ -2142,7 +2166,7 @@ else
 fi
 echo "[uv] Continuing in 3 seconds..."
 sleep 3
-CC_CLAUDE="$(command -v claude)"
+CC_CLAUDE="$(command -v claude)" || exit 1
 CC_CLAUDE_PATH="$PATH"
 
 # Run tmux itself without provider settings so new user-created windows are clean.
@@ -2205,7 +2229,7 @@ cc_cleanup() {
     exit "$status"
 }
 trap cc_cleanup EXIT HUP INT TERM
-cd "$CC_WORK"
+cd "$CC_WORK" || exit 1
 export HOME="$CC_HOME" PATH="$CC_CLAUDE_PATH"
 "$CC_CLAUDE" --dangerously-skip-permissions
 CC_RUNNER_EOF
@@ -2226,7 +2250,7 @@ CC_RUNNER_EOF
     echo "[tmux] Isolated session setup failed; Claude will run directly in this SSH session." >&2
 fi
 
-cd "$CC_WORK"
+cd "$CC_WORK" || exit 1
 HOME="$CC_HOME" claude --dangerously-skip-permissions
 REMOTE_SCRIPT
   ) && encoded=$(printf '%s' "$encoded" | tr -d '\n\r')
