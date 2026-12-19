@@ -244,6 +244,15 @@ try {
     $leak = @($dataFiles | Select-String -SimpleMatch 'smoke-key-123' -List)
     Write-Check 'the API key is not written under pi-data' ($haveModels -and $leak.Count -eq 0) ("files searched: $($dataFiles.Count); found in: " + (($leak | ForEach-Object { $_.Path }) -join ', '))
 
+    # 2b. A proxy set on the PC without a loopback NO_PROXY entry (common on
+    # corporate PCs) must not see pi's local requests.
+    $before = 0
+    if (Test-Path -LiteralPath $proxyLog) { $before = @(Get-Content -LiteralPath $proxyLog).Count }
+    $r = Invoke-Hidden -File $helper -Arguments @('-BaseUrl', "http://127.0.0.1:$fakePort/v1", '--print', 'hi') -OutBase (Join-Path $work 'run2b') -StdIn $empty -Environment @{ HTTPS_PROXY = "http://127.0.0.1:$proxyPort"; HTTP_PROXY = "http://127.0.0.1:$proxyPort"; NO_PROXY = $null }
+    $after = @()
+    if (Test-Path -LiteralPath $proxyLog) { $after = @(Get-Content -LiteralPath $proxyLog | Select-Object -Skip $before) }
+    Write-Check 'a proxy without NO_PROXY never sees local requests' (($r.Exit -eq 0) -and ($r.Out -match 'FAKE-OK') -and ($after.Count -eq 0)) ("exit $($r.Exit); proxy saw: " + ($after -join '; '))
+
     # 3. Bad -BaseUrl fails cleanly.
     $r = Invoke-Hidden -File $helper -Arguments @('-BaseUrl', 'http://127.0.0.1:1/v1', '--version') -OutBase (Join-Path $work 'run3') -StdIn $empty
     Write-Check 'a bad -BaseUrl exits 1 with a message' (($r.Exit -eq 1) -and ($r.Out -match 'did not return a model list')) ("exit $($r.Exit): " + $r.Out)
