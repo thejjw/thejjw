@@ -3720,10 +3720,12 @@ NOTES
     the same under WSL 2 (Ubuntu, glibc 2.39), starting llamafile through
     sh. Those checks used a stand-in server that answers like an
     OpenAI-compatible API, plus one real end-to-end task with Bonsai-8B on
-    Windows (MODEL CHOICE AND SPEED). MANUAL SETUP was run as written on
-    Windows; model ids that are file paths worked on both. Not tested: the Gemma, Ternary Bonsai 2.5,
-    and Qwen4 commands above with pi, bare-metal Linux, musl systems such
-    as Alpine, and Windows on ARM. Documentation: {PIDOC}
+    Windows (MODEL CHOICE AND SPEED). MANUAL SETUP, the -DataDir, -PiExe,
+    -Ports, -Model, and -KeepServer options (and their Linux forms), absolute
+    engine and model paths, and model ids that are file paths were also run
+    on both. Not tested: the Gemma, Ternary Bonsai 2.5, and Qwen4 commands
+    above with pi, bare-metal Linux, musl systems such as Alpine, and
+    Windows on ARM. Documentation: {PIDOC}
 '@
     $tokens = [ordered]@{
         '{PIZIPHASH}' = $script:PiWindowsSha256
