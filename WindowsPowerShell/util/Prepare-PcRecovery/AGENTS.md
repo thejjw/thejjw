@@ -31,6 +31,10 @@ this file only when a rule or review workflow changes.
   one call per path segment.
 - When you edit by line number, take the numbers from a numbered read or a grep
   hit, never from counting lines in a raw or folded dump.
+- Put verification downloads in an explicit scratch directory and remove it
+  afterward. If a temp-dir `cd` fails, downloads land in the current directory;
+  check the workspace root as well as the nested repo and never leave them for
+  the next run.
 
 ## Contracts
 
@@ -43,6 +47,11 @@ this file only when a rule or review workflow changes.
 - Never destroy the only working copy while updating. Versionless filenames
   need a backup (for example `.prev`), a rollback on failure, and orphan
   recovery at the start of the next run.
+- Do not repin a content-changing build onto an existing unversioned filename:
+  the stale-file path removes the verified copy before downloading its
+  replacement. Use the official versioned URL and filename when upstream
+  provides one (confirm the versioned URL actually serves the release); do not
+  silently switch a stable pin to a dev/pre-release build.
 - Re-runs must be safe: matching hashes skip, stale files re-download, stale
   `.partial` files are discarded when the release tag changes.
 - Never migrate an older tree layout in the script: it runs against an empty
@@ -74,6 +83,20 @@ this file only when a rule or review workflow changes.
   central directory, member names, GGUF metadata (`general.architecture`,
   `*.context_length`), and the bundle's own `.args` defaults. Use them for a new
   model row and its sheet instead of guessing from the file name.
+- Audit GitHub tags by full commit identity, never a short-prefix match.
+  Annotated tags dereference to a commit (peel with `git ls-remote` or the
+  GitHub API); a URL built from the tag object or a lookalike SHA can return a
+  tiny error body. Download the archive and match its SHA-256 before changing
+  or clearing a pin.
+- When repinning a commit-based row, resolve every URL at the new commit
+  (GitHub contents/commits API) and verify each artifact's hash. Upstream paths
+  move even when bytes are unchanged (for example `LICENSE` to
+  `Sans/LICENSE`); update the URL, About/Check text, readme generator, and
+  tests together. Do not assign the primary artifact's date to a separately
+  moved license file; label by commit when the date is unknown.
+- Refresh reports separate safe updates from judgment calls (dev/pre-release
+  builds, model curation, provenance or layout moves). Never silently replace
+  a stable pin with a pre-release build.
 
 ## Verification
 
@@ -127,16 +150,21 @@ change done.
 | Pin drift | Version changed in one row but not constants, metadata, readme, tests, or sidecar | Search all version forms and the old hash; use the catalog checklist |
 | Rename without residue | A folder or shared name changes but prose, hints, test fixtures, or aligned readme columns keep the old one | Replace in one pass (identifiers first, then path literals, then prose by hand), search every form of the old name, reflow aligned columns |
 | Sidecar trust | Sidecar missing the expected hash, stale, or an HTML interstitial | Validate content; remove and warn actionably; keep a regression test |
+| Shared-prefix tag confusion | A short commit prefix matches both a tag object and a different commit; the wrong SHA yields an error body instead of an archive | Peel annotated tags; compare full 40-hex SHAs; download and hash the archive before touching the pin |
+| Repin reuses unversioned filename | Updating a pinned build in place makes `Save-VerifiedFile` delete the only verified copy before the replacement downloads | Use upstream versioned filenames and URLs after confirming they serve the release; leave the older file for manual cleanup |
+| Repo path moves on repin | A license or sidecar URL still points at the old repo path after a commit repin, or names the wrong path in user-facing text | Resolve every URL at the new commit; verify hashes; update About/Check text, readmes, and tests together |
+| Fallback shadowed by fixture | The live metadata mock uses the same version as the fallback pin, so the fallback test passes without switching URL or filename | Mock a distinct live version; assert fallback URL, `FileName`, and `OutFile`; leave unrelated historical fixtures alone |
 | PS 5.1 quirks | `Join-Path` arity, here-string backticks, `$Matches` reuse, `-WhatIf` vs `-Confirm` | Verify each quirk empirically once; keep it here |
 
 ## Polishing with claude -p
 
 After a change is green locally, run the external review loop below. Claude is
-the default reviewer; Codex (currently GPT-6.2-Sol) is an opt-in alternative or
-second opinion, see "Optional second reviewer: Codex CLI (gpt-6.2-sol)" below.
-Run the loop from the repo root
-and feed the cumulative local diff so the reviewer sees the whole change, not
-one commit:
+the default reviewer; Codex is an opt-in alternative, fallback when Claude is
+unavailable, or second opinion, see "Optional second reviewer: Codex CLI" below.
+An authentication, login-time-limit, or rate-limit failure is Claude
+unavailable: use the Codex fallback for that round; a failed reviewer run is
+never a clean review. Run the loop from the repo root and feed the cumulative
+local diff so the reviewer sees the whole change, not one commit:
 
 ```powershell
 $base = 'origin/main'   # or the commit before the change under review
@@ -181,7 +209,7 @@ Review the local commits on stdin (PowerShell 5.1 WindowsPowerShell/util/Prepare
   a stop condition while any claim is still valid, and a false claim is never
   a reason to weaken the code.
 
-## Optional second reviewer: Codex CLI (gpt-6.2-sol)
+## Optional second reviewer: Codex CLI
 
 Claude remains the default. Use Codex only when the user asks for it, when
 Claude is unavailable or rate-limited and a review is still needed, or when a
@@ -208,11 +236,11 @@ if ($loginCode -ne 0) {
 ```
 
 If any check fails, say so and fall back to the Claude loop. The example below
-uses `$codexModel` at `high` effort; set it to `gpt-6.2-sol` (the full ID;
-`sol` alone is not an alias). The model supports `low`, `medium`, `high`,
-`xhigh`, and `max`. Model IDs and effort levels change; verify the current
-review model with `codex exec --help` and the account's available models before
-relying on them. Use `high` for review; `xhigh`/`max` only when the user asks.
+uses `$codexModel` at `high` effort. Model IDs and effort levels change; do not
+assume a hardcoded ID from an earlier session. Verify the current review model
+from `codex exec --help` and the account's configured or available models (for
+example the `model` key in `$CODEX_HOME/config.toml`) before relying on it. Use
+`high` for review; `xhigh`/`max` only when the user asks.
 
 Same loop shape as Claude: feed the cumulative diff on stdin, ask for
 `NO ACTIONABLE FINDINGS` or findings with file:line, severity, and a fix, and
