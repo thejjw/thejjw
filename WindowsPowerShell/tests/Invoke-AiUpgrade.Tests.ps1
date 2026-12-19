@@ -708,6 +708,18 @@ Describe 'Invoke-AiUpgrade managed packages' {
             Should -Invoke Invoke-TestPostHook -Times 0 -Exactly
         }
 
+        It 'keeps unrelated updates when a hook returns a string instead of a Boolean' {
+            $script:inventoryJson = '{"dependencies":{"@hooked/cli":{"version":"1.0.0"},"@mimo-ai/cli":{"version":"1.0.0"}}}'
+            $script:outdatedJson = '{"@hooked/cli":{"latest":"2.0.0"},"@mimo-ai/cli":{"latest":"2.0.0"}}'
+            Mock Invoke-TestPreHook { [pscustomobject]@{ Proceed = 'false' } }
+
+            Invoke-AiUpgrade
+
+            @($script:npmCalls | Where-Object { $_.Args[0] -eq 'up' })[0].Args | Should -Be @('up', '-g', '@mimo-ai/cli')
+            Should -Invoke Invoke-TestPostHook -Times 0 -Exactly
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*Boolean Proceed*' }
+        }
+
         It 'treats a failing pre hook as a veto and reports it in the notes' {
             Mock Invoke-TestPreHook { throw 'pre boom' }
             $script:printed = [System.Collections.Generic.List[string]]::new()
@@ -725,6 +737,15 @@ Describe 'Invoke-AiUpgrade managed packages' {
             Invoke-AiUpgrade
 
             $script:hookOrder | Should -Be @('pre', 'npm', 'post')
+        }
+
+        It 'runs the post hook on a terminating npm failure' {
+            Mock npm { throw 'npm launch failed' } -ParameterFilter { $ArgumentList[0] -eq 'up' }
+
+            { Invoke-AiUpgrade } | Should -Throw '*npm launch failed*'
+
+            $script:hookOrder | Should -Be @('pre', 'post')
+            $global:_DeferredNotes.Depth | Should -Be 0
         }
 
         It 'leaves hooks alone for an up-to-date package' {
