@@ -4463,7 +4463,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             # The found server answered without a key, so the key is never restored for it.
             $sh | Should -Not -Match 'api_key=\$key_saved'
             $body = $invoke.Body.Extent.Text
-            $body | Should -Match "-ApiKey is used only with -BaseUrl"
+            $body | Should -Match "-ApiKey is used only with -BaseUrl or -StartLlamafile"
+            $body | Should -Match 'if \(\$BaseUrl -or \$StartLlamafile\) \{ \$propsKey = \$ApiKey \}'
+            $body | Should -Match '-TimeoutSec \$StartTimeoutSec -Key \$ApiKey'
             $body | Should -Match 'Get-EndpointContext -Endpoint \$endpoint -ModelId \$modelId -Key \$propsKey'
         }
 
@@ -4479,8 +4481,10 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:killed | Should -BeTrue
             $script:killed = $false
             Mock Test-OpenAiEndpoint { [pscustomobject]@{ BaseUrl = $Base; Models = @('m'); Data = @() } }
-            (Start-LlamafileServer -EngineExe 'C:\x\llamafile.exe' -ModelSpec 'C:\x\m.llamafile' -Context 2048 -Extra @() -LogDir $TestDrive -TimeoutSec 30 6>$null).Endpoint.BaseUrl | Should -Be 'http://127.0.0.1:8080/v1'
+            (Start-LlamafileServer -EngineExe 'C:\x\llamafile.exe' -ModelSpec 'C:\x\m.llamafile' -Context 2048 -Extra @() -LogDir $TestDrive -TimeoutSec 30 -Key 'k1' 6>$null).Endpoint.BaseUrl | Should -Be 'http://127.0.0.1:8080/v1'
             $script:killed | Should -BeFalse
+            # A server started with --api-key answers the readiness probe only with the key.
+            Should -Invoke Test-OpenAiEndpoint -Times 1 -Exactly -ParameterFilter { $Key -eq 'k1' }
         }
 
         It 'keeps loopback traffic off any proxy and restores NO_PROXY after pi' {

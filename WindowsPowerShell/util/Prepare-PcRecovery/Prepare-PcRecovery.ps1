@@ -3586,8 +3586,9 @@ QUICK START - WINDOWS (PowerShell, from this folder)
   8000, 1234 (LM Studio), 9931 (llama.cpp router), 11434 (Ollama), 5000,
   5001, and 3000, then every other listening loopback port. A port counts
   only when GET /v1/models returns a model list; -Ports 8090,8091 replaces
-  the fixed list. -ApiKey is used only with -BaseUrl: a server that needs a
-  key does not answer the scan, and the scan never sends one.
+  the fixed list. -ApiKey is used only with -BaseUrl or -StartLlamafile: a
+  server that needs a key does not answer the scan, and the scan never sends
+  one.
 
   A server on another machine:
     .\pi-local.ps1 -BaseUrl http://192.168.1.20:8080/v1 -ContextWindow 32768
@@ -4094,7 +4095,7 @@ function Resolve-ModelSpec([string]$Spec, [string]$LlamafileDir) {
 }
 
 # Starts a llamafile server and waits for /v1/models. Returns @{ Process; Endpoint; Log }.
-function Start-LlamafileServer([string]$EngineExe, [string]$ModelSpec, [int]$Context, [string[]]$Extra, [string]$LogDir, [int]$TimeoutSec) {
+function Start-LlamafileServer([string]$EngineExe, [string]$ModelSpec, [int]$Context, [string[]]$Extra, [string]$LogDir, [int]$TimeoutSec, [string]$Key = '') {
     $port = Find-FreePort -Start 8080
     if ($port -eq 0) { throw 'No free port between 8080 and 8179.' }
     $alias = Get-ModelAlias $ModelSpec
@@ -4115,7 +4116,8 @@ function Start-LlamafileServer([string]$EngineExe, [string]$ModelSpec, [int]$Con
                 if (Test-Path -LiteralPath $log) { $tail = (Get-Content -LiteralPath $log -Tail 15) -join "`n" }
                 throw "llamafile exited with code $($proc.ExitCode) before answering. Last log lines:`n$tail"
             }
-            $ep = Test-OpenAiEndpoint -Base $base -TimeoutMs 2000
+            # The key matters when -LlamafileArgs adds --api-key (401 without it).
+            $ep = Test-OpenAiEndpoint -Base $base -Key $Key -TimeoutMs 2000
             if ($ep) { $ready = $true; return [pscustomobject]@{ Process = $proc; Endpoint = $ep; Log = $log } }
             Start-Sleep -Seconds 2
         }
@@ -4145,7 +4147,7 @@ function Invoke-PiLocal {
             $spec = Resolve-ModelSpec -Spec $StartLlamafile -LlamafileDir $lfDir
             $ctx = $ContextWindow
             if ($ctx -le 0) { $ctx = 16384 }
-            $server = Start-LlamafileServer -EngineExe $engineExe -ModelSpec $spec -Context $ctx -Extra $LlamafileArgs -LogDir $data -TimeoutSec $StartTimeoutSec
+            $server = Start-LlamafileServer -EngineExe $engineExe -ModelSpec $spec -Context $ctx -Extra $LlamafileArgs -LogDir $data -TimeoutSec $StartTimeoutSec -Key $ApiKey
             $endpoint = $server.Endpoint
         } elseif ($BaseUrl) {
             $base = ConvertTo-ApiBaseUrl $BaseUrl
@@ -4167,7 +4169,7 @@ function Invoke-PiLocal {
         elseif ($endpoint.Models -notcontains $modelId) { Write-Warning "The server does not list model '$modelId'; using it anyway." }
         $context = $ContextWindow
         $propsKey = ''
-        if ($BaseUrl) { $propsKey = $ApiKey }
+        if ($BaseUrl -or $StartLlamafile) { $propsKey = $ApiKey }
         if ($context -le 0) { $context = Get-EndpointContext -Endpoint $endpoint -ModelId $modelId -Key $propsKey }
         if ($context -le 0) {
             $context = 8192
@@ -4181,7 +4183,7 @@ function Invoke-PiLocal {
         $keyValue = $ApiKey
         if ($keyValue -and -not $BaseUrl -and -not $StartLlamafile) {
             # A server the scan found answered without a key; do not hand it one.
-            Write-Warning '-ApiKey is used only with -BaseUrl; it is not sent to the server the scan found.'
+            Write-Warning '-ApiKey is used only with -BaseUrl or -StartLlamafile; it is not sent to the server the scan found.'
             $keyValue = ''
         }
         if (-not $keyValue) { $keyValue = 'none' }
@@ -4574,7 +4576,7 @@ else
         if probe "http://127.0.0.1:$p/v1" 2; then found="http://127.0.0.1:$p/v1"; break; fi
     done
     # A server the scan found answered without a key; do not hand it one.
-    [ -z "$key_saved" ] || printf 'pi-local: the API key is used only with --base-url; it is not sent to the server the scan found.\n' >&2
+    [ -z "$key_saved" ] || printf 'pi-local: the API key is used only with --base-url or --start-llamafile; it is not sent to the server the scan found.\n' >&2
     [ -n "$found" ] || die 'no OpenAI-compatible server found on 127.0.0.1. Start one (for example: ./pi-local.sh --start-llamafile Bonsai-8B.llamafile), or pass --base-url for a server elsewhere or one that needs --api-key.'
     base_url=$found
 fi
