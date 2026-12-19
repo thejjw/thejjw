@@ -875,7 +875,7 @@ fi
 
 # >>> misc profile installer >>>
 MISC_MARKER="# >>> install_j_misc >>>"
-MISC_VERSION_MARKER="# install_j_misc version 2"
+MISC_VERSION_MARKER="# install_j_misc version 3"
 
 if $FORCE_REINSTALL || { grep -qxF "$MISC_MARKER" "$PROFILE" 2>/dev/null &&
     ! grep -qxF "$MISC_VERSION_MARKER" "$PROFILE"; }; then
@@ -893,15 +893,23 @@ else
   } >> "$PROFILE"
   cat >> "$PROFILE" << 'MISC_EOF'
 
+# Create swap only when absent. Never format an existing file or a link.
 setup_swap() {
-    if swapon --show | grep -q .; then
+    local active available avail_gb fstab_entry
+    active="$(swapon --show --noheadings)" || return 1
+    if [[ -n "$active" ]]; then
         echo "setup_swap: swap already configured, skipping"
-        swapon --show
+        echo "$active"
         return 0
     fi
-
-    local avail_gb
-    avail_gb=$(( $(df --output=avail / | tail -1) / 1024 / 1024 ))
+    if [[ -e /swapfile || -L /swapfile ]]; then
+        echo "setup_swap: refusing to overwrite /swapfile" >&2
+        return 1
+    fi
+    fstab_entry="$(awk '$1 == "/swapfile" {print; exit}' /etc/fstab)" || return 1
+    available="$(df -k --output=avail /)" || return 1
+    available="${available##*$'\n'}"
+    avail_gb=$((available / 1024 / 1024))
 
     local swap_size
     if   (( avail_gb >= 5 )); then swap_size="4G"
@@ -913,11 +921,16 @@ setup_swap() {
     fi
 
     echo "setup_swap: creating ${swap_size} swap file at /swapfile"
-    sudo fallocate -l "$swap_size" /swapfile
-    sudo chmod 600 /swapfile
-    sudo mkswap /swapfile
-    sudo swapon /swapfile
-    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+    # noclobber also guards against another invocation creating the file first.
+    sudo sh -c 'umask 077; set -C; : > /swapfile' || return 1
+    if ! sudo fallocate -l "$swap_size" /swapfile ||
+       ! sudo mkswap /swapfile || ! sudo swapon /swapfile; then
+        echo "setup_swap: activation failed; inspect /swapfile before retrying" >&2
+        return 1
+    fi
+    if [[ -z "$fstab_entry" ]]; then
+        echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab || return 1
+    fi
     echo "setup_swap: done"
 }
 
@@ -929,8 +942,9 @@ configure_zswap() {
         # in mm/Kconfig -- https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/mm/Kconfig).
         sudo sed -i '/^GRUB_CMDLINE_LINUX_DEFAULT=/{
             /zswap.enabled/! s/"$/ zswap.enabled=1 zswap.compressor=lzo"/
-        }; s/=" /="/' /etc/default/grub
-        sudo update-grub
+            s/=" /="/
+        }' /etc/default/grub || return 1
+        sudo update-grub || return 1
         echo "zswap configured. Reboot to take effect."
     else
         echo "zswap already enabled:"
@@ -967,10 +981,10 @@ install_podman() {
     fi
     echo "install_podman: installing podman and podman-compose..."
     if command -v apt-get &>/dev/null; then
-        sudo apt-get update
-        sudo apt-get install -y podman podman-compose
+        sudo apt-get update || return 1
+        sudo apt-get install -y podman podman-compose || return 1
     elif command -v brew &>/dev/null; then
-        brew install podman podman-compose
+        brew install podman podman-compose || return 1
     else
         echo "install_podman: unsupported package manager"
         return 1
@@ -985,10 +999,10 @@ install_golang() {
     fi
     echo "install_golang: installing golang..."
     if command -v apt-get &>/dev/null; then
-        sudo apt-get update
-        sudo apt-get install -y golang
+        sudo apt-get update || return 1
+        sudo apt-get install -y golang || return 1
     elif command -v brew &>/dev/null; then
-        brew install go
+        brew install go || return 1
     else
         echo "install_golang: unsupported package manager"
         return 1

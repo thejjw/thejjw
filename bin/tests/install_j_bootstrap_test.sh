@@ -75,6 +75,39 @@ install_dotnet
 install_dotnet
 [[ $(grep -Fxc 'export DOTNET_ROOT="$HOME/.dotnet"' "$PROFILE") == 1 ]] || fail '.NET profile settings missing or duplicated'
 
+# Redirect all swap paths into the fixture. No privileged command is executed.
+(
+  # shellcheck source=/dev/null
+  source <(sed -n '/^setup_swap()/,/^}/ {s|/swapfile|./swapfile|g; s|/etc/fstab|./fstab|g; p;}' "$PROFILE")
+  swapon() { return 0; }
+  df() { printf 'Avail\n7000000\n'; }
+  sudo() {
+    echo "$1" >> swap.log
+    [[ $1 != "${failed_step:-}" ]]
+  }
+  : > fstab
+  : > swap.log
+  ln -s missing swapfile
+  if setup_swap 2>/dev/null; then fail 'accepted a dangling swapfile link'; fi
+  rm swapfile
+  echo data > swapfile
+  if setup_swap 2>/dev/null; then fail 'accepted an existing swapfile'; fi
+  [[ ! -s swap.log ]] || fail 'ran privileged commands against an existing swapfile'
+  rm swapfile
+  for failed_step in sh fallocate mkswap swapon; do
+    : > swap.log
+    if setup_swap > output 2>&1; then fail "ignored $failed_step failure"; fi
+    [[ $(tail -1 swap.log) == "$failed_step" ]] || fail "continued after failed $failed_step"
+  done
+  failed_step=''
+  setup_swap > output
+  grep -qx tee swap.log || fail 'missing fstab entry'
+  echo './swapfile none swap sw 0 0' > fstab
+  : > swap.log
+  setup_swap > output
+  ! grep -qx tee swap.log || fail 'duplicate fstab entry'
+)
+
 # Run only the dependency phase of the remote script, with no SSH or CLI.
 response=failed
 rm executed
