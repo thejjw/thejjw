@@ -27,16 +27,12 @@ BeforeAll {
     function Invoke-WingetPackage { param($Action, $PackageId, [switch]$UserScope, [switch]$Unattended) }
     function Test-IsAdministrator { $false }
 
-    $script:_AiToolsInternal = @{
-        Paseo = @{
-            NpmPackage            = '@getpaseo/cli'
-            WingetPackage         = 'Paseo.Paseo'
-            MinimumNodeVersion    = '22.16.0'
-            StartupShortcutName   = 'Paseo daemon.lnk'
-            AppProductCode        = 'ca8eee31-e786-591a-8405-a3710823b93a'
-            AppDisplayNamePattern = '^Paseo(\s+v?\d[\w.+-]*)?$'
-        }
-    }
+    $configAst = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+            $node.Left.Extent.Text -eq '$_AiToolsInternal'
+    }, $true)
+    $script:_AiToolsInternal = $configAst.Right.Expression.SafeGetValue()
     $script:shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'Paseo daemon.lnk'
     $script:originalNotes = $global:_DeferredNotes
 
@@ -61,6 +57,20 @@ BeforeAll {
 
 AfterAll {
     $global:_DeferredNotes = $script:originalNotes
+}
+
+Describe 'Paseo npm registration' {
+    It 'keeps the CLI out of bulk installs and pairs its daemon hooks for upgrades' {
+        $package = $_AiToolsInternal.Paseo.NpmPackage
+        $package | Should -Be '@getpaseo/cli'
+        $_AiToolsInternal.NpmPackages | Should -Not -Contain $package
+        $_AiToolsInternal.MoreAiNpmPackages | Should -Not -Contain $package
+
+        $hooks = @($_AiToolsInternal.NpmUpgradeHooks | Where-Object { $_.Package -eq $package })
+        $hooks | Should -HaveCount 1
+        $hooks[0].Pre | Should -Be 'Invoke-PaseoPreUpgrade'
+        $hooks[0].Post | Should -Be 'Invoke-PaseoPostUpgrade'
+    }
 }
 
 Describe 'Invoke-PaseoCliJson' {
