@@ -19085,7 +19085,7 @@ function Save-WebFile {
 .PARAMETER TimeoutSec
     Per-connection read/write timeout in seconds (default 600).
 .PARAMETER Force
-    Overwrite an existing destination file.
+    Replace an existing destination file only after the download succeeds.
 .PARAMETER Quiet
     Suppress the live progress line and the completion summary.
 .EXAMPLE
@@ -19303,6 +19303,8 @@ namespace ChunkDownload
                     fs.Write(buf, 0, n);
                     Interlocked.Add(ref _written, n);
                 }
+                if (resp.ContentLength >= 0 && fs.Length != resp.ContentLength)
+                    throw new IOException(string.Format("Short read: got {0} of {1} bytes", fs.Length, resp.ContentLength));
             }
         }
 
@@ -19399,27 +19401,42 @@ namespace ChunkDownload
         $Global:hasChunkDownloaderType = $true
     }
 
-    # Derive the output path from the URL when not supplied (URL-decoded leaf name).
+    # Decode before selecting the leaf: an encoded separator is not part of a filename.
     if (-not $OutFile) {
-        $leaf = [System.IO.Path]::GetFileName(([Uri]$Uri).AbsolutePath)
+        $leaf = [IO.Path]::GetFileName([Uri]::UnescapeDataString(([Uri]$Uri).AbsolutePath))
         if ([string]::IsNullOrEmpty($leaf)) { $leaf = 'download.bin' }
-        $OutFile = Join-Path (Get-Location).Path ([Uri]::UnescapeDataString($leaf))
+        if ($leaf -in @('.', '..') -or $leaf.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+            throw 'Invalid filename in download URL. Supply -OutFile explicitly.'
+        }
+        $OutFile = $leaf
     }
-    $OutFile = [System.IO.Path]::GetFullPath($OutFile)
-    $dir = Split-Path -Parent $OutFile
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    # Resolve relative paths against PowerShell's location, not the process directory.
+    $OutFile = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($OutFile)
+    $dir = [IO.Path]::GetDirectoryName($OutFile)
     if ((Test-Path -LiteralPath $OutFile) -and -not $Force) {
         Write-Error "File already exists: $OutFile (use -Force to overwrite)."
         return
     }
 
-    $res = [ChunkDownload.Downloader]::Download(
-        $Uri, $OutFile, $Chunks, [long]($MinChunkMB * 1MB), [long]($ChunkThresholdMB * 1MB), $TimeoutSec, [bool]$Quiet)
-
-    if (-not $res.Success) {
-        if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
-        Write-Error ("Download failed for {0}: {1}" -f $Uri, $res.Error)
-        return
+    # Stage beside the destination so a failed request never truncates the old file.
+    $null = [IO.Directory]::CreateDirectory($dir)
+    $partial = [IO.Path]::Combine($dir, [IO.Path]::GetRandomFileName())
+    try {
+        $res = [ChunkDownload.Downloader]::Download(
+            $Uri, $partial, $Chunks, [long]($MinChunkMB * 1MB), [long]($ChunkThresholdMB * 1MB), $TimeoutSec, [bool]$Quiet)
+        if (-not $res.Success) {
+            Write-Error ("Download failed for {0}: {1}" -f $Uri, $res.Error)
+            return
+        }
+        if ($Force -and [IO.File]::Exists($OutFile)) {
+            [IO.File]::Replace($partial, $OutFile, [NullString]::Value)
+        }
+        else {
+            [IO.File]::Move($partial, $OutFile)
+        }
+    }
+    finally {
+        if ([IO.File]::Exists($partial)) { [IO.File]::Delete($partial) }
     }
 
     if (-not $Quiet) {

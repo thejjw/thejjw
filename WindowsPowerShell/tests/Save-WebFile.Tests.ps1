@@ -17,6 +17,7 @@ Describe 'Save-WebFile chunk resume and Install-Fonts classifier' {
         }, $true)
         if (-not $saveAst) { throw 'Could not load Save-WebFile from the profile.' }
         $script:saveText = $saveAst.Extent.Text
+        . ([scriptblock]::Create($script:saveText))
 
         $fontsAst = $ast.Find({
             param($node)
@@ -36,6 +37,76 @@ Describe 'Save-WebFile chunk resume and Install-Fonts classifier' {
         $raw = $classifierAst.Right.Extent.Text.Trim()
         $raw = $raw.Substring(1, $raw.Length - 2)
         $script:isTransientError = [scriptblock]::Create($raw)
+    }
+
+    Context 'Download publication' {
+        BeforeAll {
+            $script:protocol = [Net.ServicePointManager]::SecurityProtocol
+            $script:connectionLimit = [Net.ServicePointManager]::DefaultConnectionLimit
+        }
+        AfterAll {
+            [Net.ServicePointManager]::SecurityProtocol = $script:protocol
+            [Net.ServicePointManager]::DefaultConnectionLimit = $script:connectionLimit
+        }
+
+        It 'preserves an existing file on a failed forced download' {
+            $target = Join-Path $TestDrive 'existing.zip'
+            Set-Content -LiteralPath $target -Value 'original'
+
+            { Save-WebFile 'invalid-scheme://example.invalid/file' -OutFile $target -Force -Quiet -ErrorAction Stop } |
+                Should -Throw '*Download failed*'
+
+            Get-Content -LiteralPath $target | Should -Be 'original'
+        }
+
+        It 'publishes a <Response> response in the shell location only when complete' -ForEach @(
+            @{ Response = 'complete'; Length = 3 }
+            @{ Response = 'truncated'; Length = 7 }
+        ) {
+            # A loopback server ignores Range for the probe and serves the body on retry.
+            $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+            $server = [powershell]::Create()
+            $listener.Start()
+            Push-Location $TestDrive
+            try {
+                $null = $server.AddScript({
+                    param($Listener, $Length)
+                    foreach ($request in 1..2) {
+                        $client = $Listener.AcceptTcpClient()
+                        try {
+                            $stream = $client.GetStream()
+                            $stream.ReadTimeout = 5000
+                            $reader = [IO.StreamReader]::new($stream)
+                            while ($reader.ReadLine()) {}
+                            $response = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nConnection: close`r`nContent-Length: $Length`r`n`r`nnew")
+                            $stream.Write($response, 0, $response.Length)
+                        }
+                        finally { $client.Dispose() }
+                    }
+                }).AddArgument($listener).AddArgument($Length)
+                $task = $server.BeginInvoke()
+                Set-Content -LiteralPath 'replace.bin' -Value 'original'
+                $uri = "http://127.0.0.1:$($listener.LocalEndpoint.Port)/file"
+
+                $download = { Save-WebFile $uri -OutFile '.\replace.bin' -Force -Quiet -TimeoutSec 5 -ErrorAction Stop }
+                if ($Response -eq 'complete') {
+                    $result = & $download
+                    $result.FullName | Should -Be (Join-Path $TestDrive 'replace.bin')
+                    Get-Content -LiteralPath 'replace.bin' -Raw | Should -Be 'new'
+                }
+                else {
+                    $download | Should -Throw '*Download failed*'
+                    Get-Content -LiteralPath 'replace.bin' | Should -Be 'original'
+                }
+                $task.AsyncWaitHandle.WaitOne(5000) | Should -BeTrue
+                $server.EndInvoke($task)
+            }
+            finally {
+                Pop-Location
+                $listener.Stop()
+                $server.Dispose()
+            }
+        }
     }
 
     It 'resumes truncated ranges instead of re-fetching from the start' {
