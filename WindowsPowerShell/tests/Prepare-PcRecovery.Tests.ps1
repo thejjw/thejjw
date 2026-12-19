@@ -1240,7 +1240,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:StaticCurlTag) | Should -BeTrue
             $text.Contains($script:StaticCurlReleasesUrl) | Should -BeTrue
             $text.Contains($script:StaticCurlCaBundleSha256) | Should -BeTrue
-            $text.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
             # Windows with an xz-capable tar.exe (Windows 11 22H2 and later): one command.
             $text | Should -Match ('tar -xf ' + [regex]::Escape($script:FileCurlWinX64))
             $text | Should -Match 'Windows 11 22H2 and later'
@@ -1268,19 +1267,16 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains('ssh-keygen -lf /etc/ssh/ssh_host_<type>_key.pub') | Should -BeTrue
             $text.Contains('Get-FileHash .\' + $script:FileCurlWinX64 + ' -Algorithm SHA256   (' + $script:FileCurlWinArm64 + ' on ARM64)') | Should -BeTrue
             $text | Should -Not -Match '-u user:'
-            # Linux arm64 is told to use its own archive in the tar section.
-            $text.Contains('On Linux arm64 use ' + $script:FileCurlLinuxArm64 + ' the same way.') | Should -BeTrue
-            $text.Contains('sha256sum ' + $script:FileCurlLinuxX64 + '      (' + $script:FileCurlLinuxArm64 + ' on arm64)') | Should -BeTrue
-            # Windows must call the extracted binary by path; the BusyBox fallback is x86_64 only.
+            $text.Contains('sha256sum CURL_ARCHIVE') | Should -BeTrue
+            # Windows must call the extracted binary by path.
             $text.Contains('in cmd.exe a bare curl runs System32\curl.exe') | Should -BeTrue
             $text.Contains('unless the current folder holds the extracted') | Should -BeTrue
             $text.Contains('Invoke-WebRequest') | Should -BeTrue
-            $text | Should -Match 'LINUX x86_64 WITHOUT XZ OR TAR'
-            $text.Contains('On arm64 there is no fallback here') | Should -BeTrue
-            # Linux with xz: tar alone; without it: the kit's BusyBox.
-            $text | Should -Match ('tar -xf ' + [regex]::Escape($script:FileCurlLinuxX64))
-            $text.Contains('/tmp/busybox tar -xf ' + $script:FileCurlLinuxX64 + ' -C /tmp/curl') | Should -BeTrue
-            $text | Should -Match 'unxz -c'
+            $linux = [regex]::Match($text, '(?s)HOW TO EXTRACT ON LINUX.*?QUICK USE').Value
+            $linux | Should -Match 'uname -m.*x86_64'
+            $linux | Should -Match 'aarch64'
+            $linux | Should -Match '(?s)tar -xf CURL_ARCHIVE.*\.\./busybox/.*tar -xzf BUSYBOX_ARCHIVE.*\./busybox tar -xf CURL_ARCHIVE'
+            $linux | Should -Not -Match '\d+\.\d+\.\d+|WITHOUT XZ OR TAR|no fallback'
             $text | Should -Match '--cacert'
             $text | Should -Match 'not a publisher-signed checksum'
             $text | Should -Match 'musl'

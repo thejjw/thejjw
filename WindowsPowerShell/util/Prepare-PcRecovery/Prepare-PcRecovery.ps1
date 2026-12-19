@@ -1983,27 +1983,28 @@ HOW TO EXTRACT WHEN tar.exe LACKS xz: WINDOWS 10, WINDOWS 11 21H2 (7za)
   names (the .tar.xz and the .tar) with WINARM64FILE and WINARM64TAR.
 
 HOW TO EXTRACT ON LINUX (tar with xz: standard on live images)
-    tar -xf LINX64FILE
+  Run uname -m and choose the Linux .tar.xz for x86_64 (AMD64) or
+  aarch64 (ARM64). Replace CURL_ARCHIVE with its full path:
+    tar -xf CURL_ARCHIVE
     chmod +x curl
     ./curl --version
-  On Linux arm64 use LINARM64FILE the same way.
-  tar picks the xz decoder by itself. GNU tar calls the xz program, so
-  an image without xz stops with "xz: Cannot exec": use BusyBox then
-  (x86_64 only, see below).
+  GNU tar calls the xz program. If you see "xz: Cannot exec", use
+  BusyBox as described below.
   Extract to a Linux filesystem when you can: on exFAT or FAT the
   archive's permission bits are not kept and chmod has no effect, and
   whether curl runs straight from the stick depends on how it is mounted.
 
-HOW TO EXTRACT ON LINUX x86_64 WITHOUT XZ OR TAR (BusyBox from ..\busybox\)
-    cp ../busybox/BBFILE /tmp/busybox
-    chmod +x /tmp/busybox
-    mkdir -p /tmp/curl
-    /tmp/busybox tar -xf LINX64FILE -C /tmp/curl
-    /tmp/curl/curl --version
-  The same binary decompresses a plain .xz file (the xz layer alone):
-    /tmp/busybox unxz -c file.tar.xz | /tmp/busybox tar -x
-  The BusyBox is x86_64 only. On arm64 there is no fallback here:
-  install xz from the distro, or extract on another machine.
+HOW TO EXTRACT ON LINUX WITHOUT XZ
+  Find the .tar.gz in ../busybox/ matching the same architecture as curl.
+  Start in an empty, writable Linux directory that allows execution.
+  Replace BUSYBOX_ARCHIVE and CURL_ARCHIVE with the full archive paths.
+  First use system tar and gzip:
+    tar -xzf BUSYBOX_ARCHIVE
+  Enter the directory just extracted. Its static BusyBox handles .tar.xz
+  internally, without installing xz:
+    ./busybox tar -xf CURL_ARCHIVE
+    ./curl --version
+  If needed, run chmod +x busybox before extraction or chmod +x curl after.
 
 QUICK USE
   The commands below say curl for short. On Windows call the extracted
@@ -2055,7 +2056,7 @@ INTEGRITY
   Windows:
     Get-FileHash .\WINX64FILE -Algorithm SHA256   (WINARM64FILE on ARM64)
   Linux:
-    sha256sum LINX64FILE      (LINARM64FILE on arm64)
+    sha256sum CURL_ARCHIVE   (use the matching Linux .tar.xz path)
     cat SHA256SUMS                  (after extraction)
   The binaries are unsigned (Authenticode NotSigned); the hash is the
   check. Re-verify against the GitHub release page:
@@ -2092,7 +2093,7 @@ NOTES
         ('    ' + $script:FileCurlLinuxX64.PadRight($curlWidth) + $script:StaticCurlLinuxX64Sha256)
         ('    ' + $script:FileCurlLinuxArm64.PadRight($curlWidth) + $script:StaticCurlLinuxArm64Sha256)
     ) -join "`n")
-    return Add-TopicReadmeHeader -Text $text.Replace('{FILES}', $curlFiles).Replace('{HASHES}', $curlHashes).Replace('WINX64TAR', ($script:FileCurlWinX64 -replace '\.xz$', '')).Replace('WINX64FILE', $script:FileCurlWinX64).Replace('WINARM64TAR', ($script:FileCurlWinArm64 -replace '\.xz$', '')).Replace('WINARM64FILE', $script:FileCurlWinArm64).Replace('LINX64FILE', $script:FileCurlLinuxX64).Replace('LINARM64FILE', $script:FileCurlLinuxArm64).Replace('CABUNDLEHASH', $script:StaticCurlCaBundleSha256).Replace('CURLSRC', $script:StaticCurlReleasesUrl).Replace('CURLTAG', $script:StaticCurlTag).Replace('CURLVER', $script:StaticCurlVersion).Replace('CURLREL', $script:StaticCurlReleased).Replace('SEVENZR', $script:FileSevenZipBootstrap).Replace('SEVENZEXTRA', $script:FileSevenZipExtra).Replace('BBFILE', $script:FileBusyboxLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'curl') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    return Add-TopicReadmeHeader -Text $text.Replace('{FILES}', $curlFiles).Replace('{HASHES}', $curlHashes).Replace('WINX64TAR', ($script:FileCurlWinX64 -replace '\.xz$', '')).Replace('WINX64FILE', $script:FileCurlWinX64).Replace('WINARM64TAR', ($script:FileCurlWinArm64 -replace '\.xz$', '')).Replace('WINARM64FILE', $script:FileCurlWinArm64).Replace('CABUNDLEHASH', $script:StaticCurlCaBundleSha256).Replace('CURLSRC', $script:StaticCurlReleasesUrl).Replace('CURLTAG', $script:StaticCurlTag).Replace('CURLVER', $script:StaticCurlVersion).Replace('CURLREL', $script:StaticCurlReleased).Replace('SEVENZR', $script:FileSevenZipBootstrap).Replace('SEVENZEXTRA', $script:FileSevenZipExtra) -Meta (Get-TopicReadmeMeta -Topic 'curl') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline static BusyBox sheet for content\04-etc\busybox\. Tokens keep the
