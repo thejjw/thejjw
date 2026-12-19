@@ -14450,6 +14450,7 @@ function Install-PaseoApp {
     The app bundles the daemon and CLI, so it replaces an npm install: the
     npm-started daemon is stopped, the app is installed (winget Paseo.Paseo),
     and only after that succeeds are the npm CLI and its startup entry removed.
+    Defers the switch if it could interrupt an active agent or close terminals.
     If winget fails, a daemon that was running is started again and nothing else
     changes. ~/.paseo (agents, settings, pairing) is shared and kept.
     The app starts its daemon when it opens and, by default, stops it when it
@@ -14498,13 +14499,8 @@ function Install-PaseoApp {
         # An npm-started daemon runs from the npm package; stop it before swapping installs.
         $stoppedDaemon = $false
         if ($state.NpmShim -and $state.DaemonRunning -and -not $state.DaemonDesktopManaged) {
-            Write-Host 'Stopping the Paseo daemon started by the npm CLI...' -ForegroundColor Yellow
-            $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop')
-            if ($stop.ExitCode -ne 0) {
-                Write-Host "Could not stop the Paseo daemon (exit $($stop.ExitCode)); nothing changed. Stop it with 'paseo daemon stop' and retry." -ForegroundColor Red
-                return
-            }
-            $stoppedDaemon = $true
+            $stoppedDaemon = Stop-PaseoDaemonForChange -Shim $state.NpmShim -Failure 'Paseo app switch deferred'
+            if (-not $stoppedDaemon) { return }
         }
 
         if (-not $state.AppInstalled) {
@@ -14581,7 +14577,8 @@ function Invoke-PaseoPreUpgrade {
     agents keep their saved conversation and continue on the next prompt. The
     daemon is stopped with --keep-terminals so terminal tabs survive, as in
     Paseo's own npm self-update, which reinstalls the package while the
-    terminal worker keeps running; a daemon too old for that is stopped plainly.
+    terminal worker keeps running. A plain stop on older versions is allowed
+    only when the terminal list is confirmed empty.
     A daemon managed by the desktop app does not run from the npm package and
     is left alone.
 .NOTES
@@ -14602,8 +14599,25 @@ function Invoke-PaseoPreUpgrade {
         return [pscustomobject]@{ Proceed = $true; Restart = $false; Shim = $state.NpmShim }
     }
 
+    $stopped = Stop-PaseoDaemonForChange -Shim $state.NpmShim -Failure 'Paseo CLI not updated'
+    return [pscustomobject]@{ Proceed = $stopped; Restart = $stopped; Shim = $state.NpmShim }
+}
+
+function Stop-PaseoDaemonForChange {
+    <#
+.SYNOPSIS
+    Stops an npm daemon for an upgrade or desktop switch without interrupting work.
+.OUTPUTS
+    Boolean. False defers the change and queues the reason for the caller.
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Shim,
+        [Parameter(Mandatory = $true)][string]$Failure
+    )
+
     # -g: every workspace; -a: archived and background agents as well.
-    $list = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('ls', '-g', '-a')
+    $list = Invoke-PaseoCliJson -Shim $Shim -Arguments @('ls', '-g', '-a')
     $known = $list.ExitCode -eq 0 -and $list.Data -is [array]
     foreach ($agent in $list.Data) {
         # Paseo's full lifecycle set (protocol AGENT_LIFECYCLE_STATUSES). 'closed'
@@ -14616,31 +14630,35 @@ function Invoke-PaseoPreUpgrade {
         }
     }
     if (-not $known) {
-        Add-DeferredNote -Message "Paseo CLI not updated: could not list agents to check whether any are busy (exit $($list.ExitCode)). Check 'paseo ls' and rerun aiu."
-        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+        Add-DeferredNote -Message "${Failure}: could not list agents to check whether any are busy (exit $($list.ExitCode)). Check 'paseo ls' before retrying."
+        return $false
     }
     $busy = @($list.Data | Where-Object { $_.status -in @('running', 'initializing') })
     if ($busy.Count -gt 0) {
         $names = ($busy | ForEach-Object { if ($_.name -and $_.name -ne '-') { $_.name } else { $_.shortId } }) -join ', '
-        Add-DeferredNote -Message "Paseo CLI not updated: $($busy.Count) agent(s) busy ($names). Updating restarts the daemon and would interrupt them; rerun aiu once they finish."
-        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+        Add-DeferredNote -Message "${Failure}: $($busy.Count) agent(s) busy ($names). Stopping the daemon would interrupt them; retry once they finish."
+        return $false
     }
 
-    Write-Host '>>> paseo: stopping the daemon for the update (terminals are kept)...' -ForegroundColor Cyan
-    $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop', '--keep-terminals')
+    Write-Host '>>> paseo: stopping the daemon (terminals are kept)...' -ForegroundColor Cyan
+    $stop = Invoke-PaseoCliJson -Shim $Shim -Arguments @('daemon', 'stop', '--keep-terminals')
     # A plain stop closes terminals. Only retry for an explicit refusal by
     # an older daemon or a CLI that predates the flag, never on a timeout.
     if ($stop.ExitCode -ne 0 -and
         ($stop.ErrorText -match '"code"\s*:\s*"TERMINALS_KEEP_UNSUPPORTED"' -or
          $stop.ErrorText -match "unknown option ['\x22]?--keep-terminals\b")) {
-        Write-Warning 'This Paseo version cannot keep terminals. Stopping the daemon will close them.'
-        $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop')
+        $terminals = Invoke-PaseoCliJson -Shim $Shim -Arguments @('terminal', 'ls', '--all')
+        if ($terminals.ExitCode -ne 0 -or $terminals.Data -isnot [array] -or $terminals.Data.Count -ne 0) {
+            Add-DeferredNote -Message "${Failure}: this Paseo version cannot keep terminals. Save your work and stop the daemon manually before retrying."
+            return $false
+        }
+        $stop = Invoke-PaseoCliJson -Shim $Shim -Arguments @('daemon', 'stop')
     }
     if ($stop.ExitCode -ne 0) {
-        Add-DeferredNote -Message "Paseo CLI not updated: could not confirm the daemon stopped (exit $($stop.ExitCode)). Check 'paseo daemon status' before retrying aiu."
-        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+        Add-DeferredNote -Message "${Failure}: could not confirm the daemon stopped (exit $($stop.ExitCode)). Check 'paseo daemon status' before retrying."
+        return $false
     }
-    return [pscustomobject]@{ Proceed = $true; Restart = $true; Shim = $state.NpmShim }
+    return $true
 }
 
 function Invoke-PaseoPostUpgrade {

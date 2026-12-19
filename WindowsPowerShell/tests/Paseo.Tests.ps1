@@ -11,7 +11,7 @@ BeforeAll {
     foreach ($functionName in @(
         'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope',
         'Get-GlobalNpmInventory', 'Invoke-PaseoCliJson', 'Start-PaseoDaemon', 'Get-PaseoInstallState', 'Add-PaseoStartup', 'Remove-PaseoStartup',
-        'Install-PaseoCli', 'Install-PaseoApp', 'Invoke-PaseoPreUpgrade', 'Invoke-PaseoPostUpgrade'
+        'Install-PaseoCli', 'Install-PaseoApp', 'Stop-PaseoDaemonForChange', 'Invoke-PaseoPreUpgrade', 'Invoke-PaseoPostUpgrade'
     )) {
         $functionAst = $ast.Find({
             param($node)
@@ -507,7 +507,7 @@ Describe 'Install-PaseoApp' {
         $script:cliCalls = @()
         Mock Invoke-PaseoCliJson {
             $script:cliCalls += ($Arguments -join ' ')
-            [pscustomobject]@{ ExitCode = 0; Data = $null; Text = '' }
+            [pscustomobject]@{ ExitCode = 0; Data = @(); Text = '[]' }
         }
         Mock Start-PaseoDaemon { $script:cliCalls += 'daemon start'; 0 }
         Mock Get-PaseoInstallState {
@@ -521,7 +521,7 @@ Describe 'Install-PaseoApp' {
     It 'stops the npm daemon, installs the app, then removes the npm CLI and startup entry' {
         Install-PaseoApp -Confirm:$false
 
-        $script:cliCalls | Should -Be @('daemon stop')
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals')
         Should -Invoke Invoke-WingetPackage -Times 1 -Exactly -ParameterFilter { $PackageId -eq 'Paseo.Paseo' }
         Should -Invoke Remove-PaseoStartup -Times 1 -Exactly
         Should -Invoke npm -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -eq 'uninstall -g @getpaseo/cli' }
@@ -545,7 +545,7 @@ Describe 'Install-PaseoApp' {
 
         Install-PaseoApp -Confirm:$false
 
-        $script:cliCalls | Should -Be @('daemon stop', 'daemon start')
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals', 'daemon start')
         Should -Invoke npm -Times 0 -Exactly
         Should -Invoke Remove-PaseoStartup -Times 0 -Exactly
     }
@@ -555,7 +555,7 @@ Describe 'Install-PaseoApp' {
 
         { Install-PaseoApp -Confirm:$false } | Should -Throw '*winget missing*'
 
-        $script:cliCalls | Should -Be @('daemon stop', 'daemon start')
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals', 'daemon start')
         Should -Invoke npm -Times 0 -Exactly
         Should -Invoke Remove-PaseoStartup -Times 0 -Exactly
         $global:_DeferredNotes.Depth | Should -Be 0
@@ -571,8 +571,22 @@ Describe 'Install-PaseoApp' {
         Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like 'Restarted*' }
     }
 
+    It 'keeps the npm install and running daemon when the app switch would interrupt an agent' {
+        Mock Invoke-PaseoCliJson {
+            [pscustomobject]@{ ExitCode = 0; Data = @([pscustomobject]@{ status = 'running'; name = 'active' }) }
+        } -ParameterFilter { $Arguments[0] -eq 'ls' }
+
+        Install-PaseoApp -Confirm:$false
+
+        Should -Invoke Invoke-PaseoCliJson -Times 0 -Exactly -ParameterFilter { $Arguments[1] -eq 'stop' }
+        Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
+        Should -Invoke Remove-PaseoStartup -Times 0 -Exactly
+        Should -Invoke npm -Times 0 -Exactly
+        Should -Invoke Write-Host -ParameterFilter { $Object -like '*app switch deferred*busy*active*' }
+    }
+
     It 'changes nothing when the daemon cannot be stopped' {
-        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 1; Data = $null; Text = '' } }
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 1; Data = $null; Text = '' } } -ParameterFilter { $Arguments[1] -eq 'stop' }
 
         Install-PaseoApp -Confirm:$false
 
@@ -654,6 +668,9 @@ Describe 'Invoke-PaseoPreUpgrade' {
             if ($joined -like 'ls*') {
                 $data = ('{"agents":' + $script:agentsJson + '}' | ConvertFrom-Json).agents
                 return [pscustomobject]@{ ExitCode = 0; Data = $data; Text = $script:agentsJson }
+            }
+            if ($joined -eq 'terminal ls --all') {
+                return [pscustomobject]@{ ExitCode = 0; Data = @(); Text = '[]' }
             }
             $code = if ($script:stopExitCodes.Count) { $script:stopExitCodes.Dequeue() } else { 0 }
             return [pscustomobject]@{ ExitCode = $code; Data = $null; Text = ''; ErrorText = $script:stopError }
@@ -744,7 +761,23 @@ Describe 'Invoke-PaseoPreUpgrade' {
         $result = Invoke-PaseoPreUpgrade
 
         $result.Proceed | Should -BeTrue
-        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals', 'daemon stop')
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals', 'terminal ls --all', 'daemon stop')
+    }
+
+    It 'defers a plain stop when the terminal list is <Reason>' -ForEach @(
+        @{ Reason = 'nonempty'; Code = 0; Terminals = @([pscustomobject]@{ id = 'active' }) }
+        @{ Reason = 'unreadable'; Code = 0; Terminals = $null }
+        @{ Reason = 'from a failed command'; Code = 1; Terminals = @() }
+    ) {
+        $script:stopError = '{"error":{"code":"TERMINALS_KEEP_UNSUPPORTED"}}'
+        $script:stopExitCodes.Enqueue(1)
+        $script:terminalResult = [pscustomobject]@{ ExitCode = $Code; Data = $Terminals }
+        Mock Invoke-PaseoCliJson { $script:terminalResult } -ParameterFilter { $Arguments[0] -eq 'terminal' }
+
+        (Invoke-PaseoPreUpgrade).Proceed | Should -BeFalse
+
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals')
+        $script:printed[-1] | Should -Match 'cannot keep terminals'
     }
 
     It 'does not risk closing terminals on a timeout' {
