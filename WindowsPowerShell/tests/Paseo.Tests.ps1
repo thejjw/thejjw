@@ -670,6 +670,16 @@ Describe 'Invoke-PaseoPreUpgrade' {
         (Invoke-PaseoPreUpgrade).Proceed | Should -BeTrue
     }
 
+    It 'does not stop the daemon when the agent query fails even with an empty list on stdout' {
+        Mock Invoke-PaseoCliJson {
+            [pscustomobject]@{ ExitCode = 1; Data = @(); Text = '[]' }
+        } -ParameterFilter { $Arguments[0] -eq 'ls' }
+
+        (Invoke-PaseoPreUpgrade).Proceed | Should -BeFalse
+        Should -Invoke Invoke-PaseoCliJson -Times 0 -Exactly -ParameterFilter { $Arguments[1] -eq 'stop' }
+        $script:printed[-1] | Should -Match 'could not list agents.*exit 1'
+    }
+
     It 'vetoes with a note when the daemon state is unknown' {
         Mock Get-PaseoInstallState { New-PaseoState @{ NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd'; DaemonStateKnown = $false } }
 
@@ -735,6 +745,19 @@ Describe 'Invoke-PaseoPostUpgrade' {
         Invoke-PaseoPostUpgrade -PreResult ([pscustomobject]@{ Restart = $true; Shim = 'C:\npm\paseo.cmd' })
 
         Should -Invoke Invoke-PaseoCliJson -Times 1 -Exactly -ParameterFilter { ($Arguments -join ' ') -eq 'daemon start' -and $Shim -eq 'C:\npm\paseo.cmd' }
+    }
+
+    It 'defers recovery instructions when the daemon fails to restart' {
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 7 } }
+
+        Enter-DeferredNoteScope
+        try {
+            Invoke-PaseoPostUpgrade -PreResult ([pscustomobject]@{ Restart = $true; Shim = 'C:\npm\paseo.cmd' })
+            Should -Invoke Write-Host -Times 0 -Exactly
+        }
+        finally { Exit-DeferredNoteScope }
+
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*exit 7*paseo daemon start*' }
     }
 
     It 'does nothing when nothing was stopped' {
