@@ -76,6 +76,7 @@ Describe 'Invoke-PaseoCliJson' {
         $result.ExitCode | Should -Be 7
         ($result.Data -is [array]) | Should -BeTrue
         $result.Data[0].args | Should -Be 'ls -g -a --json'
+        $result.ErrorText | Should -Be 'diagnostic'
     }
 
     It 'reports failure if the shim disappeared before launch' {
@@ -526,6 +527,7 @@ Describe 'Invoke-PaseoPreUpgrade' {
         Mock Get-PaseoInstallState { New-PaseoState @{ NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd'; DaemonRunning = $true } }
         $script:agentsJson = '[{"shortId":"a1","name":"idle one","status":"idle"}]'
         $script:stopExitCodes = [System.Collections.Generic.Queue[int]]::new()
+        $script:stopError = ''
         $script:cliCalls = @()
         Mock Invoke-PaseoCliJson {
             $joined = $Arguments -join ' '
@@ -535,7 +537,7 @@ Describe 'Invoke-PaseoPreUpgrade' {
                 return [pscustomobject]@{ ExitCode = 0; Data = $data; Text = $script:agentsJson }
             }
             $code = if ($script:stopExitCodes.Count) { $script:stopExitCodes.Dequeue() } else { 0 }
-            return [pscustomobject]@{ ExitCode = $code; Data = $null; Text = '' }
+            return [pscustomobject]@{ ExitCode = $code; Data = $null; Text = ''; ErrorText = $script:stopError }
         }
     }
 
@@ -602,7 +604,12 @@ Describe 'Invoke-PaseoPreUpgrade' {
         ($script:printed | Where-Object { $_ -match 'could not read the daemon status' }).Count | Should -Be 1
     }
 
-    It 'falls back to a plain stop for a daemon that cannot keep terminals' {
+    It 'falls back to a plain stop for an older <Component>' -ForEach @(
+        @{ Component = 'daemon'; Diagnostic = '{"error":{"code":"TERMINALS_KEEP_UNSUPPORTED"}}' }
+        @{ Component = 'CLI'; Diagnostic = "error: unknown option '--keep-terminals'" }
+    ) {
+        Mock Write-Warning {}
+        $script:stopError = $Diagnostic
         $script:stopExitCodes.Enqueue(1)
 
         $result = Invoke-PaseoPreUpgrade
@@ -611,7 +618,17 @@ Describe 'Invoke-PaseoPreUpgrade' {
         $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals', 'daemon stop')
     }
 
+    It 'does not risk closing terminals on a timeout' {
+        $script:stopError = '{"error":{"code":"TIMEOUT"}}'
+        $script:stopExitCodes.Enqueue(1)
+
+        (Invoke-PaseoPreUpgrade).Proceed | Should -BeFalse
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals')
+    }
+
     It 'vetoes when the daemon does not stop' {
+        Mock Write-Warning {}
+        $script:stopError = '{"error":{"code":"TERMINALS_KEEP_UNSUPPORTED"}}'
         $script:stopExitCodes.Enqueue(1)
         $script:stopExitCodes.Enqueue(1)
 

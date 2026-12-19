@@ -14056,7 +14056,7 @@ function Invoke-PaseoCliJson {
     Runs a paseo CLI command with --json and returns its exit code and parsed output.
 .DESCRIPTION
     Returns an object with ExitCode, Data (the parsed JSON, or $null when the
-    output was empty or not JSON) and Text (the raw output). It never throws on
+    output was empty or not JSON), Text (stdout) and ErrorText (stderr). It never throws on
     a failing command, so callers decide how to treat each failure.
 .PARAMETER Shim
     Path of the paseo command to run (normally the npm shim, paseo.cmd).
@@ -14080,13 +14080,16 @@ function Invoke-PaseoCliJson {
     $ErrorActionPreference = 'Continue'
     $global:LASTEXITCODE = -1
     try {
-        $output = @(& $Shim @Arguments --json 2>$null)
+        $output = @(& $Shim @Arguments --json 2>&1)
     }
     catch {
-        return [pscustomobject]@{ ExitCode = -1; Data = $null; Text = '' }
+        return [pscustomobject]@{ ExitCode = -1; Data = $null; Text = ''; ErrorText = $_.Exception.Message }
     }
     $exitCode = $global:LASTEXITCODE
-    $text = ($output -join [Environment]::NewLine).Trim()
+    # Native stderr arrives as ErrorRecords. Keep diagnostics separate from JSON.
+    $stderr, $stdout = $output.Where({ $_ -is [System.Management.Automation.ErrorRecord] }, 'Split')
+    $text = ($stdout -join [Environment]::NewLine).Trim()
+    $errorText = ($stderr -join [Environment]::NewLine).Trim()
     $data = $null
     if ($text) {
         # Preserve empty and singleton arrays on PowerShell 7 as 5.1 does.
@@ -14094,7 +14097,7 @@ function Invoke-PaseoCliJson {
         if ($PSVersionTable.PSVersion.Major -ge 7) { $options.NoEnumerate = $true }
         try { $data = $text | ConvertFrom-Json @options -ErrorAction Stop } catch { $data = $null }
     }
-    return [pscustomobject]@{ ExitCode = $exitCode; Data = $data; Text = $text }
+    return [pscustomobject]@{ ExitCode = $exitCode; Data = $data; Text = $text; ErrorText = $errorText }
 }
 
 function Get-PaseoInstallState {
@@ -14549,12 +14552,16 @@ function Invoke-PaseoPreUpgrade {
 
     Write-Host '>>> paseo: stopping the daemon for the update (terminals are kept)...' -ForegroundColor Cyan
     $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop', '--keep-terminals')
-    if ($stop.ExitCode -ne 0) {
-        # A daemon that predates terminal keeping refuses before stopping anything.
+    # A plain stop closes terminals. Only retry for an explicit refusal by
+    # an older daemon or a CLI that predates the flag, never on a timeout.
+    if ($stop.ExitCode -ne 0 -and
+        ($stop.ErrorText -match '"code"\s*:\s*"TERMINALS_KEEP_UNSUPPORTED"' -or
+         $stop.ErrorText -match "unknown option ['\x22]?--keep-terminals\b")) {
+        Write-Warning 'This Paseo version cannot keep terminals. Stopping the daemon will close them.'
         $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop')
     }
     if ($stop.ExitCode -ne 0) {
-        Add-DeferredNote -Message "Paseo CLI not updated: the daemon did not stop (exit $($stop.ExitCode)). Run 'paseo daemon stop', then rerun aiu."
+        Add-DeferredNote -Message "Paseo CLI not updated: could not confirm the daemon stopped (exit $($stop.ExitCode)). Check 'paseo daemon status' before retrying aiu."
         return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
     }
     return [pscustomobject]@{ Proceed = $true; Restart = $true; Shim = $state.NpmShim }
