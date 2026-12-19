@@ -4483,6 +4483,34 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:killed | Should -BeFalse
         }
 
+        It 'keeps loopback traffic off any proxy and restores NO_PROXY after pi' {
+            $invoke = $script:PiHelperAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PiLocal' }, $true)
+            $body = $invoke.Body.Extent.Text
+            $body | Should -Match "'PI_LOCAL_API_KEY', 'NO_PROXY', 'no_proxy'\)\) \{ \`$saved\[\`$name\]"
+            $body | Should -Match "\`$value = '127.0.0.1,localhost,::1'"
+            $sh = Get-PiLocalShText
+            $sh | Should -Match 'export NO_PROXY="127\.0\.0\.1,localhost,::1\$\{NO_PROXY:\+,\$NO_PROXY\}"'
+            $sh | Should -Match 'export no_proxy="127\.0\.0\.1,localhost,::1\$\{no_proxy:\+,\$no_proxy\}"'
+            # Fails once, before any probe, when neither HTTP client exists.
+            $sh | Should -Match "(?m)^command -v curl >/dev/null 2>&1 \|\| command -v wget >/dev/null 2>&1 \|\| die"
+        }
+
+        It 'quotes llamafile arguments that contain spaces' {
+            $script:startArgs = $null
+            $fakeProc = [pscustomobject]@{ HasExited = $false; Id = 4243; Handle = 1; ExitCode = $null }
+            $fakeProc | Add-Member -MemberType ScriptMethod -Name Kill -Value { }
+            $fakeProc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $true }
+            Mock Find-FreePort { 8080 }
+            Mock Start-Process { $script:startArgs = $ArgumentList; $fakeProc }
+            Mock Test-OpenAiEndpoint { [pscustomobject]@{ BaseUrl = $Base; Models = @('m'); Data = @() } }
+            $null = Start-LlamafileServer -EngineExe 'C:\x\llamafile.exe' -ModelSpec 'C:\My Models\My Model.gguf' -Context 2048 -Extra @('--chat-template-file', 'C:\Program Files\t.jinja', '-ngl', '999') -LogDir $TestDrive -TimeoutSec 30 6>$null
+            $script:startArgs | Should -Contain '"C:\My Models\My Model.gguf"'
+            $script:startArgs | Should -Contain '"my model"'
+            $script:startArgs | Should -Contain '"C:\Program Files\t.jinja"'
+            $script:startArgs | Should -Contain '-ngl'
+            $script:startArgs | Should -Contain '8080'
+        }
+
         It 'keeps the API key off the Linux command line and accepts comma-separated --ports' {
             $sh = Get-PiLocalShText
             $sh | Should -Match 'curl -fsS --max-time "\$timeout" -H @-'

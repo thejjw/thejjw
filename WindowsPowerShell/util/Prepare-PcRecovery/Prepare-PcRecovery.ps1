@@ -3658,6 +3658,8 @@ MANUAL SETUP (without the helpers)
     Linux:
       mkdir -p ~/pi && tar -xzf ./{PITAR} -C ~/pi --strip-components=1
       PI_OFFLINE=1 PI_CODING_AGENT_DIR=~/pi-agent ~/pi/pi --model local/bonsai-8b
+  On a PC with HTTP_PROXY or HTTPS_PROXY set, also set
+  NO_PROXY=127.0.0.1,localhost or pi sends local requests to the proxy.
   Without PI_CODING_AGENT_DIR pi keeps its settings in ~/.pi/agent in the
   user profile. Hosted providers (OpenAI, Anthropic, ...) need the network;
   see the providers page under {PIDOC}.
@@ -3666,7 +3668,9 @@ OFFLINE BEHAVIOR
   PI_OFFLINE=1, which the helpers always set, turns off pi's automatic
   startup requests to pi.dev (the version check and the model catalog
   refresh) and keeps package installs and updates off, so pi extensions must
-  be staged by hand. pi then talks only to the server named in models.json.
+  be staged by hand. pi then talks only to the server named in models.json;
+  the helpers also add 127.0.0.1 and localhost to NO_PROXY, so a proxy set
+  on the PC (HTTP_PROXY, HTTPS_PROXY) never sees local model traffic.
   On the prep PC a --print run sent no request anywhere else (checked by
   routing pi through a logging proxy); the full-screen interface was not
   checked that way.
@@ -4059,7 +4063,9 @@ function Start-LlamafileServer([string]$EngineExe, [string]$ModelSpec, [int]$Con
     if ($port -eq 0) { throw 'No free port between 8080 and 8179.' }
     $alias = Get-ModelAlias $ModelSpec
     $log = Join-Path $LogDir ("llamafile-{0}.log" -f $port)
-    $argList = @('-m', ('"' + $ModelSpec + '"'), '--server', '--host', '127.0.0.1', '--port', [string]$port, '-c', [string]$Context, '-a', $alias) + @($Extra)
+    # Start-Process joins arguments with spaces, so quote any that contain whitespace.
+    $argList = @(@('-m', $ModelSpec, '--server', '--host', '127.0.0.1', '--port', [string]$port, '-c', [string]$Context, '-a', $alias) + @($Extra) |
+        ForEach-Object { if ([string]$_ -match '\s') { '"' + $_ + '"' } else { [string]$_ } })
     Write-Host ("Starting {0} on 127.0.0.1:{1} (model {2}, context {3}); log: {4}" -f (Split-Path -Leaf $EngineExe), $port, $alias, $Context, $log)
     $proc = Start-Process -FilePath $EngineExe -ArgumentList $argList -WindowStyle Hidden -PassThru -RedirectStandardOutput ($log + '.out') -RedirectStandardError $log
     $null = $proc.Handle   # PowerShell 5.1 reports no ExitCode unless the handle was read
@@ -4146,15 +4152,22 @@ function Invoke-PiLocal {
         Write-Host ("Model: {0} (context {1} tokens); pi data: {2}" -f $piModel, $context, $data)
         if ($NoLaunch) {
             Write-Host 'Run pi with:'
-            Write-Host ("  `$env:PI_OFFLINE='1'; `$env:PI_CODING_AGENT_DIR='{0}'; `$env:PI_CODING_AGENT_SESSION_DIR='{1}'; `$env:PI_LOCAL_API_KEY='<key or none>'" -f $agentDir, $sessionDir)
+            Write-Host ("  `$env:PI_OFFLINE='1'; `$env:NO_PROXY='127.0.0.1,localhost,::1'; `$env:PI_CODING_AGENT_DIR='{0}'; `$env:PI_CODING_AGENT_SESSION_DIR='{1}'; `$env:PI_LOCAL_API_KEY='<key or none>'" -f $agentDir, $sessionDir)
             Write-Host ("  & '{0}' --model {1}" -f $exe, $piModel)
             if ($server) { Write-Host ("Server left running: Stop-Process -Id {0}" -f $server.Process.Id); $server = $null }
             $script:PiExitCode = 0
             return
         }
         $saved = @{}
-        foreach ($name in @('PI_OFFLINE', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'PI_LOCAL_API_KEY')) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+        foreach ($name in @('PI_OFFLINE', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'PI_LOCAL_API_KEY', 'NO_PROXY', 'no_proxy')) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
         try {
+            # pi honors HTTP(S)_PROXY: keep loopback servers (and their prompts) off any proxy.
+            foreach ($name in @('NO_PROXY', 'no_proxy')) {
+                $current = [Environment]::GetEnvironmentVariable($name, 'Process')
+                $value = '127.0.0.1,localhost,::1'
+                if ($current) { $value = $value + ',' + $current }
+                [Environment]::SetEnvironmentVariable($name, $value, 'Process')
+            }
             $env:PI_OFFLINE = '1'
             $env:PI_CODING_AGENT_DIR = $agentDir
             $env:PI_CODING_AGENT_SESSION_DIR = $sessionDir
@@ -4382,6 +4395,11 @@ done
 for p in $ports; do
     case "$p" in *[!0-9]*) die "--ports: '$p' is not a port number" ;; esac
 done
+command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || die 'needs curl or wget to talk to the server'
+
+# Keep loopback traffic (probes and pi's prompts) off any proxy in the environment.
+export NO_PROXY="127.0.0.1,localhost,::1${NO_PROXY:+,$NO_PROXY}"
+export no_proxy="127.0.0.1,localhost,::1${no_proxy:+,$no_proxy}"
 
 # Data folder: --data-dir, else ./pi-data, else a temp folder.
 if [ -n "$data_dir" ]; then
@@ -4537,7 +4555,7 @@ EOF
 printf 'Model: local/%s (context %s tokens); pi data: %s\n' "$model" "$context" "$data_dir"
 if [ "$no_launch" = 1 ]; then
     printf 'Run pi with:\n'
-    printf "  PI_OFFLINE=1 PI_CODING_AGENT_DIR='%s' PI_CODING_AGENT_SESSION_DIR='%s' PI_LOCAL_API_KEY='<key or none>' '%s' --model 'local/%s'\n" "$agent_dir" "$session_dir" "$pi_bin" "$model"
+    printf "  PI_OFFLINE=1 NO_PROXY=127.0.0.1,localhost,::1 PI_CODING_AGENT_DIR='%s' PI_CODING_AGENT_SESSION_DIR='%s' PI_LOCAL_API_KEY='<key or none>' '%s' --model 'local/%s'\n" "$agent_dir" "$session_dir" "$pi_bin" "$model"
     if [ -n "$server_pid" ]; then keep_server=1; fi
     exit 0
 fi
