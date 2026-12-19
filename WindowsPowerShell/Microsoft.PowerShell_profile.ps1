@@ -14357,7 +14357,8 @@ function Install-PaseoCli {
         Write-Host "Installing Paseo CLI via 'npm install -g $($config.NpmPackage)'..." -ForegroundColor Yellow
         # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
         $global:LASTEXITCODE = -1
-        & npm install -g $config.NpmPackage
+        # Callers logging with 2>&1 can turn npm warnings into terminating errors on 5.1.
+        & { $ErrorActionPreference = 'Continue'; & npm install -g $config.NpmPackage }
         if ($global:LASTEXITCODE) {
             Write-Host "Failed to install the Paseo CLI (npm exit $global:LASTEXITCODE); no startup entry added." -ForegroundColor Red
             return
@@ -14483,7 +14484,7 @@ function Install-PaseoApp {
         if ($state.NpmVersion) {
             # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
             $global:LASTEXITCODE = -1
-            & npm uninstall -g $config.NpmPackage
+            & { $ErrorActionPreference = 'Continue'; & npm uninstall -g $config.NpmPackage }
             if ($global:LASTEXITCODE) {
                 Write-Warning "npm uninstall -g $($config.NpmPackage) failed (exit $global:LASTEXITCODE); remove it manually."
             }

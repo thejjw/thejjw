@@ -368,6 +368,19 @@ Describe 'Install-PaseoCli' {
         ($script:printed | Where-Object { $_ -match "Run 'paseo' once" }).Count | Should -Be 1
     }
 
+    It 'configures startup after a successful install with redirected npm warnings under Stop' {
+        $shim = Join-Path $TestDrive 'fake-npm.cmd'
+        [IO.File]::WriteAllLines($shim, [string[]]@(
+            '@echo off', 'echo npm warning 1>&2', 'exit /b 0'
+        ), [Text.Encoding]::ASCII)
+        Set-Alias -Name npm -Value $shim -Scope Local
+
+        Install-PaseoCli -ErrorAction Stop 2>&1 | Out-Null
+
+        Should -Invoke Add-PaseoStartup -Times 1 -Exactly
+        $script:printed[-1] | Should -Match 'Install-PaseoApp'
+    }
+
     It 'adds no startup entry when npm fails' {
         Mock npm { $global:LASTEXITCODE = 1 }
 
@@ -467,6 +480,19 @@ Describe 'Install-PaseoApp' {
         Should -Invoke Invoke-WingetPackage -Times 1 -Exactly -ParameterFilter { $PackageId -eq 'Paseo.Paseo' }
         Should -Invoke Remove-PaseoStartup -Times 1 -Exactly
         Should -Invoke npm -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -eq 'uninstall -g @getpaseo/cli' }
+    }
+
+    It 'reports the uninstall result and app notes despite redirected npm warnings under Stop' {
+        $shim = Join-Path $TestDrive 'fake-npm.cmd'
+        [IO.File]::WriteAllLines($shim, [string[]]@(
+            '@echo off', 'echo npm warning 1>&2', 'exit /b 7'
+        ), [Text.Encoding]::ASCII)
+        Set-Alias -Name npm -Value $shim -Scope Local
+
+        Install-PaseoApp -Confirm:$false -ErrorAction Stop 2>&1 | Out-Null
+
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*uninstall*exit 7*' }
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*Keep daemon running after quit*' }
     }
 
     It 'keeps the npm CLI and restarts its daemon when winget fails' {
