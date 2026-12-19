@@ -958,6 +958,35 @@ Describe 'Install-AiTools REA toolchain' {
         $writes['JAVA_HOME'] | Should -Be 'C:\Program Files\Microsoft\jdk-25.0.0.1-hotspot'
     }
 
+    It 'keeps user files in an existing Ghidra folder with no launcher' {
+        $target = Join-Path $script:reaWorkspace 'ghidra_9.9.9_PUBLIC'
+        New-Item -ItemType Directory -Path $target | Out-Null
+        $project = Join-Path $target 'project.gpr'
+        Set-Content -LiteralPath $project -Value 'work in progress'
+
+        Install-ReaToolchain
+
+        Get-Content -LiteralPath $project | Should -Be 'work in progress'
+        Should -Invoke Save-WebFile -Times 0 -Exactly
+        Should -Invoke Write-Warning -ParameterFilter { $Message -like '*left untouched*' }
+        @($script:reaEnvWrites | Where-Object Name -eq 'GHIDRA_INSTALL_DIR') | Should -HaveCount 0
+    }
+
+    It 'does not publish a verified archive that lacks the Ghidra launcher' {
+        $fixtureRoot = Join-Path $script:reaWorkspace 'fixture'
+        $folder = Join-Path $fixtureRoot 'ghidra_9.9.9_PUBLIC'
+        Rename-Item -LiteralPath (Join-Path $folder 'ghidraRun.bat') -NewName 'readme.txt'
+        $script:reaZip = Join-Path $script:reaWorkspace 'incomplete.zip'
+        [IO.Compression.ZipFile]::CreateFromDirectory($fixtureRoot, $script:reaZip)
+        $script:reaZipSha = (Get-FileHash -LiteralPath $script:reaZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $script:reaZipSize = (Get-Item -LiteralPath $script:reaZip).Length
+
+        Install-ReaToolchain
+
+        Test-Path -LiteralPath (Join-Path $script:reaWorkspace 'ghidra_9.9.9_PUBLIC') | Should -BeFalse
+        Should -Invoke Write-Warning -ParameterFilter { $Message -like '*launcher missing from the archive*' }
+    }
+
     It 'installs the REA CLI globally and never wires an agent' {
         Install-ReaToolchain
 

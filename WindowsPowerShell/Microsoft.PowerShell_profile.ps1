@@ -383,7 +383,6 @@ $_AiToolsInternal = @{
     ReaGhidraJdkWingetPackage = 'Microsoft.OpenJDK.25'
     Ghidra           = @{
         Version      = '12.1.4'
-        AssetName    = 'ghidra_12.1.4_PUBLIC_20260921.zip'
         Url          = 'https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip'
         Bytes        = 569649598
         Sha256       = 'ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db'
@@ -13786,7 +13785,6 @@ function Install-ReaToolchain {
             $version = [regex]::Match($asset.name, '^ghidra_(?<version>.+)_PUBLIC_\d{8}\.zip$').Groups['version'].Value
             $release = [pscustomobject]@{
                 Version   = $version
-                AssetName = $asset.name
                 Url       = $asset.browser_download_url
                 Bytes     = [long]$asset.size
                 Sha256    = $digest
@@ -13802,7 +13800,6 @@ function Install-ReaToolchain {
     if (-not $release) {
         $release = [pscustomobject]@{
             Version   = $config.Version
-            AssetName = $config.AssetName
             Url       = $config.Url
             Bytes     = [long]$config.Bytes
             Sha256    = $config.Sha256
@@ -13825,15 +13822,20 @@ function Install-ReaToolchain {
 
     $target = Join-Path $root ("ghidra_{0}_PUBLIC" -f $release.Version)
     $launcher = Join-Path $target 'ghidraRun.bat'
-    if (Test-Path -LiteralPath $launcher) {
+    if (Test-Path -LiteralPath $launcher -PathType Leaf) {
         Write-Host "Ghidra already installed: $target" -ForegroundColor Green
     }
+    elseif (Test-Path -LiteralPath $target) {
+        Write-Warning "Ghidra launcher missing. Existing path left untouched: $target. Move it aside before retrying."
+    }
     else {
-        $archive = Join-Path ([System.IO.Path]::GetTempPath()) $release.AssetName
+        # Keep both the archive and the extracted tree private to this run.
         $staging = Join-Path $root ('.ghidra-stage-' + [guid]::NewGuid().ToString('N'))
+        $archive = Join-Path $staging 'ghidra.zip'
         try {
+            New-Item -ItemType Directory -Path $staging -ErrorAction Stop | Out-Null
             Write-Host ("Downloading Ghidra {0} ({1} MB)..." -f $release.Version, [math]::Round($release.Bytes / 1MB)) -ForegroundColor Cyan
-            Save-WebFile -Uri $release.Url -OutFile $archive -Force -Quiet -ErrorAction Stop | Out-Null
+            Save-WebFile -Uri $release.Url -OutFile $archive -Quiet -ErrorAction Stop | Out-Null
 
             $length = (Get-Item -LiteralPath $archive).Length
             if ($release.Bytes -gt 0 -and $length -ne $release.Bytes) {
@@ -13847,33 +13849,29 @@ function Install-ReaToolchain {
             # Extract into a staging directory and move the single top-level
             # folder into place, so a failed download never leaves a partial tree.
             Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
-            New-Item -ItemType Directory -Path $staging -Force -ErrorAction Stop | Out-Null
             [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $staging)
 
             $extracted = @(Get-ChildItem -LiteralPath $staging -Directory)
             if ($extracted.Count -ne 1) {
                 throw 'The Ghidra archive did not contain exactly one top-level directory.'
             }
-            if (Test-Path -LiteralPath $target) {
-                Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
+            if (-not (Test-Path -LiteralPath (Join-Path $extracted[0].FullName 'ghidraRun.bat') -PathType Leaf)) {
+                throw 'Ghidra launcher missing from the archive.'
             }
-            Move-Item -LiteralPath $extracted[0].FullName -Destination $target -ErrorAction Stop
-            if (-not (Test-Path -LiteralPath $launcher)) {
-                throw "Ghidra launcher not found after extraction: $launcher"
-            }
+            # Unlike Move-Item, fail if another install created the target in the meantime.
+            [IO.Directory]::Move($extracted[0].FullName, $target)
             Write-Host "Ghidra $($release.Version) installed: $target" -ForegroundColor Green
         }
         catch {
             Write-Warning "Ghidra installation failed: $($_.Exception.Message)"
         }
         finally {
-            if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue }
             if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
         }
     }
 
     # --- Environment ---------------------------------------------------------
-    $ghidraInstalled = Test-Path -LiteralPath $launcher
+    $ghidraInstalled = Test-Path -LiteralPath $launcher -PathType Leaf
     if ($ghidraInstalled) {
         $existingGhidraDir = [Environment]::GetEnvironmentVariable('GHIDRA_INSTALL_DIR', 'User')
         if (-not $existingGhidraDir) { $existingGhidraDir = $env:GHIDRA_INSTALL_DIR }
