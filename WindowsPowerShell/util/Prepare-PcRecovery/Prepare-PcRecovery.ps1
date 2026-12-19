@@ -3834,6 +3834,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# PowerShell 5.1 may offer only TLS 1.0 by default; https servers need TLS 1.2.
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 $script:PiVersion = '__PI_VERSION__'
 $script:PiZipName = '__PI_ZIP__'
 $script:PiZipSha256 = '__PI_ZIP_SHA256__'
@@ -4007,6 +4009,9 @@ function Test-WritableDir([string]$Path) {
 # Picks the data folder: -DataDir, else pi-data beside this script, else a temp folder.
 function Resolve-DataDir([string]$Requested, [string]$ScriptDir) {
     if ($Requested) {
+        # .NET resolves relative paths against the process directory, which
+        # Set-Location does not change: anchor to the PowerShell location.
+        $Requested = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Requested)
         $ok = Test-WritableDir $Requested
         if (-not $ok) { throw "DataDir $Requested is not writable." }
         return (Resolve-Path -LiteralPath $ok).ProviderPath

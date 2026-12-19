@@ -4419,6 +4419,21 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
         }
 
+        It 'anchors a relative -DataDir to the PowerShell location, not the process directory' {
+            $base = Join-Path $TestDrive 'rel-base'
+            New-Item -ItemType Directory -Path $base -Force | Out-Null
+            Push-Location -LiteralPath $base
+            try {
+                $result = Resolve-DataDir -Requested '.\mydata' -ScriptDir (Join-Path $TestDrive 'unused')
+            } finally { Pop-Location }
+            $result | Should -Be (Join-Path $base 'mydata')
+            Test-Path -LiteralPath (Join-Path $base 'mydata') | Should -BeTrue
+        }
+
+        It 'enables TLS 1.2 for https base URLs in the Windows helper' {
+            (Get-PiLocalPs1Text) | Should -Match '\[Net\.ServicePointManager\]::SecurityProtocol -bor \[Net\.SecurityProtocolType\]::Tls12'
+        }
+
         It 'refuses to extract a pi ZIP whose hash does not match the pin' {
             $stick = Join-Path $TestDrive 'stick'
             $data = Join-Path $TestDrive 'stick-data'
