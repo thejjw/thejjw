@@ -430,6 +430,16 @@ $_AiToolsInternal = @{
         @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') }
     )
 
+    # npm packages that aiu updates only when already installed, wrapped in hook
+    # functions (named, so tests can mock them). They need not appear in the
+    # npm lists above. Pre runs only when the package has an update; it returns
+    # an object whose Proceed property allows the update (a vetoing hook records
+    # why with Add-DeferredNote). Post receives that object as -PreResult and
+    # runs after 'npm up -g' even when npm fails.
+    NpmUpgradeHooks        = @(
+        @{ Package = '@getpaseo/cli'; Pre = 'Invoke-PaseoPreUpgrade'; Post = 'Invoke-PaseoPostUpgrade' }
+    )
+
     # Paseo (paseo.sh) agent daemon. Install-PaseoCli is the default path (npm CLI
     # daemon started at sign-in); Install-PaseoApp swaps it for the desktop app.
     # NpmPackage is deliberately absent from NpmPackages: Install-AiTools would
@@ -14399,6 +14409,86 @@ function Install-PaseoApp {
     }
 }
 
+function Invoke-PaseoPreUpgrade {
+    <#
+.SYNOPSIS
+    aiu pre-upgrade hook for @getpaseo/cli: stops the npm daemon unless agents are busy.
+.DESCRIPTION
+    Returns an object with Proceed (allow the npm update) and Restart (start the
+    daemon again afterwards). The update is vetoed, with a note, only when it
+    would cut work off: an agent is mid-turn (status running or initializing),
+    or the agent list cannot be read. Idle agents keep their saved conversation
+    and continue on the next prompt. The daemon is stopped with --keep-terminals
+    so terminal tabs survive; a daemon too old for that is stopped plainly.
+    A daemon managed by the desktop app does not run from the npm package and
+    is left alone.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    $state = Get-PaseoInstallState
+    if (-not $state.NpmShim -or -not $state.DaemonRunning -or $state.DaemonDesktopManaged) {
+        return [pscustomobject]@{ Proceed = $true; Restart = $false; Shim = $state.NpmShim }
+    }
+
+    # -g: every workspace; -a: archived and background agents as well.
+    $list = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('ls', '-g', '-a')
+    # PowerShell 7 parses an empty JSON array to $null; only other unparsed output is a failure.
+    if ($list.ExitCode -ne 0 -or ($null -eq $list.Data -and $list.Text -ne '[]')) {
+        Add-DeferredNote -Message "Paseo CLI not updated: could not list agents to check whether any are busy (exit $($list.ExitCode)). Check 'paseo ls' and rerun aiu."
+        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+    }
+    # Unroll: Windows PowerShell emits a parsed JSON array as one object.
+    $agents = @($list.Data | ForEach-Object { $_ })
+    $busy = @($agents | Where-Object { $_.PSObject.Properties['status'] -and $_.status -in @('running', 'initializing') })
+    if ($busy.Count -gt 0) {
+        $names = ($busy | ForEach-Object { if ($_.name -and $_.name -ne '-') { $_.name } else { $_.shortId } }) -join ', '
+        Add-DeferredNote -Message "Paseo CLI not updated: $($busy.Count) agent(s) busy ($names). Updating restarts the daemon and would interrupt them; rerun aiu once they finish."
+        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+    }
+
+    Write-Host '>>> paseo: stopping the daemon for the update (terminals are kept)...' -ForegroundColor Cyan
+    $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop', '--keep-terminals')
+    if ($stop.ExitCode -ne 0) {
+        # A daemon that predates terminal keeping refuses before stopping anything.
+        $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop')
+    }
+    if ($stop.ExitCode -ne 0) {
+        Add-DeferredNote -Message "Paseo CLI not updated: the daemon did not stop (exit $($stop.ExitCode)). Run 'paseo daemon stop', then rerun aiu."
+        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+    }
+    return [pscustomobject]@{ Proceed = $true; Restart = $true; Shim = $state.NpmShim }
+}
+
+function Invoke-PaseoPostUpgrade {
+    <#
+.SYNOPSIS
+    aiu post-upgrade hook for @getpaseo/cli: starts the daemon the pre-hook stopped.
+.PARAMETER PreResult
+    The object Invoke-PaseoPreUpgrade returned.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        $PreResult
+    )
+
+    if (-not $PreResult.Restart) { return }
+    $start = Invoke-PaseoCliJson -Shim $PreResult.Shim -Arguments @('daemon', 'start')
+    if ($start.ExitCode -eq 0) {
+        Write-Host '>>> paseo: daemon started again.' -ForegroundColor Green
+    }
+    else {
+        Add-DeferredNote -Message "Paseo daemon did not start after the update (exit $($start.ExitCode)). Run 'paseo daemon start' and check 'paseo daemon status'."
+    }
+}
+
 function Install-AiTools {
     <#
 .SYNOPSIS
@@ -15982,7 +16072,11 @@ function Invoke-AiUpgrade {
         return
     }
 
-    $managedNpm = @(@($_AiToolsInternal.NpmPackages) + @($_AiToolsInternal.MoreAiNpmPackages) | Sort-Object -Unique)
+    # Hooked packages (NpmUpgradeHooks) are managed only while installed, so
+    # they never show up in the not-installed report below.
+    $npmHooks = @($_AiToolsInternal.NpmUpgradeHooks | Where-Object { $_ })
+    $hookedNpm = @($npmHooks | ForEach-Object { $_.Package })
+    $managedNpm = @(@($_AiToolsInternal.NpmPackages) + @($_AiToolsInternal.MoreAiNpmPackages) + $hookedNpm | Where-Object { $_ } | Sort-Object -Unique)
     $npmPackages = @($managedNpm | Where-Object { $inventory.Packages.ContainsKey($_) })
     if ($npmPackages.Count -eq 0) {
         Write-Host '>>> npm: no managed npm packages are installed.' -ForegroundColor DarkGray
@@ -15995,7 +16089,7 @@ function Invoke-AiUpgrade {
     # because they are not installed.
     $candidateList = ($npmPackages | ForEach-Object { "$_ ($($inventory.Packages[$_]))" }) -join ', '
     Write-Host ">>> npm: checking $($npmPackages.Count) managed package(s): $candidateList" -ForegroundColor Cyan
-    $skippedNpm = @($managedNpm | Where-Object { -not $inventory.Packages.ContainsKey($_) })
+    $skippedNpm = @($managedNpm | Where-Object { -not $inventory.Packages.ContainsKey($_) -and $_ -notin $hookedNpm })
     if ($skippedNpm.Count -gt 0) {
         Write-Host ">>> npm: not installed, skipped: $($skippedNpm -join ', ')" -ForegroundColor DarkGray
     }
@@ -16088,6 +16182,33 @@ function Invoke-AiUpgrade {
         Write-Host ("      {0}  {1} -> {2}" -f $name.PadRight($nameWidth), $current, $latest) -ForegroundColor Cyan
     }
 
+    # Pre-upgrade hooks run only for hooked packages about to update. A hook
+    # that vetoes (or fails) drops its package; the hook records why.
+    $postHooks = @()
+    foreach ($hook in $npmHooks) {
+        if ($hook.Package -notin $outdatedPackages) { continue }
+        $preResult = $null
+        try {
+            $preResult = & $hook.Pre
+        }
+        catch {
+            Add-DeferredNote -Message "$($hook.Package) not updated: its pre-upgrade hook failed. $($_.Exception.Message)"
+        }
+        if ($preResult -and $preResult.Proceed) {
+            $postHooks += [pscustomobject]@{ Hook = $hook; PreResult = $preResult }
+        }
+        else {
+            $outdatedPackages = @($outdatedPackages | Where-Object { $_ -ne $hook.Package })
+            Write-Host ">>> npm: $($hook.Package) deferred by its upgrade hook (see the notes at the end)." -ForegroundColor Yellow
+        }
+    }
+    if ($outdatedPackages.Count -eq 0) {
+        Write-Host '>>> npm: no updates left to apply.' -ForegroundColor DarkGray
+        $runCompleted = $true
+        return
+    }
+
+    try {
     $npmArgs = @('up', '-g') + $outdatedPackages
     Write-Host ">>> npm: npm $($npmArgs -join ' ')" -ForegroundColor Cyan
     # Stream npm's output while collecting it, so a long 'npm up -g' is never
@@ -16117,6 +16238,18 @@ function Invoke-AiUpgrade {
     }
     # 'npm up -g' can retire a package folder it then fails to delete.
     Remove-NpmRetiredPackageDir
+    }
+    finally {
+        # Post hooks run even when npm failed, e.g. to restart a stopped daemon.
+        foreach ($entry in $postHooks) {
+            try {
+                & $entry.Hook.Post -PreResult $entry.PreResult
+            }
+            catch {
+                Add-DeferredNote -Message "$($entry.Hook.Package): post-upgrade hook failed. $($_.Exception.Message)"
+            }
+        }
+    }
     $runCompleted = $true
     }
     finally {

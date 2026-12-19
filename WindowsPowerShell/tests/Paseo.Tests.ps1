@@ -11,7 +11,7 @@ BeforeAll {
     foreach ($functionName in @(
         'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope',
         'Invoke-PaseoCliJson', 'Get-PaseoInstallState', 'Add-PaseoStartup', 'Remove-PaseoStartup',
-        'Install-PaseoCli', 'Install-PaseoApp'
+        'Install-PaseoCli', 'Install-PaseoApp', 'Invoke-PaseoPreUpgrade', 'Invoke-PaseoPostUpgrade'
     )) {
         $functionAst = $ast.Find({
             param($node)
@@ -340,5 +340,97 @@ Describe 'Install-PaseoApp' {
         Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
         Should -Invoke npm -Times 0 -Exactly
         $script:cliCalls.Count | Should -Be 0
+    }
+}
+
+Describe 'Invoke-PaseoPreUpgrade' {
+    BeforeEach {
+        $global:_DeferredNotes = $null
+        $script:printed = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Host { $script:printed.Add("$Object") }
+        Mock Get-PaseoInstallState { New-PaseoState @{ NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd'; DaemonRunning = $true } }
+        $script:agentsJson = '[{"shortId":"a1","name":"idle one","status":"idle"}]'
+        $script:stopExitCodes = [System.Collections.Generic.Queue[int]]::new()
+        $script:cliCalls = @()
+        Mock Invoke-PaseoCliJson {
+            $joined = $Arguments -join ' '
+            $script:cliCalls += $joined
+            if ($joined -like 'ls*') {
+                $data = $script:agentsJson | ConvertFrom-Json
+                return [pscustomobject]@{ ExitCode = 0; Data = $data; Text = $script:agentsJson }
+            }
+            $code = if ($script:stopExitCodes.Count) { $script:stopExitCodes.Dequeue() } else { 0 }
+            return [pscustomobject]@{ ExitCode = $code; Data = $null; Text = '' }
+        }
+    }
+
+    It 'stops the daemon, keeping terminals, when no agent is busy' {
+        $result = Invoke-PaseoPreUpgrade
+
+        $result.Proceed | Should -BeTrue
+        $result.Restart | Should -BeTrue
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals')
+    }
+
+    It 'vetoes with a note while an agent is mid-turn' {
+        $script:agentsJson = '[{"shortId":"a1","name":"busy one","status":"running"},{"shortId":"b2","name":"-","status":"idle"}]'
+
+        $result = Invoke-PaseoPreUpgrade
+
+        $result.Proceed | Should -BeFalse
+        $script:cliCalls | Should -Be @('ls -g -a')
+        ($script:printed | Where-Object { $_ -match '1 agent\(s\) busy \(busy one\)' }).Count | Should -Be 1
+    }
+
+    It 'proceeds when the daemon has no agents at all' {
+        $script:agentsJson = '[]'
+
+        (Invoke-PaseoPreUpgrade).Proceed | Should -BeTrue
+    }
+
+    It 'falls back to a plain stop for a daemon that cannot keep terminals' {
+        $script:stopExitCodes.Enqueue(1)
+
+        $result = Invoke-PaseoPreUpgrade
+
+        $result.Proceed | Should -BeTrue
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals', 'daemon stop')
+    }
+
+    It 'vetoes when the daemon does not stop' {
+        $script:stopExitCodes.Enqueue(1)
+        $script:stopExitCodes.Enqueue(1)
+
+        (Invoke-PaseoPreUpgrade).Proceed | Should -BeFalse
+    }
+
+    It 'proceeds without touching a stopped or app-managed daemon' {
+        Mock Get-PaseoInstallState { New-PaseoState @{ NpmShim = 'C:\npm\paseo.cmd'; DaemonRunning = $true; DaemonDesktopManaged = $true } }
+
+        $result = Invoke-PaseoPreUpgrade
+
+        $result.Proceed | Should -BeTrue
+        $result.Restart | Should -BeFalse
+        $script:cliCalls.Count | Should -Be 0
+    }
+}
+
+Describe 'Invoke-PaseoPostUpgrade' {
+    BeforeEach {
+        $global:_DeferredNotes = $null
+        Mock Write-Host {}
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = $null; Text = '' } }
+    }
+
+    It 'starts the daemon the pre hook stopped' {
+        Invoke-PaseoPostUpgrade -PreResult ([pscustomobject]@{ Restart = $true; Shim = 'C:\npm\paseo.cmd' })
+
+        Should -Invoke Invoke-PaseoCliJson -Times 1 -Exactly -ParameterFilter { ($Arguments -join ' ') -eq 'daemon start' -and $Shim -eq 'C:\npm\paseo.cmd' }
+    }
+
+    It 'does nothing when nothing was stopped' {
+        Invoke-PaseoPostUpgrade -PreResult ([pscustomobject]@{ Restart = $false; Shim = $null })
+
+        Should -Invoke Invoke-PaseoCliJson -Times 0 -Exactly
     }
 }
