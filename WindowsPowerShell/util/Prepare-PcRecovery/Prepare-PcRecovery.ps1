@@ -3586,8 +3586,8 @@ QUICK START - WINDOWS (PowerShell, from this folder)
   8000, 1234 (LM Studio), 9931 (llama.cpp router), 11434 (Ollama), 5000,
   5001, and 3000, then every other listening loopback port. A port counts
   only when GET /v1/models returns a model list; -Ports 8090,8091 replaces
-  the fixed list. The scan never sends -ApiKey, so a server that needs a
-  key must be named with -BaseUrl.
+  the fixed list. -ApiKey is used only with -BaseUrl: a server that needs a
+  key does not answer the scan, and the scan never sends one.
 
   A server on another machine:
     .\pi-local.ps1 -BaseUrl http://192.168.1.20:8080/v1 -ContextWindow 32768
@@ -4062,20 +4062,26 @@ function Start-LlamafileServer([string]$EngineExe, [string]$ModelSpec, [int]$Con
     $argList = @('-m', ('"' + $ModelSpec + '"'), '--server', '--host', '127.0.0.1', '--port', [string]$port, '-c', [string]$Context, '-a', $alias) + @($Extra)
     Write-Host ("Starting {0} on 127.0.0.1:{1} (model {2}, context {3}); log: {4}" -f (Split-Path -Leaf $EngineExe), $port, $alias, $Context, $log)
     $proc = Start-Process -FilePath $EngineExe -ArgumentList $argList -WindowStyle Hidden -PassThru -RedirectStandardOutput ($log + '.out') -RedirectStandardError $log
+    $null = $proc.Handle   # PowerShell 5.1 reports no ExitCode unless the handle was read
     $base = "http://127.0.0.1:{0}/v1" -f $port
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    while ((Get-Date) -lt $deadline) {
-        if ($proc.HasExited) {
-            $tail = ''
-            if (Test-Path -LiteralPath $log) { $tail = (Get-Content -LiteralPath $log -Tail 15) -join "`n" }
-            throw "llamafile exited with code $($proc.ExitCode) before answering. Last log lines:`n$tail"
+    $ready = $false
+    try {
+        while ((Get-Date) -lt $deadline) {
+            if ($proc.HasExited) {
+                $tail = ''
+                if (Test-Path -LiteralPath $log) { $tail = (Get-Content -LiteralPath $log -Tail 15) -join "`n" }
+                throw "llamafile exited with code $($proc.ExitCode) before answering. Last log lines:`n$tail"
+            }
+            $ep = Test-OpenAiEndpoint -Base $base -TimeoutMs 2000
+            if ($ep) { $ready = $true; return [pscustomobject]@{ Process = $proc; Endpoint = $ep; Log = $log } }
+            Start-Sleep -Seconds 2
         }
-        $ep = Test-OpenAiEndpoint -Base $base -TimeoutMs 2000
-        if ($ep) { return [pscustomobject]@{ Process = $proc; Endpoint = $ep; Log = $log } }
-        Start-Sleep -Seconds 2
+        throw "llamafile did not answer within $TimeoutSec seconds; see $log."
+    } finally {
+        # Timeout, error, or Ctrl+C during the load: the hidden server would outlive this script.
+        if (-not $ready -and -not $proc.HasExited) { try { $proc.Kill(); $null = $proc.WaitForExit(10000) } catch { } }
     }
-    try { $proc.Kill() } catch { }
-    throw "llamafile did not answer within $TimeoutSec seconds; see $log."
 }
 
 # Main flow; sets $script:PiExitCode. Throws on setup errors.
@@ -4118,7 +4124,9 @@ function Invoke-PiLocal {
         if (-not $modelId) { $modelId = $endpoint.Models[0] }
         elseif ($endpoint.Models -notcontains $modelId) { Write-Warning "The server does not list model '$modelId'; using it anyway." }
         $context = $ContextWindow
-        if ($context -le 0) { $context = Get-EndpointContext -Endpoint $endpoint -ModelId $modelId -Key $ApiKey }
+        $propsKey = ''
+        if ($BaseUrl) { $propsKey = $ApiKey }
+        if ($context -le 0) { $context = Get-EndpointContext -Endpoint $endpoint -ModelId $modelId -Key $propsKey }
         if ($context -le 0) {
             $context = 8192
             Write-Warning 'The server did not report its context size; assuming 8192 tokens. Pass -ContextWindow with the real value.'
@@ -4129,6 +4137,11 @@ function Invoke-PiLocal {
         [IO.File]::WriteAllText((Join-Path $agentDir 'models.json'), $json, (New-Object Text.UTF8Encoding $false))
         $piModel = $script:ProviderId + '/' + $modelId
         $keyValue = $ApiKey
+        if ($keyValue -and -not $BaseUrl -and -not $StartLlamafile) {
+            # A server the scan found answered without a key; do not hand it one.
+            Write-Warning '-ApiKey is used only with -BaseUrl; it is not sent to the server the scan found.'
+            $keyValue = ''
+        }
         if (-not $keyValue) { $keyValue = 'none' }
         Write-Host ("Model: {0} (context {1} tokens); pi data: {2}" -f $piModel, $context, $data)
         if ($NoLaunch) {
@@ -4240,15 +4253,22 @@ need() { [ $# -ge 2 ] || die "$1 needs a value"; }
 # GETs a URL (2 s timeout by default) and prints the body; non-zero on failure.
 http_get() {
     local url=$1 timeout=${2:-2}
+    # The key goes through stdin or a private file, never argv (visible in ps).
     if command -v curl >/dev/null 2>&1; then
         if [ -n "$api_key" ]; then
-            curl -fsS --max-time "$timeout" -H "Authorization: Bearer $api_key" "$url" 2>/dev/null
+            printf 'Authorization: Bearer %s\n' "$api_key" | curl -fsS --max-time "$timeout" -H @- "$url" 2>/dev/null
         else
             curl -fsS --max-time "$timeout" "$url" 2>/dev/null
         fi
     elif command -v wget >/dev/null 2>&1; then
         if [ -n "$api_key" ]; then
-            wget -qO- --timeout="$timeout" --tries=1 --header="Authorization: Bearer $api_key" "$url" 2>/dev/null
+            local rc status
+            rc=$(umask 077 && mktemp) || return 1
+            printf 'header = Authorization: Bearer %s\n' "$api_key" >"$rc"
+            WGETRC="$rc" wget -qO- --timeout="$timeout" --tries=1 "$url" 2>/dev/null
+            status=$?
+            rm -f "$rc"
+            return "$status"
         else
             wget -qO- --timeout="$timeout" --tries=1 "$url" 2>/dev/null
         fi
@@ -4352,11 +4372,15 @@ while [ $# -gt 0 ]; do
         --keep-server) keep_server=1; shift ;;
         --pi) need "$@"; pi_bin=$2; shift 2 ;;
         --data-dir) need "$@"; data_dir=$2; shift 2 ;;
-        --ports) need "$@"; ports=$2; shift 2 ;;
+        --ports) need "$@"; ports=${2//[,;]/ }; shift 2 ;;
         --no-launch) no_launch=1; shift ;;
         --) shift; pi_args+=("$@"); break ;;
         *) pi_args+=("$1"); shift ;;
     esac
+done
+
+for p in $ports; do
+    case "$p" in *[!0-9]*) die "--ports: '$p' is not a port number" ;; esac
 done
 
 # Data folder: --data-dir, else ./pi-data, else a temp folder.
@@ -4463,7 +4487,8 @@ else
         tried="$tried$p "
         if probe "http://127.0.0.1:$p/v1" 2; then found="http://127.0.0.1:$p/v1"; break; fi
     done
-    api_key=$key_saved
+    # A server the scan found answered without a key; do not hand it one.
+    [ -z "$key_saved" ] || printf 'pi-local: the API key is used only with --base-url; it is not sent to the server the scan found.\n' >&2
     [ -n "$found" ] || die 'no OpenAI-compatible server found on 127.0.0.1. Start one (for example: ./pi-local.sh --start-llamafile Bonsai-8B.llamafile), or pass --base-url for a server elsewhere or one that needs --api-key.'
     base_url=$found
 fi

@@ -4460,7 +4460,35 @@ Describe 'Prepare-PcRecovery.ps1' {
             $calls[0].Extent.Text | Should -Match "-Key ''$"
             $sh = Get-PiLocalShText
             $sh | Should -Match "key_saved=\`$api_key; api_key=''"
-            $sh | Should -Match 'api_key=\$key_saved'
+            # The found server answered without a key, so the key is never restored for it.
+            $sh | Should -Not -Match 'api_key=\$key_saved'
+            $body = $invoke.Body.Extent.Text
+            $body | Should -Match "-ApiKey is used only with -BaseUrl"
+            $body | Should -Match 'Get-EndpointContext -Endpoint \$endpoint -ModelId \$modelId -Key \$propsKey'
+        }
+
+        It 'stops a starting llamafile when the wait is interrupted' {
+            $script:killed = $false
+            $fakeProc = [pscustomobject]@{ HasExited = $false; Id = 4242; Handle = 1; ExitCode = $null }
+            $fakeProc | Add-Member -MemberType ScriptMethod -Name Kill -Value { $script:killed = $true }
+            $fakeProc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $true }
+            Mock Find-FreePort { 8080 }
+            Mock Start-Process { $fakeProc }
+            Mock Test-OpenAiEndpoint { throw 'interrupted' }
+            { Start-LlamafileServer -EngineExe 'C:\x\llamafile.exe' -ModelSpec 'C:\x\m.llamafile' -Context 2048 -Extra @() -LogDir $TestDrive -TimeoutSec 30 6>$null } | Should -Throw -ExpectedMessage 'interrupted'
+            $script:killed | Should -BeTrue
+            $script:killed = $false
+            Mock Test-OpenAiEndpoint { [pscustomobject]@{ BaseUrl = $Base; Models = @('m'); Data = @() } }
+            (Start-LlamafileServer -EngineExe 'C:\x\llamafile.exe' -ModelSpec 'C:\x\m.llamafile' -Context 2048 -Extra @() -LogDir $TestDrive -TimeoutSec 30 6>$null).Endpoint.BaseUrl | Should -Be 'http://127.0.0.1:8080/v1'
+            $script:killed | Should -BeFalse
+        }
+
+        It 'keeps the API key off the Linux command line and accepts comma-separated --ports' {
+            $sh = Get-PiLocalShText
+            $sh | Should -Match 'curl -fsS --max-time "\$timeout" -H @-'
+            $sh | Should -Match 'WGETRC="\$rc" wget'
+            $sh | Should -Not -Match 'Authorization: Bearer \$api_key"'
+            $sh | Should -Match 'ports=\$\{2//\[,;\]/ \}'
         }
 
         It 'replaces a program folder that lost pi.exe instead of nesting the new copy in it' {
