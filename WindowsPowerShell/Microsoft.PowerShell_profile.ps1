@@ -14425,17 +14425,28 @@ function Install-PaseoApp {
 
         if (-not $state.AppInstalled) {
             Write-Host "Installing the Paseo desktop app via winget ($($config.WingetPackage))..." -ForegroundColor Yellow
-            $exitCode = if ($UserScope) {
-                Invoke-WingetPackage -Action install -PackageId $config.WingetPackage -UserScope
-            } else {
-                Invoke-WingetPackage -Action install -PackageId $config.WingetPackage -Unattended
+            $exitCode = $null
+            try {
+                $exitCode = if ($UserScope) {
+                    Invoke-WingetPackage -Action install -PackageId $config.WingetPackage -UserScope
+                } else {
+                    Invoke-WingetPackage -Action install -PackageId $config.WingetPackage -Unattended
+                }
+            }
+            finally {
+                # Start-Process can throw before winget returns an exit code.
+                if ($stoppedDaemon -and $exitCode -ne 0) {
+                    $restart = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'start')
+                    if ($restart.ExitCode -eq 0) {
+                        Write-Host 'Restarted the npm Paseo daemon.' -ForegroundColor DarkGray
+                    }
+                    else {
+                        Add-DeferredNote -Message "Could not restart the npm Paseo daemon (exit $($restart.ExitCode)). Run 'paseo daemon start'."
+                    }
+                }
             }
             if ($exitCode -ne 0) {
                 Write-Host "winget failed to install $($config.WingetPackage) (exit $exitCode); the npm CLI was left in place." -ForegroundColor Red
-                if ($stoppedDaemon) {
-                    $null = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'start')
-                    Write-Host 'Restarted the npm Paseo daemon.' -ForegroundColor DarkGray
-                }
                 return
             }
         }

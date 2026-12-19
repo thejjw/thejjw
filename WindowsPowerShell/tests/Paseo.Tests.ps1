@@ -404,6 +404,27 @@ Describe 'Install-PaseoApp' {
         Should -Invoke Remove-PaseoStartup -Times 0 -Exactly
     }
 
+    It 'restores the daemon and propagates a winget launch error' {
+        Mock Invoke-WingetPackage { throw 'winget missing' }
+
+        { Install-PaseoApp -Confirm:$false } | Should -Throw '*winget missing*'
+
+        $script:cliCalls | Should -Be @('daemon stop', 'daemon start')
+        Should -Invoke npm -Times 0 -Exactly
+        Should -Invoke Remove-PaseoStartup -Times 0 -Exactly
+        $global:_DeferredNotes.Depth | Should -Be 0
+    }
+
+    It 'reports a failed rollback instead of claiming a restart' {
+        Mock Invoke-WingetPackage { 1 }
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 7 } } -ParameterFilter { $Arguments[1] -eq 'start' }
+
+        Install-PaseoApp -Confirm:$false
+
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*Could not restart*exit 7*' }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like 'Restarted*' }
+    }
+
     It 'changes nothing when the daemon cannot be stopped' {
         Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 1; Data = $null; Text = '' } }
 
