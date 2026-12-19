@@ -3271,7 +3271,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirShellCheck; Name = $script:FileShellCheckLinuxX64; Hash = $script:ShellCheckLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirLynx; Name = $script:FileLynxLinuxX64; Hash = $script:LynxLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirCMatrix; Name = $script:FileCMatrixLinuxX64; Hash = $script:CMatrixLinuxX64Sha256; Sidecar = $script:FileCMatrixSidecar },
-                    @{ Dir = $script:DirBwrap; Name = $script:FileBwrapLinuxX64; Hash = $script:BwrapLinuxX64Sha256; Sidecar = '' }
+                    @{ Dir = $script:DirBwrap; Name = $script:FileBwrapLinuxX64; Hash = $script:BwrapLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirPi; Name = $script:FilePiWindows; Hash = $script:PiWindowsSha256; Sidecar = $script:FilePiSums },
+                    @{ Dir = $script:DirPi; Name = $script:FilePiLinux; Hash = $script:PiLinuxSha256; Sidecar = $script:FilePiSums }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -3568,6 +3570,16 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText.Contains('04-etc\lynx\' + $script:FileLynxLinuxX64) | Should -BeTrue
             $contentText.Contains('04-etc\cmatrix\' + $script:FileCMatrixLinuxX64) | Should -BeTrue
             $contentText.Contains('04-etc\bwrap\' + $script:FileBwrapLinuxX64) | Should -BeTrue
+            $contentText.Contains('04-etc\pi\' + $script:FilePiWindows) | Should -BeTrue
+            $contentText.Contains('04-etc\pi\' + $script:FilePiLinux) | Should -BeTrue
+            $contentText.Contains($script:FilePiSums) | Should -BeTrue
+            $piDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirPi
+            $piText = [IO.File]::ReadAllText((Join-Path $piDir $script:FileReadme))
+            $piText | Should -Match 'Package:\s+pi \(offline coding agent\)'
+            $piText.Contains($script:PiWindowsSha256) | Should -BeTrue
+            foreach ($helperName in @($script:FilePiHelperPs1, $script:FilePiHelperCmd, $script:FilePiHelperSh, $script:FilePiModelsExample)) {
+                Test-Path -LiteralPath (Join-Path $piDir $helperName) | Should -BeTrue -Because "the run writes $helperName"
+            }
             $jqText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirJq) $script:FileReadme))
             $jqText | Should -Match 'Package:\s+jq'
             $jqText.Contains($script:JqWindowsSha256) | Should -BeTrue
