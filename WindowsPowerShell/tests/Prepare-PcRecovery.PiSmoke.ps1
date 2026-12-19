@@ -218,7 +218,20 @@ try {
     # listening-port scan also probes the logger's own port with GET /v1/models.
     $proxied = @()
     if (Test-Path -LiteralPath $proxyLog) { $proxied = @(Get-Content -LiteralPath $proxyLog | Where-Object { $_ -match '^(CONNECT \S+|[A-Z]+ https?://)' }) }
-    Write-Check 'PI_OFFLINE run made no request through the proxy' ($proxied.Count -eq 0) ('proxy saw: ' + ($proxied -join '; '))
+    # Positive control: the same pi with a non-loopback server must show up at
+    # the proxy, or the check above proves nothing.
+    $controlAgent = Join-Path $work 'control-agent'
+    New-Item -ItemType Directory -Path $controlAgent -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $controlAgent 'models.json'), '{"providers":{"local":{"baseUrl":"http://198.51.100.7:8080/v1","api":"openai-completions","apiKey":"none","models":[{"id":"m","contextWindow":16384}]}}}')
+    $piExe = Join-Path (Join-Path (Join-Path $piDir 'pi-data') ('pi-' + ($zip[0].Name -replace '^pi-|-windows-x64\.zip$', '') + '-windows-x64')) 'pi.exe'
+    $controlRunner = Join-Path $work 'control.ps1'
+    [IO.File]::WriteAllText($controlRunner, "`$env:PI_OFFLINE = '1'; `$env:PI_CODING_AGENT_DIR = '$controlAgent'`r`n& '$piExe' --model local/m --no-session --print hi`r`nexit `$LASTEXITCODE`r`n")
+    $null = Invoke-Hidden -File $controlRunner -Arguments @() -OutBase (Join-Path $work 'control') -StdIn $empty -TimeoutSec 60 -Environment $proxyEnv
+    $control = @()
+    if (Test-Path -LiteralPath $proxyLog) { $control = @(Get-Content -LiteralPath $proxyLog | Where-Object { $_ -match '^(CONNECT \S+|[A-Z]+ https?://)' }) }
+    $controlOk = $control.Count -gt $proxied.Count
+    Write-Check 'pi sends non-loopback requests through the proxy (control)' $controlOk 'the control request never reached the proxy, so the offline check is inconclusive'
+    Write-Check 'PI_OFFLINE run made no request through the proxy' (($proxied.Count -eq 0) -and $controlOk) ('proxy saw: ' + ($proxied -join '; '))
 
     # 2. -BaseUrl without /v1 plus -ApiKey.
     $r = Invoke-Hidden -File $helper -Arguments @('-BaseUrl', "127.0.0.1:$fakePort", '-ApiKey', 'smoke-key-123', '--print', 'hi') -OutBase (Join-Path $work 'run2') -StdIn $empty
@@ -232,9 +245,9 @@ try {
     $r = Invoke-Hidden -File $helper -Arguments @('-BaseUrl', 'http://127.0.0.1:1/v1', '--version') -OutBase (Join-Path $work 'run3') -StdIn $empty
     Write-Check 'a bad -BaseUrl exits 1 with a message' (($r.Exit -eq 1) -and ($r.Out -match 'did not return a model list')) ("exit $($r.Exit): " + $r.Out)
 
-    # 4. pi-local.cmd passes long pi options through.
-    $r = Invoke-Hidden -File (Join-Path $piDir 'pi-local.cmd') -Arguments @('-BaseUrl', "http://127.0.0.1:$fakePort/v1", '--print', 'hi') -OutBase (Join-Path $work 'run4') -StdIn $empty
-    Write-Check 'pi-local.cmd runs pi with --print' (($r.Exit -eq 0) -and ($r.Out -match 'FAKE-OK')) ("exit $($r.Exit): " + $r.Out)
+    # 4. pi-local.cmd passes -Ports as one string and long pi options through.
+    $r = Invoke-Hidden -File (Join-Path $piDir 'pi-local.cmd') -Arguments @('-Ports', "1,$fakePort", '--print', 'hi') -OutBase (Join-Path $work 'run4') -StdIn $empty
+    Write-Check 'pi-local.cmd runs pi with -Ports and --print' (($r.Exit -eq 0) -and ($r.Out -match 'FAKE-OK') -and ($r.Out -match "ports 1, $fakePort")) ("exit $($r.Exit): " + $r.Out)
 
     # FULL CHECK (option 2): a real model through -StartLlamafile. Off unless -WithLlamafile.
     if ($WithLlamafile) {
