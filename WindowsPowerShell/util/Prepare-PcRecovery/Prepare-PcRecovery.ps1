@@ -3659,7 +3659,8 @@ MANUAL SETUP (without the helpers)
       mkdir -p ~/pi && tar -xzf ./{PITAR} -C ~/pi --strip-components=1
       PI_OFFLINE=1 PI_CODING_AGENT_DIR=~/pi-agent ~/pi/pi --model local/bonsai-8b
   On a PC with HTTP_PROXY or HTTPS_PROXY set, also set
-  NO_PROXY=127.0.0.1,localhost or pi sends local requests to the proxy.
+  NO_PROXY=127.0.0.1,localhost (plus a LAN server's address) or pi sends
+  those requests to the proxy.
   Without PI_CODING_AGENT_DIR pi keeps its settings in ~/.pi/agent in the
   user profile. Hosted providers (OpenAI, Anthropic, ...) need the network;
   see the providers page under {PIDOC}.
@@ -3669,8 +3670,10 @@ OFFLINE BEHAVIOR
   startup requests to pi.dev (the version check and the model catalog
   refresh) and keeps package installs and updates off, so pi extensions must
   be staged by hand. pi then talks only to the server named in models.json;
-  the helpers also add 127.0.0.1 and localhost to NO_PROXY, so a proxy set
-  on the PC (HTTP_PROXY, HTTPS_PROXY) never sees local model traffic.
+  the helpers also add 127.0.0.1, localhost, and a -BaseUrl host on the
+  local network (a private or link-local address, a name without dots, or
+  .local/.lan/.internal) to NO_PROXY, so a proxy set on the PC (HTTP_PROXY,
+  HTTPS_PROXY) never sees that traffic. Other hosts follow the PC's proxy.
   On the prep PC a --print run sent no request anywhere else (checked by
   routing pi through a logging proxy); the full-screen interface was not
   checked that way.
@@ -3848,6 +3851,39 @@ function ConvertTo-ApiBaseUrl([string]$Url) {
 }
 
 # GETs a URL and returns the parsed JSON, or $null on any failure. Never throws.
+# True for loopback and local-network hosts (private or link-local IPs, names
+# without dots, .local/.lan/.internal/.home.arpa): these never go through a proxy.
+function Test-LocalHost([string]$HostName) {
+    $h = $HostName.Trim('[', ']').ToLowerInvariant()
+    if ($h -eq 'localhost') { return $true }
+    if ($h -match '\.(local|lan|internal|home\.arpa)$') { return $true }
+    $ip = $null
+    if ([Net.IPAddress]::TryParse($h, [ref]$ip)) {
+        if ([Net.IPAddress]::IsLoopback($ip)) { return $true }
+        $b = $ip.GetAddressBytes()
+        if ($ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
+            return (($b[0] -eq 10) -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or ($b[0] -eq 192 -and $b[1] -eq 168) -or ($b[0] -eq 169 -and $b[1] -eq 254))
+        }
+        return ($ip.IsIPv6LinkLocal -or (($b[0] -band 0xfe) -eq 0xfc))
+    }
+    return (-not $h.Contains('.'))
+}
+
+# The proxy pi would use for $Url (HTTP(S)_PROXY unless the host is local or in
+# NO_PROXY), so the helper's probe and pi reach the server the same way. $null = direct.
+function Get-ProxyFor([string]$Url) {
+    $uri = [Uri]$Url
+    if (Test-LocalHost $uri.Host) { return $null }
+    foreach ($entry in (([string]$env:NO_PROXY) -split ',')) {
+        $e = $entry.Trim().TrimStart('.').ToLowerInvariant()
+        if ($e -and ($e -eq '*' -or $uri.Host -eq $e -or $uri.Host.EndsWith('.' + $e))) { return $null }
+    }
+    $proxyUrl = $env:HTTP_PROXY
+    if ($uri.Scheme -eq 'https' -and $env:HTTPS_PROXY) { $proxyUrl = $env:HTTPS_PROXY }
+    if (-not $proxyUrl) { return $null }
+    return (New-Object Net.WebProxy($proxyUrl))
+}
+
 function Get-JsonOrNull([string]$Url, [string]$Key = '', [int]$TimeoutMs = 2000) {
     try {
         $req = [Net.HttpWebRequest]::Create($Url)
@@ -3855,7 +3891,7 @@ function Get-JsonOrNull([string]$Url, [string]$Key = '', [int]$TimeoutMs = 2000)
         $req.Timeout = $TimeoutMs
         $req.ReadWriteTimeout = $TimeoutMs
         $req.Accept = 'application/json'
-        $req.Proxy = $null
+        $req.Proxy = Get-ProxyFor $Url
         if ($Key) { $req.Headers['Authorization'] = 'Bearer ' + $Key }
         $resp = $req.GetResponse()
         try {
@@ -4162,9 +4198,12 @@ function Invoke-PiLocal {
         foreach ($name in @('PI_OFFLINE', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'PI_LOCAL_API_KEY', 'NO_PROXY', 'no_proxy')) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
         try {
             # pi honors HTTP(S)_PROXY: keep loopback servers (and their prompts) off any proxy.
+            $bypass = '127.0.0.1,localhost,::1'
+            $serverHost = ([Uri]$endpoint.BaseUrl).Host
+            if ((Test-LocalHost $serverHost) -and $bypass -notmatch [regex]::Escape($serverHost)) { $bypass = $bypass + ',' + $serverHost }
             foreach ($name in @('NO_PROXY', 'no_proxy')) {
                 $current = [Environment]::GetEnvironmentVariable($name, 'Process')
-                $value = '127.0.0.1,localhost,::1'
+                $value = $bypass
                 if ($current) { $value = $value + ',' + $current }
                 [Environment]::SetEnvironmentVariable($name, $value, 'Process')
             }
@@ -4356,6 +4395,18 @@ model_alias() {
     printf '%s' "$leaf"
 }
 
+# Succeeds for loopback and local-network hosts (private or link-local IPs,
+# names without dots, .local/.lan/.internal/.home.arpa); these skip any proxy.
+is_local_host() {
+    case "$1" in
+        localhost|127.*|10.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+        *.local|*.lan|*.internal|*.home.arpa) return 0 ;;
+        '[::1]'|'[fe80:'*|'[fc'*|'[fd'*) return 0 ;;
+        *.*|*:*|'['*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
 # Escapes a string for a JSON literal.
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
@@ -4493,6 +4544,11 @@ if [ -n "$start_model" ]; then
     done
 elif [ -n "$base_url" ]; then
     base_url=$(normalize_url "$base_url")
+    # A server on the local network skips any proxy too (pi and the probe alike).
+    server_host=${base_url#*://}; server_host=${server_host%%/*}; server_host=${server_host%:*}
+    if is_local_host "$server_host"; then
+        export NO_PROXY="$server_host,$NO_PROXY" no_proxy="$server_host,$no_proxy"
+    fi
     probe "$base_url" 5 || die "$base_url/models did not return a model list. Check the URL (it usually ends in /v1) and --api-key."
 else
     printf 'Looking for an OpenAI-compatible server on 127.0.0.1 (ports %s, then other listening ports) ...\n' "$ports"

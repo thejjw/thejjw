@@ -4487,12 +4487,51 @@ Describe 'Prepare-PcRecovery.ps1' {
             $invoke = $script:PiHelperAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PiLocal' }, $true)
             $body = $invoke.Body.Extent.Text
             $body | Should -Match "'PI_LOCAL_API_KEY', 'NO_PROXY', 'no_proxy'\)\) \{ \`$saved\[\`$name\]"
-            $body | Should -Match "\`$value = '127.0.0.1,localhost,::1'"
+            $body | Should -Match "\`$bypass = '127.0.0.1,localhost,::1'"
+            $body | Should -Match 'if \(\(Test-LocalHost \$serverHost\)'
             $sh = Get-PiLocalShText
             $sh | Should -Match 'export NO_PROXY="127\.0\.0\.1,localhost,::1\$\{NO_PROXY:\+,\$NO_PROXY\}"'
             $sh | Should -Match 'export no_proxy="127\.0\.0\.1,localhost,::1\$\{no_proxy:\+,\$no_proxy\}"'
             # Fails once, before any probe, when neither HTTP client exists.
             $sh | Should -Match "(?m)^command -v curl >/dev/null 2>&1 \|\| command -v wget >/dev/null 2>&1 \|\| die"
+        }
+
+        It 'treats loopback and local-network hosts as proxy-free and others as proxied' {
+            foreach ($h in @('localhost', '127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.1.20', '169.254.1.1', '[::1]', 'fe80::1', 'fd00::5', 'gpu-box', 'gpu-box.local', 'srv.lan', 'llm.internal')) {
+                Test-LocalHost $h | Should -BeTrue -Because "$h is local"
+            }
+            foreach ($h in @('8.8.8.8', '172.32.0.1', '198.51.100.7', 'api.example.com', '2001:db8::1')) {
+                Test-LocalHost $h | Should -BeFalse -Because "$h is not local"
+            }
+            $saved = @{ HTTP_PROXY = $env:HTTP_PROXY; HTTPS_PROXY = $env:HTTPS_PROXY; NO_PROXY = $env:NO_PROXY }
+            try {
+                $env:HTTP_PROXY = 'http://proxy.example:3128'; $env:HTTPS_PROXY = 'http://proxy.example:3129'; $env:NO_PROXY = '.corp.example'
+                Get-ProxyFor 'http://192.168.1.20:8080/v1/models' | Should -BeNullOrEmpty
+                Get-ProxyFor 'http://127.0.0.1:8080/v1/models' | Should -BeNullOrEmpty
+                Get-ProxyFor 'https://llm.corp.example/v1/models' | Should -BeNullOrEmpty
+                (Get-ProxyFor 'https://api.example.com/v1/models').Address.Port | Should -Be 3129
+                (Get-ProxyFor 'http://api.example.com/v1/models').Address.Port | Should -Be 3128
+                $env:HTTP_PROXY = $null; $env:HTTPS_PROXY = $null
+                Get-ProxyFor 'https://api.example.com/v1/models' | Should -BeNullOrEmpty
+            } finally {
+                foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+            }
+        }
+
+        It 'classifies hosts the same way in the Linux helper' {
+            $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            $bash = ''
+            if ($git) { $bash = Join-Path (Split-Path -Parent (Split-Path -Parent $git.Source)) 'bin\bash.exe' }
+            if (-not $bash -or -not (Test-Path -LiteralPath $bash)) { Set-ItResult -Skipped -Because 'Git Bash was not found'; return }
+            $sh = (Get-PiLocalShText).Replace("`r`n", "`n")
+            $fn = [regex]::Match($sh, '(?ms)^is_local_host\(\) \{.*?^\}').Value
+            $fn | Should -Not -BeNullOrEmpty
+            $probe = $fn + "`n" + 'for h in localhost 127.0.0.1 10.1.2.3 172.16.0.1 192.168.1.20 169.254.1.1 "[::1]" gpu-box gpu-box.local 8.8.8.8 172.32.0.1 api.example.com "[2001:db8::1]"; do if is_local_host "$h"; then printf "%s=1 " "$h"; else printf "%s=0 " "$h"; fi; done' + "`n"
+            $file = Join-Path $TestDrive 'local-host.sh'
+            [IO.File]::WriteAllText($file, $probe, [Text.UTF8Encoding]::new($false))
+            $output = (& $bash $file 2>&1 | Out-String).Trim()
+            $output | Should -Be 'localhost=1 127.0.0.1=1 10.1.2.3=1 172.16.0.1=1 192.168.1.20=1 169.254.1.1=1 [::1]=1 gpu-box=1 gpu-box.local=1 8.8.8.8=0 172.32.0.1=0 api.example.com=0 [2001:db8::1]=0'
+            $sh | Should -Match 'if is_local_host "\$server_host"; then'
         }
 
         It 'quotes llamafile arguments that contain spaces' {
