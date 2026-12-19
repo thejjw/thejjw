@@ -3734,8 +3734,10 @@ NOTES
     -Ports, -Model, and -KeepServer options (and their Linux forms), absolute
     engine and model paths, and model ids that are file paths were also run
     on both. Not tested: the Gemma, Ternary Bonsai 2.5, and Qwen4 commands
-    above with pi, bare-metal Linux, musl systems such as Alpine, and
-    Windows on ARM. Documentation: {PIDOC}
+    above with pi, an https -BaseUrl, a server on another machine reached
+    with a proxy set (the LAN bypass rules have unit tests only),
+    bare-metal Linux, musl systems such as Alpine, and Windows on ARM.
+    Documentation: {PIDOC}
 '@
     $tokens = [ordered]@{
         '{PIZIPHASH}' = $script:PiWindowsSha256
