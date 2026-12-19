@@ -14155,9 +14155,13 @@ function Get-PaseoInstallState {
     $daemonStateKnown = -not $npmVersion
     if ($npmShim -and -not $SkipDaemon) {
         $status = Invoke-PaseoCliJson -Shim $npmShim -Arguments @('daemon', 'status')
-        if ($status.Data -and $status.Data.PSObject.Properties['localDaemon']) {
-            $daemonRunning = $status.Data.localDaemon -ne 'stopped'
-            $daemonDesktopManaged = $status.Data.PSObject.Properties['desktopManaged'] -and [bool]$status.Data.desktopManaged
+        # not_ready is transitional. Never infer ownership from a missing
+        # field or cast a string such as "false" to a PowerShell boolean.
+        if ($status.ExitCode -eq 0 -and $status.Data.localDaemon -is [string] -and
+            $status.Data.localDaemon -in @('running', 'stopped') -and
+            $status.Data.desktopManaged -is [bool]) {
+            $daemonRunning = $status.Data.localDaemon -eq 'running'
+            $daemonDesktopManaged = $status.Data.desktopManaged
             $daemonStateKnown = $true
         }
     }
@@ -14463,7 +14467,9 @@ function Invoke-PaseoPreUpgrade {
     param()
 
     $state = Get-PaseoInstallState
-    if (-not $state.DaemonStateKnown) {
+    # aiu already saw the package installed. A missing shim on the second
+    # inventory read cannot establish that the daemon is stopped.
+    if (-not $state.NpmShim -or -not $state.DaemonStateKnown) {
         Add-DeferredNote -Message "Paseo CLI not updated: could not read the daemon status, so it might be running. Check 'paseo daemon status' and rerun aiu."
         return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
     }
@@ -14473,14 +14479,18 @@ function Invoke-PaseoPreUpgrade {
 
     # -g: every workspace; -a: archived and background agents as well.
     $list = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('ls', '-g', '-a')
-    # PowerShell 7 parses an empty JSON array to $null; only other unparsed output is a failure.
-    if ($list.ExitCode -ne 0 -or ($null -eq $list.Data -and $list.Text -ne '[]')) {
+    $known = $list.ExitCode -eq 0 -and $list.Data -is [array]
+    foreach ($agent in $list.Data) {
+        if ($agent.status -isnot [string] -or $agent.status -notin @('idle', 'error', 'running', 'initializing')) {
+            $known = $false
+            break
+        }
+    }
+    if (-not $known) {
         Add-DeferredNote -Message "Paseo CLI not updated: could not list agents to check whether any are busy (exit $($list.ExitCode)). Check 'paseo ls' and rerun aiu."
         return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
     }
-    # Unroll: Windows PowerShell emits a parsed JSON array as one object.
-    $agents = @($list.Data | ForEach-Object { $_ })
-    $busy = @($agents | Where-Object { $_.PSObject.Properties['status'] -and $_.status -in @('running', 'initializing') })
+    $busy = @($list.Data | Where-Object { $_.status -in @('running', 'initializing') })
     if ($busy.Count -gt 0) {
         $names = ($busy | ForEach-Object { if ($_.name -and $_.name -ne '-') { $_.name } else { $_.shortId } }) -join ', '
         Add-DeferredNote -Message "Paseo CLI not updated: $($busy.Count) agent(s) busy ($names). Updating restarts the daemon and would interrupt them; rerun aiu once they finish."
@@ -15816,8 +15826,8 @@ function Invoke-AiUpgrade {
     $_AiToolsInternal.NpmPackages and MoreAiNpmPackages -- through one global
     npm command. Packages registered in $_AiToolsInternal.NpmUpgradeHooks
     (e.g. @getpaseo/cli) are updated too while installed, between their pre-
-    and post-upgrade hooks; a hook can defer its package (the Paseo hook does
-    so only while an agent is mid-turn) and explains why in the notes printed
+    and post-upgrade hooks. The Paseo hook defers updates while agents are busy
+    or a safe restart cannot be confirmed. Hooks explain deferrals in the notes printed
     after the wall-time line. Winget packages are upgraded only when -Winget is supplied.
     Preserves and restores the terminal window title so npm commands cannot
     leave the tab title stuck. Reports stage timestamps and cumulative wall time.

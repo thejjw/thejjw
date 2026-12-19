@@ -136,6 +136,28 @@ Describe 'Get-PaseoInstallState' {
         $state.DaemonRunning | Should -BeFalse
     }
 
+    It 'treats <Reason> as unknown' -ForEach @(
+        @{ Reason = 'failed status'; Code = 1; Local = 'stopped'; Managed = $false }
+        @{ Reason = 'transitional status'; Code = 0; Local = 'not_ready'; Managed = $false }
+        @{ Reason = 'unknown status'; Code = 0; Local = 'other'; Managed = $false }
+        @{ Reason = 'malformed ownership'; Code = 0; Local = 'running'; Managed = 'false' }
+        @{ Reason = 'null ownership'; Code = 0; Local = 'running'; Managed = $null }
+    ) {
+        $script:response = [pscustomobject]@{ ExitCode = $Code; Data = [pscustomobject]@{ localDaemon = $Local; desktopManaged = $Managed } }
+        Mock Invoke-PaseoCliJson { $script:response }
+
+        (Get-PaseoInstallState).DaemonStateKnown | Should -BeFalse
+    }
+
+    It 'recognizes a successful stopped response' {
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = [pscustomobject]@{ localDaemon = 'stopped'; desktopManaged = $false } } }
+
+        $state = Get-PaseoInstallState
+
+        $state.DaemonStateKnown | Should -BeTrue
+        $state.DaemonRunning | Should -BeFalse
+    }
+
     It 'skips the daemon query with -SkipDaemon' {
         $null = Get-PaseoInstallState -SkipDaemon
 
@@ -407,7 +429,7 @@ Describe 'Invoke-PaseoPreUpgrade' {
             $joined = $Arguments -join ' '
             $script:cliCalls += $joined
             if ($joined -like 'ls*') {
-                $data = $script:agentsJson | ConvertFrom-Json
+                $data = ('{"agents":' + $script:agentsJson + '}' | ConvertFrom-Json).agents
                 return [pscustomobject]@{ ExitCode = 0; Data = $data; Text = $script:agentsJson }
             }
             $code = if ($script:stopExitCodes.Count) { $script:stopExitCodes.Dequeue() } else { 0 }
@@ -431,6 +453,27 @@ Describe 'Invoke-PaseoPreUpgrade' {
         $result.Proceed | Should -BeFalse
         $script:cliCalls | Should -Be @('ls -g -a')
         ($script:printed | Where-Object { $_ -match '1 agent\(s\) busy \(busy one\)' }).Count | Should -Be 1
+    }
+
+    It 'vetoes a missing shim even if the second inventory no longer lists Paseo' {
+        Mock Get-PaseoInstallState { New-PaseoState }
+
+        (Invoke-PaseoPreUpgrade).Proceed | Should -BeFalse
+        $script:cliCalls.Count | Should -Be 0
+    }
+
+    It 'does not stop for an unsafe agent response <Json>' -ForEach @(
+        @{ Json = '{"error":"unavailable"}' }
+        @{ Json = '[{"status":"idle"},{}]' }
+        @{ Json = '[null]' }
+        @{ Json = '[{"status":"unknown"}]' }
+        @{ Json = '[{"shortId":"a1","status":"initializing"}]' }
+    ) {
+        $script:agentsJson = $Json
+
+        (Invoke-PaseoPreUpgrade).Proceed | Should -BeFalse
+        $script:cliCalls | Should -Be @('ls -g -a')
+        $script:printed[-1] | Should -Match 'not updated'
     }
 
     It 'proceeds when the daemon has no agents at all' {
