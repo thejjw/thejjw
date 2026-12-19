@@ -20,8 +20,12 @@
     -StartLlamafile starts the llamafile engine from the tree, pi reads a file
     through its read tool and must repeat a token from it, and the server must
     be gone afterwards. Off by default: on a CPU-only PC Bonsai-8B needs about
-    7 minutes per 3,000 prompt tokens, so one pi turn takes 10 minutes or
-    more. Use a PC with a GPU llamafile can drive when possible.
+    7 minutes per 3,000 prompt tokens, so one pi task took about 9 minutes
+    on the prep PC. Use a PC with a GPU llamafile can drive when possible.
+
+    Stop other local model servers first (Ollama, LM Studio, a llamafile on
+    8080): the helper probes the fixed ports before the stand-in server's
+    random one, so a server there wins discovery and fails the first check.
 
     Everything runs in a scratch folder under %TEMP%; the tree is only read.
     Child processes run hidden with redirected output, never in this console.
