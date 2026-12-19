@@ -14706,8 +14706,8 @@ function Install-AiTools {
     (LongPathsEnabled) is enabled via Enable-LongPathSupport, which may show a
     UAC prompt. A failure only warns; the installs continue.
 
-    On first run this helper will ask once whether to proceed automatically with
-    installations; if you decline, it will list missing items for manual review and exit.
+    Unless -Auto is supplied, the helper asks once whether to proceed. Press
+    Enter or answer Y or Yes to install; any other answer cancels the run.
 
     Every run also calls Install-PaseoCli: the Paseo CLI daemon is installed from
     npm and started at sign-in (shell:startup), unless the Paseo desktop app is
@@ -14940,7 +14940,7 @@ function Install-AiTools {
 
     if (-not $Auto) {
         $choice = Read-Host -Prompt "Proceed with automatic installation of missing items? This will install PowerShell modules and run winget/npm/installers. Continue? (Y/n)"
-        if ($choice -in @('n', 'N')) {
+        if ($null -eq $choice -or $choice.Trim() -notin @('', 'y', 'yes')) {
             Write-Host "Aborting automatic installs. Run Install-AiTools -Auto when ready to continue." -ForegroundColor Yellow
             return
         }

@@ -234,13 +234,31 @@ Describe 'Install-AiTools PowerShell modules' {
         $script:longPathNoElevate | Should -BeFalse
     }
 
-    It 'changes nothing when the confirmation prompt is declined' {
-        Mock Read-Host { 'n' }
+    It 'changes nothing for a negative or unrecognized confirmation: <Answer>' -ForEach @(
+        @{ Answer = 'n' }
+        @{ Answer = 'No' }
+        @{ Answer = ' n ' }
+        @{ Answer = 'cancel' }
+    ) {
+        $script:answer = $Answer
+        Mock Read-Host { $script:answer }
 
         Install-AiTools
 
         $script:events | Should -BeNullOrEmpty
         Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { "$Object" -like '*wall time*' }
+    }
+
+    It 'starts installation on confirmation: <Answer>' -ForEach @(
+        @{ Answer = '' }
+        @{ Answer = 'Yes' }
+    ) {
+        $script:answer = $Answer
+        Mock Read-Host { $script:answer }
+
+        Install-AiTools
+
+        Should -Invoke Install-Module -Times 1 -Exactly
     }
 
     It 'reports wall time as stopped early when winget is missing' {
