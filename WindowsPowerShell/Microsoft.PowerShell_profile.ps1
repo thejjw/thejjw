@@ -379,7 +379,7 @@ $_AiToolsInternal = @{
     # constants below are the fallback used when the API cannot be reached.
     ReaNpmPackage    = 'rea-agents'
     # Same id as SdkWingetPackages; the OpenJDK MSI is per-machine, so the REA
-    # stage installs it without --scope user.
+    # stage skips its installer under -UserScope.
     ReaGhidraJdkWingetPackage = 'Microsoft.OpenJDK.25'
     Ghidra           = @{
         Version      = '12.1.4'
@@ -15215,9 +15215,16 @@ function Install-AiTools {
         # Install global npm packages if npm available
         if (Get-Command npm -ErrorAction SilentlyContinue) {
             Write-InstallStage 'npm global packages'
-            $npmPrefix = [string](@(& { $ErrorActionPreference = 'Continue'; & npm prefix -g 2>$null }) | Select-Object -Last 1)
-            if ($npmPrefix) {
-                $null = Add-UserPathEntry -Path $npmPrefix.Trim()
+            # Never persist diagnostics from a failed or ambiguous prefix lookup.
+            $global:LASTEXITCODE = -1
+            $prefixLines = @(& { $ErrorActionPreference = 'Continue'; & npm prefix -g 2>$null })
+            $npmPrefix = "$($prefixLines[0])".Trim()
+            if ($global:LASTEXITCODE -eq 0 -and $prefixLines.Count -eq 1 -and
+                $npmPrefix -match '^(?:[a-z]:[\\/]|\\\\)' -and -not $npmPrefix.Contains(';')) {
+                $null = Add-UserPathEntry -Path $npmPrefix
+            }
+            else {
+                Write-Warning 'Could not determine a single global npm prefix; not adding it to PATH.'
             }
 
             Set-NpmConfiguration

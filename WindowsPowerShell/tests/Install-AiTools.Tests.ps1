@@ -535,6 +535,26 @@ Describe 'Install-AiTools npm packages' {
         }
     }
 
+    It 'does not persist <Reason> as the global npm PATH entry' -ForEach @(
+        @{ Reason = 'a path from a failed command'; Code = 1; Lines = @('C:\unexpected') }
+        @{ Reason = 'ambiguous output'; Code = 0; Lines = @('warning', 'C:\unexpected') }
+        @{ Reason = 'a relative path'; Code = 0; Lines = @('unexpected') }
+        @{ Reason = 'multiple PATH entries'; Code = 0; Lines = @('C:\unexpected;C:\other') }
+    ) {
+        $script:inventoryResponses.Enqueue([pscustomobject]@{
+            ExitCode = 0
+            Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+        })
+        $script:prefixCode = $Code
+        $script:prefixLines = $Lines
+        Mock npm { $global:LASTEXITCODE = $script:prefixCode; $script:prefixLines } -ParameterFilter { $ArgumentList[0] -eq 'prefix' }
+
+        Install-AiTools -Auto
+
+        Should -Invoke Add-UserPathEntry -Times 0 -Exactly -ParameterFilter { $Path -like '*unexpected*' }
+        Should -Invoke Write-Warning -ParameterFilter { $Message -like '*global npm prefix*' }
+    }
+
     It 'installs all missing standard packages in one call' {
         $script:inventoryResponses.Enqueue([pscustomobject]@{ ExitCode = 0; Json = New-NpmInventoryJson @() })
         $script:inventoryResponses.Enqueue([pscustomobject]@{ ExitCode = 0; Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages })
