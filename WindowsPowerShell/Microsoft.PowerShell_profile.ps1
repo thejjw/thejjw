@@ -16194,21 +16194,30 @@ function Invoke-AiUpgrade {
         Write-Host ">>> npm: not installed, skipped: $($skippedNpm -join ', ')" -ForegroundColor DarkGray
     }
 
-    # npm outdated exits 1 when updates exist; that is not an error, so
-    # its exit code is deliberately ignored here.
+    # Exit 1 can mean updates exist. An error object or a failed command
+    # without JSON cannot confirm which daemons need to be stopped.
     $outdatedJson = @(& npm outdated -g --json @npmPackages 2>$null)
+    $outdatedExit = $global:LASTEXITCODE
     $outdatedText = ($outdatedJson -join [Environment]::NewLine).Trim()
     $outdatedData = $null
+    if (-not $outdatedText -and $outdatedExit -ne 0) {
+        Add-DeferredNote -Message "npm updates skipped: npm outdated returned no data (exit $outdatedExit)."
+        $runCompleted = $true
+        return
+    }
     if ($outdatedText) {
         try {
             $outdatedData = $outdatedText | ConvertFrom-Json -ErrorAction Stop
+            if ($outdatedData -isnot [System.Management.Automation.PSCustomObject] -or $outdatedData.error) {
+                Add-DeferredNote -Message "npm updates skipped: unexpected npm outdated response (exit $outdatedExit)."
+                $runCompleted = $true
+                return
+            }
         }
         catch {
-            Write-Warning "Could not determine which managed npm packages are outdated; updating all installed candidates. $($_.Exception.Message)"
+            Write-Warning "Could not determine which managed npm packages are outdated. $($_.Exception.Message)"
         }
     }
-    # Empty stdout means nothing is outdated. Non-empty stdout that
-    # failed to parse falls back to updating every candidate.
     $outdatedPackages = @()
     $nestedOnlyPackages = @()
     if ($outdatedData) {
@@ -16255,7 +16264,17 @@ function Invoke-AiUpgrade {
         }
     }
     elseif ($outdatedText) {
-        $outdatedPackages = $npmPackages
+        # Preserve the usual fallback for packages without disruptive hooks.
+        $outdatedPackages = @($npmPackages | Where-Object { $_ -notin $hookedNpm })
+        foreach ($name in $npmPackages) {
+            if ($name -in $hookedNpm) {
+                Add-DeferredNote -Message "$name not updated: could not verify an available update from npm outdated."
+            }
+        }
+        if (-not $outdatedPackages.Count) {
+            $runCompleted = $true
+            return
+        }
     }
 
     if ($nestedOnlyPackages.Count -gt 0) {

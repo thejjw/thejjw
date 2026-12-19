@@ -748,6 +748,20 @@ Describe 'Invoke-AiUpgrade managed packages' {
             $global:_DeferredNotes.Depth | Should -Be 0
         }
 
+        It 'never invokes disruptive hooks for <Reason>' -ForEach @(
+            @{ Reason = 'invalid JSON'; OutputText = 'unreadable' }
+            @{ Reason = 'an error object'; OutputText = '{"error":{"code":"ENOTFOUND"}}' }
+            @{ Reason = 'empty output on failure'; OutputText = '' }
+        ) {
+            $script:outdatedJson = $OutputText
+
+            Invoke-AiUpgrade
+
+            Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
+            Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like '>>> npm:*already up to date*' }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like ' - *npm outdated*' }
+        }
+
         It 'leaves hooks alone for an up-to-date package' {
             $script:outdatedJson = '{}'
 
