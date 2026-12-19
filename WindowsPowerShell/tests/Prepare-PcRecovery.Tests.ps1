@@ -49,10 +49,10 @@ Describe 'Prepare-PcRecovery.ps1' {
                 DirSevenZip = '7zip'; SevenZipVersion = '26.06'; FileSevenZipInstaller = '7z2606-x64.exe'; FileSevenZipExtra = '7z2606-extra.7z'; FileSevenZipBootstrap = '7zr-2606.exe'
                 DirPutty = 'putty'; PuttyVersion = '0.85'; FilePuttyZip = 'putty-0.85.zip'; FilePuttySums = 'putty-0.85-sha256sums.txt'
                 DirWinScp = 'winscp'; WinScpVersion = '6.7.2'; FileWinScpPortable = 'WinSCP-6.7.2-Portable.zip'
-                DirCyberduck = 'cyberduck'; CyberduckVersion = '9.6.0.46406'; FileCyberduckInstaller = 'Cyberduck-Installer-9.6.0.46406.exe'; FileCyberduckDuck = 'duck_9.6.0.46406_amd64.deb'; FileCyberduckDuckRpm = 'duck-9.6.0.46406-1.x86_64.rpm'
+                DirCyberduck = 'cyberduck'; CyberduckVersion = '9.7.0.46636'; FileCyberduckInstaller = 'Cyberduck-Installer-9.7.0.46636.exe'; FileCyberduckDuck = 'duck_9.7.0.46636_amd64.deb'; FileCyberduckDuckRpm = 'duck-9.7.0.46636-1.x86_64.rpm'
                 DirTabby = 'tabby'; TabbyVersion = '1.0.238'; FileTabbyZip = 'tabby-1.0.238-portable-x64.zip'; FileTabbyDeb = 'tabby-1.0.238-linux-x64.deb'; FileTabbyRpm = 'tabby-1.0.238-linux-x64.rpm'
                 DirGolang = 'golang'; GoVersion = '1.27.5'; GoReleased = '2026-12-08'; GoUrlBase = 'https://go.dev/dl/'; FileGoWindows = 'go1.27.5.windows-amd64.zip'; FileGoLinux = 'go1.27.5.linux-amd64.tar.gz'; GoWindowsSha256 = 'd32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847'; GoLinuxSha256 = '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91'
-                DirNodeJs = 'nodejs'; NodeVersion = '26.15.0'; NodeLtsName = 'Lithium'; NodeReleased = '2026-12-07'; NodeUrlBase = 'https://nodejs.org/dist/v26.15.0/'; NodeSumsUrl = 'https://nodejs.org/dist/v26.15.0/SHASUMS256.txt'; FileNodeWindows = 'node-v26.15.0-win-x64.zip'; FileNodeLinux = 'node-v26.15.0-linux-x64.tar.gz'; FileNodeSums = 'SHASUMS256-node-v26.15.0.txt'; NodeWindowsSha256 = '879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53'; NodeLinuxSha256 = 'a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0'
+                DirNodeJs = 'nodejs'; NodeVersion = '26.15.1'; NodeLtsName = 'Lithium'; NodeReleased = '2026-12-17'; NodeUrlBase = 'https://nodejs.org/dist/v26.15.1/'; NodeSumsUrl = 'https://nodejs.org/dist/v26.15.1/SHASUMS256.txt'; FileNodeWindows = 'node-v26.15.1-win-x64.zip'; FileNodeLinux = 'node-v26.15.1-linux-x64.tar.gz'; FileNodeSums = 'SHASUMS256-node-v26.15.1.txt'; NodeWindowsSha256 = 'd2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e'; NodeLinuxSha256 = '1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd'
                 DirTigerVnc = 'tigervnc'; TigerVncVersion = '1.16.2'; TigerVncReleased = '2026-03-26'; TigerVncUrlBase = 'https://sourceforge.net/projects/tigervnc/files/stable/1.16.2/'; FileTigerVncWindows = 'vncviewer64-1.16.2.exe'; FileTigerVncLinux = 'tigervnc-1.16.2.x86_64.tar.gz'; TigerVncViewerSha256 = '58396d99556026da6b906c9ed51ad6cb5c840cc3fb65e53653c52ca5a80bfad9'; TigerVncLinuxSha256 = '5b70c84baefc09a030cfc78315c34ccb55b2a0dde4092b7da67a1962c5f0dea6'
                 DirUltraVnc = 'ultravnc'; UltraVncVersion = '1.8.3.4'; UltraVncReleased = '2026-11-24'; UltraVncUrlBase = 'https://uvnc.eu/download/1800/'; FileUltraVncZip = 'UltraVNC_1834.zip'; FileUltraVncInstaller = 'UltraVNC_1834_x64_Setup.exe'; UltraVncZipSha256 = '9d38bde8c23af5950809948c06910e05fbfc908bd9593118dea060e74470a323'; UltraVncInstallerSha256 = '3efc59a8ceb362813869d27f7839a580e4f18b5297eeb3c95452dcd31d8eedab'
                 DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
@@ -273,12 +273,12 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'wires the stable Clonezilla checksum sidecar' {
-            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-7-amd64.iso' } | Select-Object -First 1
+            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-11-amd64.iso' } | Select-Object -First 1
             $clone.SidecarUrl | Should -Be 'https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT'
-            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-7.txt'
-            $hiren = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.0.iso' } | Select-Object -First 1
-            $hiren.FileName | Should -Be 'HBCD_PE_x64_v2.0.0.iso'
-            $hiren.Url | Should -Be 'https://www.hirensbootcd.org/files/HBCD_PE_x64_v2.0.0.iso'
+            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-11.txt'
+            $hiren = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.2.iso' } | Select-Object -First 1
+            $hiren.FileName | Should -Be 'HBCD_PE_x64_v2.0.2.iso'
+            $hiren.Url | Should -Be 'https://www.hirensbootcd.org/files/HBCD_PE_x64_v2.0.2.iso'
             $hiren.SidecarUrl | Should -BeNullOrEmpty
             $hiren.SidecarName | Should -BeNullOrEmpty
         }
@@ -1153,7 +1153,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $node) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://nodejs\.org/dist/v26\.15\.0/node-v26\.15\.0-(win-x64\.zip|linux-x64\.tar\.gz)$'
+                $row.Url | Should -Match '^https://nodejs\.org/dist/v26\.15\.1/node-v26\.15\.1-(win-x64\.zip|linux-x64\.tar\.gz)$'
                 $row.SidecarUrl | Should -Be $script:NodeSumsUrl
                 $row.SidecarName | Should -Be $script:FileNodeSums
             }
@@ -2159,16 +2159,16 @@ Describe 'Prepare-PcRecovery.ps1' {
             $deb = @($rows | Where-Object { $_.FileName -eq $script:FileCyberduckDuck })[0]
             $rpm = @($rows | Where-Object { $_.FileName -eq $script:FileCyberduckDuckRpm })[0]
             $win.HashKind | Should -Be 'Pinned'
-            $win.Hash | Should -Be '9a66f8fb400feaa5f7f390f9e4100e873f6be06cbf7c61f1651fca8b1f31c930'
+            $win.Hash | Should -Be '0d9dc9e9f45111f616f500d168adda9e1bfffe7db42d1a4b055bfe770acd4781'
             $win.Url | Should -Be ('https://update.cyberduck.io/windows/' + $script:FileCyberduckInstaller)
-            $win.AlternateUrl | Should -Match 'github\.com/iterate-ch/cyberduck/releases/download/release-9-6-0/'
+            $win.AlternateUrl | Should -Match 'github\.com/iterate-ch/cyberduck/releases/download/release-9-7-0/'
             $win.Released | Should -Match 'iterate GmbH'
             $deb.HashKind | Should -Be 'Pinned'
-            $deb.Hash | Should -Be 'b76f3fefdd0756b08e7e3015f46273a73f5cf78bc9f0d83c7d0d6e7e90ea6ca6'
-            $deb.Url | Should -Be ('https://github.com/iterate-ch/cyberduck/releases/download/release-9-6-0/' + $script:FileCyberduckDuck)
+            $deb.Hash | Should -Be 'e1d7e4510bc5329410f1def22f3cdbc99b603b140709ccd2f6f4c4d8401f21a7'
+            $deb.Url | Should -Be ('https://github.com/iterate-ch/cyberduck/releases/download/release-9-7-0/' + $script:FileCyberduckDuck)
             $rpm.HashKind | Should -Be 'Pinned'
-            $rpm.Hash | Should -Be '7731551675755846ec1a502ca2a2cf2a697e30026afe80c29f43ec9e8e090c6d'
-            $rpm.Url | Should -Be ('https://github.com/iterate-ch/cyberduck/releases/download/release-9-6-0/' + $script:FileCyberduckDuckRpm)
+            $rpm.Hash | Should -Be '1e6b8725ce0a009265e161f25f67db872dab5627eafb5dcb2e8b4bd3c71506d5'
+            $rpm.Url | Should -Be ('https://github.com/iterate-ch/cyberduck/releases/download/release-9-7-0/' + $script:FileCyberduckDuckRpm)
             $rpm.Url | Should -Not -Be $deb.Url
         }
 
@@ -2899,7 +2899,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'python').Released | Should -Be 'December 2026'
             (Get-TopicReadmeMeta -Topic '7zip').Released | Should -Be 'November 2026'
             (Get-TopicReadmeMeta -Topic 'golang').Released | Should -Be '2026-12-08'
-            (Get-TopicReadmeMeta -Topic 'nodejs').Released | Should -Be '2026-12-07'
+            (Get-TopicReadmeMeta -Topic 'nodejs').Released | Should -Be '2026-12-17'
             (Get-TopicReadmeMeta -Topic 'tigervnc').Released | Should -Be '2026-03-26'
             (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be '2026-11-24'
             (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be '2013-06-16'
@@ -3292,7 +3292,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'readme'
             $hbcdDir = Join-Path (Join-Path $root 'content') '02-Rescue'
             New-Item -ItemType Directory -Path $hbcdDir -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path $hbcdDir 'HBCD_PE_x64_v2.0.0.iso') -Value 'bytes' -NoNewline
+            Set-Content -LiteralPath (Join-Path $hbcdDir 'HBCD_PE_x64_v2.0.2.iso') -Value 'bytes' -NoNewline
             Mock Invoke-WebText { 'ab' * 32 + '  b.zip' }
             Mock Install-Ventoy { return $true }
             Mock Save-RufusTools { return $true }
@@ -3319,7 +3319,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 return $true
             }
             Mock Save-CatalogContent {
-                $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'content') '02-Rescue') 'HBCD_PE_x64_v2.0.0.iso')] = ('ab' * 32)
+                $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'content') '02-Rescue') 'HBCD_PE_x64_v2.0.2.iso')] = ('ab' * 32)
                 $script:SignedFiles[(Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirVcRedist) $script:FileVcRedistX64)] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation'; FileVersion = '14.52.37029.0'; SignedBy = $true }
                 $fontDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'fonts'
                 New-Item -ItemType Directory -Path $fontDir -Force | Out-Null
@@ -3702,7 +3702,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue
             }
-            $contentText | Should -Match 'HBCD_PE_x64_v2\.0\.0\.iso'
+            $contentText | Should -Match 'HBCD_PE_x64_v2\.0\.2\.iso'
             $contentText | Should -Match 'Windows PE rescue environment'
             $contentText | Should -Match 'Versioned URL'
             $contentText | Should -Match 'SHA-256 \(verified this run\)'
@@ -3725,9 +3725,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText | Should -Match '04-etc\\python\\python-3\.15\.3-embed-amd64\.zip'
             $contentText | Should -Match '04-etc\\golang\\go1\.27\.5\.windows-amd64\.zip'
             $contentText | Should -Match '04-etc\\golang\\go1\.27\.5\.linux-amd64\.tar\.gz'
-            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.15\.0-win-x64\.zip'
-            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.15\.0-linux-x64\.tar\.gz'
-            $contentText | Should -Match 'Checksum file \(shipped alongside\): SHASUMS256-node-v26\.15\.0\.txt'
+            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.15\.1-win-x64\.zip'
+            $contentText | Should -Match '04-etc\\nodejs\\node-v26\.15\.1-linux-x64\.tar\.gz'
+            $contentText | Should -Match 'Checksum file \(shipped alongside\): SHASUMS256-node-v26\.15\.1\.txt'
             $contentText | Should -Match '04-etc\\tigervnc\\vncviewer64-1\.16\.2\.exe'
             $contentText | Should -Match '04-etc\\tigervnc\\tigervnc-1\.16\.2\.x86_64\.tar\.gz'
             $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1834\.zip'
@@ -3774,9 +3774,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $contentText.Contains('SHA-256 (verified this run): ' + ('cd' * 32)) | Should -BeTrue
             }
             $contentText | Should -Match 'Re-verify: GitHub publishes the CI artifact digest'
-            $contentText | Should -Match '04-etc\\cyberduck\\Cyberduck-Installer-9\.6\.0\.46406\.exe'
-            $contentText | Should -Match '04-etc\\cyberduck\\duck_9\.6\.0\.46406_amd64\.deb'
-            $contentText | Should -Match '04-etc\\cyberduck\\duck-9\.6\.0\.46406-1\.x86_64\.rpm'
+            $contentText | Should -Match '04-etc\\cyberduck\\Cyberduck-Installer-9\.7\.0\.46636\.exe'
+            $contentText | Should -Match '04-etc\\cyberduck\\duck_9\.7\.0\.46636_amd64\.deb'
+            $contentText | Should -Match '04-etc\\cyberduck\\duck-9\.7\.0\.46636-1\.x86_64\.rpm'
             $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-portable-x64\.zip'
             $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-linux-x64\.deb'
             $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-linux-x64\.rpm'
@@ -3996,10 +3996,10 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'fmt'
             $dir = Join-Path (Join-Path $root 'content') '02-Rescue'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
-            $file = Join-Path $dir 'HBCD_PE_x64_v2.0.0.iso'
+            $file = Join-Path $dir 'HBCD_PE_x64_v2.0.2.iso'
             Set-Content -LiteralPath $file -Value 'bytes' -NoNewline
             $sha = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.0.iso' } | Select-Object -First 1
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.2.iso' } | Select-Object -First 1
             $script:VerifiedHashes[$file] = $sha
             $block = Format-IsoReadmeEntry -Row $row -Root $root
             $block | Should -Match 'Windows PE rescue environment'
