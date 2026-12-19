@@ -16209,12 +16209,13 @@ function Invoke-AiUpgrade {
 
     # Exit 1 can mean updates exist. An error object or a failed command
     # without JSON cannot confirm which daemons need to be stopped.
+    $global:LASTEXITCODE = -1
     $outdatedJson = @(& npm outdated -g --json @npmPackages 2>$null)
     $outdatedExit = $global:LASTEXITCODE
     $outdatedText = ($outdatedJson -join [Environment]::NewLine).Trim()
     $outdatedData = $null
-    if (-not $outdatedText -and $outdatedExit -ne 0) {
-        Add-DeferredNote -Message "npm updates skipped: npm outdated returned no data (exit $outdatedExit)."
+    if ($outdatedExit -notin @(0, 1) -or (-not $outdatedText -and $outdatedExit -ne 0)) {
+        Add-DeferredNote -Message "npm updates skipped: npm outdated failed (exit $outdatedExit)."
         $runCompleted = $true
         return
     }
@@ -16233,6 +16234,7 @@ function Invoke-AiUpgrade {
     }
     $outdatedPackages = @()
     $nestedOnlyPackages = @()
+    $unconfirmed = @()
     if ($outdatedData) {
         # With package arguments, npm outdated reports every copy of a name in
         # the global tree, including nested ones (e.g. gloomberb's own
@@ -16268,7 +16270,22 @@ function Invoke-AiUpgrade {
         foreach ($name in $npmPackages) {
             $property = $outdatedData.PSObject.Properties[$name]
             if (-not $property) { continue }
-            if (Select-GlobalOutdatedEntry -Entry $property.Value -Name $name) {
+            if ($name -in $hookedNpm -and -not $property.Value) {
+                $unconfirmed += $name
+                continue
+            }
+            $entry = Select-GlobalOutdatedEntry -Entry $property.Value -Name $name
+            if ($entry) {
+                # A package key alone (e.g. an empty object) must not stop a daemon.
+                if ($name -in $hookedNpm) {
+                    $target = $entry.latest
+                    if (-not $target) { $target = $entry.wanted }
+                    if ($target -isnot [string] -or $target -notmatch '^\d+\.\d+\.\d+([-+].+)?$' -or
+                        $target -eq $inventory.Packages[$name]) {
+                        $unconfirmed += $name
+                        continue
+                    }
+                }
                 $outdatedPackages += $name
             }
             else {
@@ -16279,11 +16296,10 @@ function Invoke-AiUpgrade {
     elseif ($outdatedText) {
         # Preserve the usual fallback for packages without disruptive hooks.
         $outdatedPackages = @($npmPackages | Where-Object { $_ -notin $hookedNpm })
-        foreach ($name in $npmPackages) {
-            if ($name -in $hookedNpm) {
-                Add-DeferredNote -Message "$name not updated: could not verify an available update from npm outdated."
-            }
-        }
+        $unconfirmed = @($npmPackages | Where-Object { $_ -in $hookedNpm })
+    }
+    if ($unconfirmed.Count) {
+        Add-DeferredNote -Message "$($unconfirmed -join ', ') not updated: could not verify an available update from npm outdated."
         if (-not $outdatedPackages.Count) {
             $runCompleted = $true
             return

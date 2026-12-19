@@ -750,6 +750,11 @@ Describe 'Invoke-AiUpgrade managed packages' {
 
         It 'never invokes disruptive hooks for <Reason>' -ForEach @(
             @{ Reason = 'invalid JSON'; OutputText = 'unreadable' }
+            @{ Reason = 'missing versions'; OutputText = '{"@hooked/cli":{}}' }
+            @{ Reason = 'a scalar entry'; OutputText = '{"@hooked/cli":true}' }
+            @{ Reason = 'a null entry'; OutputText = '{"@hooked/cli":null}' }
+            @{ Reason = 'an array version'; OutputText = '{"@hooked/cli":{"latest":["2.0.0"]}}' }
+            @{ Reason = 'an unchanged version'; OutputText = '{"@hooked/cli":{"latest":"1.0.0"}}' }
             @{ Reason = 'an error object'; OutputText = '{"error":{"code":"ENOTFOUND"}}' }
             @{ Reason = 'empty output on failure'; OutputText = '' }
         ) {
@@ -760,6 +765,23 @@ Describe 'Invoke-AiUpgrade managed packages' {
             Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
             Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like '>>> npm:*already up to date*' }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like ' - *npm outdated*' }
+        }
+
+        It 'does not run hooks on partial results after an unexpected npm failure' {
+            Mock npm { $global:LASTEXITCODE = 9; $script:outdatedJson } -ParameterFilter { $ArgumentList[0] -eq 'outdated' }
+
+            Invoke-AiUpgrade
+
+            Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
+            Should -Invoke Write-Host -ParameterFilter { $Object -like '*npm outdated failed*9*' }
+        }
+
+        It 'accepts a wanted prerelease without latest' {
+            $script:outdatedJson = '{"@hooked/cli":{"wanted":"1.0.1-beta.1"}}'
+
+            Invoke-AiUpgrade
+
+            $script:hookOrder | Should -Be @('pre', 'npm', 'post')
         }
 
         It 'leaves hooks alone for an up-to-date package' {
