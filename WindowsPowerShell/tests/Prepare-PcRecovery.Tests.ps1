@@ -4564,6 +4564,28 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:startArgs | Should -Contain '8080'
         }
 
+        It 'stops a Linux-started llamafile that never answered even with --keep-server' {
+            $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            $bash = ''
+            if ($git) { $bash = Join-Path (Split-Path -Parent (Split-Path -Parent $git.Source)) 'bin\bash.exe' }
+            if (-not $bash -or -not (Test-Path -LiteralPath $bash)) { Set-ItResult -Skipped -Because 'Git Bash was not found'; return }
+            $sh = (Get-PiLocalShText).Replace("`r`n", "`n")
+            $fn = [regex]::Match($sh, '(?ms)^cleanup\(\) \{.*?^\}').Value
+            $fn | Should -Not -BeNullOrEmpty
+            $probe = $fn + "`n" + @'
+kill() { printf 'killed '; }
+wait() { :; }
+keep_server=1; server_pid=99; server_ready=0; cleanup
+keep_server=1; server_pid=99; server_ready=1; cleanup
+'@
+            $file = Join-Path $TestDrive 'cleanup.sh'
+            [IO.File]::WriteAllText($file, $probe, [Text.UTF8Encoding]::new($false))
+            $output = (& $bash $file 2>&1 | Out-String).Trim()
+            $output | Should -Match '^killed Stopped the llamafile server\.'
+            $output | Should -Match 'llamafile server left running: kill 99$'
+            $sh | Should -Match '(?m)^    done\n    server_ready=1$'
+        }
+
         It 'keeps the API key off the Linux command line and accepts comma-separated --ports' {
             $sh = Get-PiLocalShText
             $sh | Should -Match 'curl -fsS --max-time "\$timeout" -H @-'

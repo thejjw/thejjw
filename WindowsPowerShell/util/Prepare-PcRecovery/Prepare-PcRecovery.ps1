@@ -4299,7 +4299,7 @@ base_url=''; model=''; api_key="${PI_LOCAL_API_KEY:-}"; context=0
 start_model=''; engine=''; start_timeout=900; keep_server=0
 pi_bin=''; data_dir=''; ports="$DEFAULT_PORTS"; no_launch=0
 lf_args=(); pi_args=()
-server_pid=''
+server_pid=''; server_ready=0
 
 # Prints an error and exits 1.
 die() { printf 'pi-local: %s\n' "$*" >&2; exit 1; }
@@ -4421,11 +4421,12 @@ is_local_host() {
 # Escapes a string for a JSON literal.
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
-# Stops a server this script started, unless --keep-server (runs from trap EXIT).
+# Stops a server this script started, unless --keep-server and it answered
+# (a server that never became ready is always stopped). Runs from trap EXIT.
 # shellcheck disable=SC2329
 cleanup() {
     if [ -n "$server_pid" ]; then
-        if [ "$keep_server" = 1 ]; then
+        if [ "$keep_server" = 1 ] && [ "$server_ready" = 1 ]; then
             printf 'llamafile server left running: kill %s\n' "$server_pid"
         else
             kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
@@ -4553,6 +4554,7 @@ if [ -n "$start_model" ]; then
         [ "$waited" -lt "$start_timeout" ] || die "llamafile did not answer within $start_timeout seconds; see $log"
         sleep 2; waited=$((waited + 2))
     done
+    server_ready=1
 elif [ -n "$base_url" ]; then
     base_url=$(normalize_url "$base_url")
     # A server on the local network skips any proxy too (pi and the probe alike).
