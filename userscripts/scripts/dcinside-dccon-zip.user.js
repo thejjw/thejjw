@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.11
+// @version      1.0.12
 // @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
@@ -372,7 +372,8 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     });
 
     if (!items.length) throw new Error("No dccon images in package");
-    return { title, packageIdx: "", items };
+    const packageIdx = doc.querySelector("#dcconPop")?.dataset.packageIdx;
+    return { title, packageIdx, items };
   }
 
   /** Fetches the full series list for a dccon code. */
@@ -498,7 +499,8 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
         zip.file(uniqueEntryName(file.name, usedNames), file.data);
       }
       const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
-      const zipName = sanitizeName(pkg.title, "dccon") + "_" + timestampSuffix(new Date()) + ".zip";
+      const prefix = /^\d+$/.test(pkg.packageIdx) ? "[dccon-" + pkg.packageIdx + "] " : "[dccon] ";
+      const zipName = prefix + sanitizeName(pkg.title, "dccon") + "_" + timestampSuffix(new Date()) + ".zip";
       debug("zip", zipName, blob.size, blob.type, files.length, activation());
       triggerDownload(blob, zipName);
       button.textContent = "ZIP";

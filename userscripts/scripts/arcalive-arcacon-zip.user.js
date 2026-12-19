@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Arca Live Arcacon Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Download an Arcacon series as a ZIP from posts, comments or its store page.
 // @author       thejjw
 // @match        https://arca.live/b/*
@@ -49,11 +49,14 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
 
   // Comment IDs identify individual icons; Arca resolves them to the current store page.
   async function getSeries(path) {
-    if (path === location.pathname) return document;
+    if (path === location.pathname) return { doc: document, storeId: path.split('/')[2] };
     const response = await fetch(new URL(path, location.origin));
-    if (new URL(response.url).pathname === '/u/login') throw new Error('Sign in to Arca Live, then retry ZIP');
+    const pathname = new URL(response.url).pathname;
+    if (pathname === '/u/login') throw new Error('Sign in to Arca Live, then retry ZIP');
     if (!response.ok) throw new Error('Arcacon store HTTP ' + response.status);
-    return new DOMParser().parseFromString(await response.text(), 'text/html');
+    const storeId = /^\/e\/(\d+)\/?$/.exec(pathname)?.[1];
+    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    return { doc, storeId };
   }
 
   // Use the actual media, not video posters or thumbnail variants. Keep signed URL parameters.
@@ -118,7 +121,7 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     button.disabled = true;
     button.textContent = 'ZIP ...';
     try {
-      const doc = await getSeries(path);
+      const { doc, storeId } = await getSeries(path);
       const icons = doc.querySelectorAll(SERIES + ' :is(img,video).emoticon');
       if (!icons.length) throw new Error('No icons found on the Arcacon store page');
       const title = doc.querySelector('.emoticon-header .emoticon-info .title')?.textContent;
@@ -146,7 +149,8 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
       files.forEach((file, i) => zip.file(String(i + 1).padStart(width, '0') + '.' + file.ext, file.bytes));
       const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
       const a = document.createElementNS('http://www.w3.org/1999/xhtml', 'a');
-      a.download = sanitizeName(title, 'arcacon') + '_' + timestampSuffix(new Date()) + '.zip';
+      const prefix = storeId ? '[arcacon-' + storeId + '] ' : '[arcacon] ';
+      a.download = prefix + sanitizeName(title, 'arcacon') + '_' + timestampSuffix(new Date()) + '.zip';
       const url = URL.createObjectURL(blob);
       a.href = url;
       a.dispatchEvent(new MouseEvent('click'));
