@@ -14173,7 +14173,9 @@ function Get-PaseoInstallState {
         $status = Invoke-PaseoCliJson -Shim $npmShim -Arguments @('daemon', 'status')
         # not_ready is transitional. Never infer ownership from a missing
         # field or cast a string such as "false" to a PowerShell boolean.
-        if ($status.ExitCode -eq 0 -and $status.Data.localDaemon -is [string] -and
+        # PowerShell also exposes a singleton array's element properties.
+        if ($status.ExitCode -eq 0 -and $status.Data -is [System.Management.Automation.PSCustomObject] -and
+            $status.Data.localDaemon -is [string] -and
             $status.Data.localDaemon -in @('running', 'stopped') -and
             $status.Data.desktopManaged -is [bool]) {
             $daemonRunning = $status.Data.localDaemon -eq 'running'
@@ -14528,7 +14530,8 @@ function Invoke-PaseoPreUpgrade {
         # Paseo's full lifecycle set (protocol AGENT_LIFECYCLE_STATUSES). 'closed'
         # is a persisted agent with no live runtime, which 'ls -a' lists; an
         # unknown future status still defers the update.
-        if ($agent.status -isnot [string] -or $agent.status -notin @('initializing', 'idle', 'running', 'error', 'closed')) {
+        if ($agent -isnot [System.Management.Automation.PSCustomObject] -or
+            $agent.status -isnot [string] -or $agent.status -notin @('initializing', 'idle', 'running', 'error', 'closed')) {
             $known = $false
             break
         }

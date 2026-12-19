@@ -184,6 +184,14 @@ Describe 'Get-PaseoInstallState' {
         (Get-PaseoInstallState).DaemonStateKnown | Should -BeFalse
     }
 
+    It 'rejects a singleton array even if its element looks like a stopped daemon' {
+        Mock Invoke-PaseoCliJson {
+            [pscustomobject]@{ ExitCode = 0; Data = @([pscustomobject]@{ localDaemon = 'stopped'; desktopManaged = $false }) }
+        }
+
+        (Get-PaseoInstallState).DaemonStateKnown | Should -BeFalse
+    }
+
     It 'recognizes a successful stopped response' {
         Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = [pscustomobject]@{ localDaemon = 'stopped'; desktopManaged = $false } } }
 
@@ -560,6 +568,7 @@ Describe 'Invoke-PaseoPreUpgrade' {
         @{ Json = '{"error":"unavailable"}' }
         @{ Json = '[{"status":"idle"},{}]' }
         @{ Json = '[null]' }
+        @{ Json = '[[{"status":"idle"}]]' }
         @{ Json = '[{"status":"unknown"}]' }
         @{ Json = '[{"shortId":"a1","status":"initializing"}]' }
     ) {
@@ -609,8 +618,12 @@ Describe 'Invoke-PaseoPreUpgrade' {
         (Invoke-PaseoPreUpgrade).Proceed | Should -BeFalse
     }
 
-    It 'proceeds without touching a stopped or app-managed daemon' {
-        Mock Get-PaseoInstallState { New-PaseoState @{ NpmShim = 'C:\npm\paseo.cmd'; DaemonRunning = $true; DaemonDesktopManaged = $true } }
+    It 'proceeds without touching a <Reason> daemon' -ForEach @(
+        @{ Reason = 'stopped'; Running = $false; Managed = $false }
+        @{ Reason = 'desktop-managed'; Running = $true; Managed = $true }
+    ) {
+        $script:daemon = New-PaseoState @{ NpmShim = 'C:\npm\paseo.cmd'; DaemonRunning = $Running; DaemonDesktopManaged = $Managed }
+        Mock Get-PaseoInstallState { $script:daemon }
 
         $result = Invoke-PaseoPreUpgrade
 
