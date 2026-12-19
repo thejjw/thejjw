@@ -238,8 +238,11 @@ try {
     $headers = @(Get-ChildItem -LiteralPath $capture -Filter 'request-*.headers' | Sort-Object LastWriteTime | Select-Object -Last 1)
     $authOk = ($headers.Count -eq 1) -and ([IO.File]::ReadAllText($headers[0].FullName) -match '(?m)^Authorization: Bearer smoke-key-123')
     Write-Check '-BaseUrl host:port and -ApiKey reach the server' (($r.Exit -eq 0) -and $authOk) $r.Out
-    $leak = @(Get-ChildItem -LiteralPath (Join-Path $piDir 'pi-data') -Recurse -File -Include '*.json', '*.jsonl' -ErrorAction SilentlyContinue | Select-String -SimpleMatch 'smoke-key-123' -List)
-    Write-Check 'the API key is not written under pi-data' ($leak.Count -eq 0) ($leak | ForEach-Object { $_.Path })
+    # Search every settings and session file; an empty list would prove nothing.
+    $dataFiles = @(Get-ChildItem -LiteralPath (Join-Path $piDir 'pi-data') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.json', '.jsonl' })
+    $haveModels = @($dataFiles | Where-Object { $_.FullName -like '*\agent\models.json' }).Count -eq 1
+    $leak = @($dataFiles | Select-String -SimpleMatch 'smoke-key-123' -List)
+    Write-Check 'the API key is not written under pi-data' ($haveModels -and $leak.Count -eq 0) ("files searched: $($dataFiles.Count); found in: " + (($leak | ForEach-Object { $_.Path }) -join ', '))
 
     # 3. Bad -BaseUrl fails cleanly.
     $r = Invoke-Hidden -File $helper -Arguments @('-BaseUrl', 'http://127.0.0.1:1/v1', '--version') -OutBase (Join-Path $work 'run3') -StdIn $empty
