@@ -100,6 +100,11 @@ $_NrdInternal = @{
   tool call -- they hang without a TTY.
 * If invoking `git`, `npm`, `dotnet`, or other cross-platform CLIs, those are
   fine as-is.
+* Your shell may already be elevated (e.g. over SSH). If so, prefer the
+  PowerShell profile's `Invoke-Unelevated` (alias `unelevated`) when available
+  for routine builds, tests, package installs, and third-party scripts. Retry
+  directly in the elevated shell only after confirming that the command
+  failed because it needs administrator rights.
 
 ## Task Scope and Consent
 
