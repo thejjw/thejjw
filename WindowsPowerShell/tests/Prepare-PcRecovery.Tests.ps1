@@ -4488,7 +4488,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $body = $invoke.Body.Extent.Text
             $body | Should -Match "'PI_LOCAL_API_KEY', 'NO_PROXY', 'no_proxy'\)\) \{ \`$saved\[\`$name\]"
             $body | Should -Match "\`$bypass = '127.0.0.1,localhost,::1'"
-            $body | Should -Match 'if \(\(Test-LocalHost \$serverHost\)'
+            $body.Contains("if ((Test-LocalHost `$serverHost) -and ((`$bypass -split ',') -notcontains `$serverHost))") | Should -BeTrue
+            # The -NoLaunch command prints the same bypass list the live run uses.
+            $body | Should -Match "NO_PROXY='\{2\}'.*\`$noProxyValue\)"
             $sh = Get-PiLocalShText
             $sh | Should -Match 'export NO_PROXY="127\.0\.0\.1,localhost,::1\$\{NO_PROXY:\+,\$NO_PROXY\}"'
             $sh | Should -Match 'export no_proxy="127\.0\.0\.1,localhost,::1\$\{no_proxy:\+,\$no_proxy\}"'
@@ -4526,12 +4528,20 @@ Describe 'Prepare-PcRecovery.ps1' {
             $sh = (Get-PiLocalShText).Replace("`r`n", "`n")
             $fn = [regex]::Match($sh, '(?ms)^is_local_host\(\) \{.*?^\}').Value
             $fn | Should -Not -BeNullOrEmpty
-            $probe = $fn + "`n" + 'for h in localhost 127.0.0.1 10.1.2.3 172.16.0.1 192.168.1.20 169.254.1.1 "[::1]" gpu-box gpu-box.local 8.8.8.8 172.32.0.1 api.example.com "[2001:db8::1]"; do if is_local_host "$h"; then printf "%s=1 " "$h"; else printf "%s=0 " "$h"; fi; done' + "`n"
+            $probe = $fn + "`n" + 'for h in localhost 127.0.0.1 10.1.2.3 172.16.0.1 192.168.1.20 169.254.1.1 "[::1]" gpu-box gpu-box.local 8.8.8.8 172.32.0.1 api.example.com "[2001:db8::1]" 10.example.com; do if is_local_host "$h"; then printf "%s=1 " "$h"; else printf "%s=0 " "$h"; fi; done' + "`n"
             $file = Join-Path $TestDrive 'local-host.sh'
             [IO.File]::WriteAllText($file, $probe, [Text.UTF8Encoding]::new($false))
             $output = (& $bash $file 2>&1 | Out-String).Trim()
-            $output | Should -Be 'localhost=1 127.0.0.1=1 10.1.2.3=1 172.16.0.1=1 192.168.1.20=1 169.254.1.1=1 [::1]=1 gpu-box=1 gpu-box.local=1 8.8.8.8=0 172.32.0.1=0 api.example.com=0 [2001:db8::1]=0'
+            $output | Should -Be 'localhost=1 127.0.0.1=1 10.1.2.3=1 172.16.0.1=1 192.168.1.20=1 169.254.1.1=1 [::1]=1 gpu-box=1 gpu-box.local=1 8.8.8.8=0 172.32.0.1=0 api.example.com=0 [2001:db8::1]=0 10.example.com=0'
             $sh | Should -Match 'if is_local_host "\$server_host"; then'
+            # Host parsing: ports stripped, bare [IPv6] kept whole.
+            $parse = [regex]::Match($sh, '(?ms)^    server_host=\$\{base_url#\*://\}.*?^    esac').Value
+            $parse | Should -Not -BeNullOrEmpty
+            $hostProbe = 'for base_url in http://192.168.1.20:8080/v1 http://gpu-box/v1 "http://[fe80::1]/v1" "http://[fe80::1]:8080/v1"; do' + "`n" + $parse + "`n" + 'printf "%s " "$server_host"; done' + "`n"
+            $hostFile = Join-Path $TestDrive 'host-parse.sh'
+            [IO.File]::WriteAllText($hostFile, $hostProbe, [Text.UTF8Encoding]::new($false))
+            (& $bash $hostFile 2>&1 | Out-String).Trim() | Should -Be '192.168.1.20 gpu-box [fe80::1] [fe80::1]'
+            $sh | Should -Match "NO_PROXY='%s' no_proxy='%s'"
         }
 
         It 'quotes llamafile arguments that contain spaces' {

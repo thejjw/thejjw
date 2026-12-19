@@ -4186,9 +4186,15 @@ function Invoke-PiLocal {
         }
         if (-not $keyValue) { $keyValue = 'none' }
         Write-Host ("Model: {0} (context {1} tokens); pi data: {2}" -f $piModel, $context, $data)
+        # Loopback and a local-network server skip any proxy (pi honors HTTP(S)_PROXY).
+        $bypass = '127.0.0.1,localhost,::1'
+        $serverHost = ([Uri]$endpoint.BaseUrl).Host
+        if ((Test-LocalHost $serverHost) -and (($bypass -split ',') -notcontains $serverHost)) { $bypass = $bypass + ',' + $serverHost }
+        $noProxyValue = $bypass
+        if ($env:NO_PROXY) { $noProxyValue = $bypass + ',' + $env:NO_PROXY }
         if ($NoLaunch) {
             Write-Host 'Run pi with:'
-            Write-Host ("  `$env:PI_OFFLINE='1'; `$env:NO_PROXY='127.0.0.1,localhost,::1'; `$env:PI_CODING_AGENT_DIR='{0}'; `$env:PI_CODING_AGENT_SESSION_DIR='{1}'; `$env:PI_LOCAL_API_KEY='<key or none>'" -f $agentDir, $sessionDir)
+            Write-Host ("  `$env:PI_OFFLINE='1'; `$env:NO_PROXY='{2}'; `$env:PI_CODING_AGENT_DIR='{0}'; `$env:PI_CODING_AGENT_SESSION_DIR='{1}'; `$env:PI_LOCAL_API_KEY='<key or none>'" -f $agentDir, $sessionDir, $noProxyValue)
             Write-Host ("  & '{0}' --model {1}" -f $exe, $piModel)
             if ($server) { Write-Host ("Server left running: Stop-Process -Id {0}" -f $server.Process.Id); $server = $null }
             $script:PiExitCode = 0
@@ -4197,10 +4203,7 @@ function Invoke-PiLocal {
         $saved = @{}
         foreach ($name in @('PI_OFFLINE', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'PI_LOCAL_API_KEY', 'NO_PROXY', 'no_proxy')) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
         try {
-            # pi honors HTTP(S)_PROXY: keep loopback servers (and their prompts) off any proxy.
-            $bypass = '127.0.0.1,localhost,::1'
-            $serverHost = ([Uri]$endpoint.BaseUrl).Host
-            if ((Test-LocalHost $serverHost) -and $bypass -notmatch [regex]::Escape($serverHost)) { $bypass = $bypass + ',' + $serverHost }
+            # pi honors HTTP(S)_PROXY: keep local servers (and their prompts) off any proxy.
             foreach ($name in @('NO_PROXY', 'no_proxy')) {
                 $current = [Environment]::GetEnvironmentVariable($name, 'Process')
                 $value = $bypass
@@ -4398,8 +4401,14 @@ model_alias() {
 # Succeeds for loopback and local-network hosts (private or link-local IPs,
 # names without dots, .local/.lan/.internal/.home.arpa); these skip any proxy.
 is_local_host() {
+    if [[ $1 =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+        case "$1" in
+            127.*|10.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+            *) return 1 ;;
+        esac
+    fi
     case "$1" in
-        localhost|127.*|10.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+        localhost) return 0 ;;
         *.local|*.lan|*.internal|*.home.arpa) return 0 ;;
         '[::1]'|'[fe80:'*|'[fc'*|'[fd'*) return 0 ;;
         *.*|*:*|'['*) return 1 ;;
@@ -4545,7 +4554,10 @@ if [ -n "$start_model" ]; then
 elif [ -n "$base_url" ]; then
     base_url=$(normalize_url "$base_url")
     # A server on the local network skips any proxy too (pi and the probe alike).
-    server_host=${base_url#*://}; server_host=${server_host%%/*}; server_host=${server_host%:*}
+    server_host=${base_url#*://}; server_host=${server_host%%/*}
+    case "$server_host" in
+        '['*']:'*|[!\[]*:*) server_host=${server_host%:*} ;;   # strip a port, keep bare [IPv6]
+    esac
     if is_local_host "$server_host"; then
         export NO_PROXY="$server_host,$NO_PROXY" no_proxy="$server_host,$no_proxy"
     fi
@@ -4611,7 +4623,7 @@ EOF
 printf 'Model: local/%s (context %s tokens); pi data: %s\n' "$model" "$context" "$data_dir"
 if [ "$no_launch" = 1 ]; then
     printf 'Run pi with:\n'
-    printf "  PI_OFFLINE=1 NO_PROXY=127.0.0.1,localhost,::1 PI_CODING_AGENT_DIR='%s' PI_CODING_AGENT_SESSION_DIR='%s' PI_LOCAL_API_KEY='<key or none>' '%s' --model 'local/%s'\n" "$agent_dir" "$session_dir" "$pi_bin" "$model"
+    printf "  PI_OFFLINE=1 NO_PROXY='%s' no_proxy='%s' PI_CODING_AGENT_DIR='%s' PI_CODING_AGENT_SESSION_DIR='%s' PI_LOCAL_API_KEY='<key or none>' '%s' --model 'local/%s'\n" "$NO_PROXY" "$no_proxy" "$agent_dir" "$session_dir" "$pi_bin" "$model"
     if [ -n "$server_pid" ]; then keep_server=1; fi
     exit 0
 fi
