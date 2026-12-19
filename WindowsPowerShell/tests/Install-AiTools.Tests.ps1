@@ -797,7 +797,7 @@ Describe 'Install-AiTools REA toolchain' {
 
         . ([scriptblock]::Create((Get-ProfileFunctionText 'Get-JdkInstallation')))
         . ([scriptblock]::Create((Get-ProfileFunctionText 'Install-ReaToolchain')))
-        . ([scriptblock]::Create((Get-ProfileFunctionText 'Set-UserEnvironmentValue')))
+        function Set-UserEnvironmentValue { param($Name, $Value) }
         . ([scriptblock]::Create($configAst.Extent.Text))
 
         $script:originalReaConfig = $_AiToolsInternal
@@ -845,9 +845,7 @@ Describe 'Install-AiTools REA toolchain' {
     AfterAll {
         foreach ($name in $script:reaEnvNames) {
             $backup = $script:reaEnvBackup[$name]
-            if ([Environment]::GetEnvironmentVariable($name, 'User') -ne $backup.User) {
-                [Environment]::SetEnvironmentVariable($name, $backup.User, 'User')
-            }
+            [Environment]::GetEnvironmentVariable($name, 'User') | Should -BeExactly $backup.User
             if ([Environment]::GetEnvironmentVariable($name, 'Process') -ne $backup.Process) {
                 [Environment]::SetEnvironmentVariable($name, $backup.Process, 'Process')
             }
@@ -1140,20 +1138,21 @@ Describe 'Set-UserEnvironmentValue' {
                 $node.Name -eq 'Set-UserEnvironmentValue'
         }, $true)
         if (-not $setterAst) { throw 'Could not load Set-UserEnvironmentValue from the profile.' }
-        . ([scriptblock]::Create($setterAst.Extent.Text))
-
-        $script:envTestName = 'OMP_PROFILE_ENV_TEST'
+        # Inspect the static .NET calls without executing registry writes.
+        $script:setterCalls = $setterAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                $node.Member.Value -eq 'SetEnvironmentVariable'
+        }, $true)
     }
 
-    AfterAll {
-        [Environment]::SetEnvironmentVariable($script:envTestName, $null, 'User')
-        [Environment]::SetEnvironmentVariable($script:envTestName, $null, 'Process')
-    }
-
-    It 'writes the value to the user scope and to the current process' {
-        Set-UserEnvironmentValue -Name $script:envTestName -Value 'probe'
-
-        [Environment]::GetEnvironmentVariable($script:envTestName, 'User') | Should -Be 'probe'
-        [Environment]::GetEnvironmentVariable($script:envTestName, 'Process') | Should -Be 'probe'
+    It 'targets the user scope and the current process' {
+        $script:setterCalls.Count | Should -Be 2
+        foreach ($call in $script:setterCalls) {
+            $call.Expression.Extent.Text | Should -Be '[Environment]'
+            $call.Arguments[0].Extent.Text | Should -Be '$Name'
+            $call.Arguments[1].Extent.Text | Should -Be '$Value'
+        }
+        @($script:setterCalls | ForEach-Object { $_.Arguments[2].Value }) | Should -Be @('User', 'Process')
     }
 }

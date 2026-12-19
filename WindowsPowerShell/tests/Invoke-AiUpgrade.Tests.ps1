@@ -20,6 +20,7 @@ Describe 'Invoke-AiUpgrade managed packages' {
             . ([scriptblock]::Create($functionAst.Extent.Text))
         }
 
+        $script:cleanup = ${function:Remove-NpmRetiredPackageDir}
         function npm {
             param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList)
         }
@@ -84,6 +85,8 @@ Describe 'Invoke-AiUpgrade managed packages' {
 
         Mock Write-Host {}
         Mock Write-Warning {}
+        # Only the cleanup tests below supply a disposable root explicitly.
+        Mock Remove-NpmRetiredPackageDir {}
         Mock Test-IsAdministrator { return $false }
         Mock Get-Command {
             if ($Name -in @('npm', 'winget')) { return [pscustomobject]@{ Name = $Name } }
@@ -624,7 +627,7 @@ Describe 'Invoke-AiUpgrade managed packages' {
 
             $lock = [System.IO.File]::Open((Join-Path $retiredInUse 'payload.bin'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
             try {
-                Remove-NpmRetiredPackageDir -NpmRoot $root
+                & $script:cleanup -NpmRoot $root
             }
             finally {
                 $lock.Dispose()
@@ -651,7 +654,7 @@ Describe 'Invoke-AiUpgrade managed packages' {
         New-Item -ItemType Directory -Path $root -Force | Out-Null
         Mock Get-ChildItem { throw 'enumeration exploded' }
         try {
-            { Remove-NpmRetiredPackageDir -NpmRoot $root } | Should -Not -Throw
+            { & $script:cleanup -NpmRoot $root } | Should -Not -Throw
         }
         finally {
             Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
