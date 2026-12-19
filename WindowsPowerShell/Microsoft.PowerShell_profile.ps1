@@ -15123,6 +15123,8 @@ function Install-AiTools {
 
         # Keep npm defaults grouped here so additional setup can be added later.
         function Set-NpmConfiguration {
+            # On 5.1 redirected npm warnings must not abort the remaining installers.
+            $ErrorActionPreference = 'Continue'
             & npm config set fund false
         }
 
@@ -15160,7 +15162,7 @@ function Install-AiTools {
             else {
                 $npmArgs = @('install', '-g') + $missingNpmPackages
                 Write-Host "Installing missing npm packages: $($missingNpmPackages -join ', ')" -ForegroundColor Cyan
-                & npm @npmArgs
+                & { $ErrorActionPreference = 'Continue'; & npm @npmArgs }
                 $npmInstallExitCode = $LASTEXITCODE
                 if ($npmInstallExitCode -ne 0) {
                     Write-Warning "npm install failed with exit code $npmInstallExitCode for: $($missingNpmPackages -join ', ')"
@@ -15241,7 +15243,7 @@ try { irm '__URL__' | iex } catch {
                 & powershell -NoProfile -ExecutionPolicy ByPass -EncodedCommand $encoded
                 if ($LASTEXITCODE -eq 448) {
                     Write-Host "codex installer hit an untrusted mount point; falling back to 'npm install -g @openai/codex'..." -ForegroundColor Yellow
-                    & npm install -g '@openai/codex'
+                    & { $ErrorActionPreference = 'Continue'; & npm install -g '@openai/codex' }
                     if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to install @openai/codex with npm exit code $LASTEXITCODE." }
                 } elseif ($LASTEXITCODE -ne 0) {
                     Write-Host "Failed to install codex: installer exited with code $LASTEXITCODE" -ForegroundColor Red
@@ -15262,7 +15264,7 @@ try { irm '__URL__' | iex } catch {
         # and the native `opencode upgrade` command works as upstream intended.
         if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
             Write-Host "opencode CLI not found; installing via 'npm install -g @opencode/cli'..." -ForegroundColor Yellow
-            & npm install -g '@opencode/cli'
+            & { $ErrorActionPreference = 'Continue'; & npm install -g '@opencode/cli' }
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning "Failed to install @opencode/cli with npm exit code $LASTEXITCODE."
             }

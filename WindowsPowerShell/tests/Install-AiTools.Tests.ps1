@@ -484,6 +484,23 @@ Describe 'Install-AiTools npm packages' {
         ($script:printed.Count - 1) | Should -BeGreaterThan $wallTime
     }
 
+    It 'reaches Paseo despite redirected npm setup warnings under Stop' {
+        $shim = Join-Path $TestDrive 'fake-npm.cmd'
+        [IO.File]::WriteAllLines($shim, [string[]]@(
+            '@echo off', 'echo npm warning %1 1>&2',
+            'if "%1"=="ls" echo {"dependencies":{}}', 'exit /b 0'
+        ), [Text.Encoding]::ASCII)
+        Set-Alias -Name npm -Value $shim -Scope Local
+        Mock Get-Command {
+            if ($Name -in @('winget', 'git', 'npm')) { return [pscustomobject]@{ Name = $Name } }
+        }
+        Mock Install-PaseoCli {}
+
+        Install-AiTools -Auto -ErrorAction Stop 2>&1 | Out-Null
+
+        Should -Invoke Install-PaseoCli -Times 1 -Exactly
+    }
+
     It 'repairs command shim paths before using winget and npm' {
         $script:inventoryResponses.Enqueue([pscustomobject]@{
             ExitCode = 0
