@@ -3562,7 +3562,8 @@ FILES
   pi-local.ps1  Windows helper: finds or starts a server, writes pi's model
               settings, and runs pi (see QUICK START - WINDOWS).
   pi-local.cmd  The same helper for cmd.exe or a double-click.
-  pi-local.sh   Linux helper (bash; needs curl or wget, tar, and sha256sum).
+  pi-local.sh   Linux helper (bash; needs curl or wget, tar, and sha256sum,
+              shasum, or openssl).
   models.example.json
               Template for MANUAL SETUP.
   pi-data\    Created by the helpers on first use: pi settings (agent\),
@@ -3585,7 +3586,8 @@ QUICK START - WINDOWS (PowerShell, from this folder)
   8000, 1234 (LM Studio), 9931 (llama.cpp router), 11434 (Ollama), 5000,
   5001, and 3000, then every other listening loopback port. A port counts
   only when GET /v1/models returns a model list; -Ports 8090,8091 replaces
-  the fixed list.
+  the fixed list. The scan never sends -ApiKey, so a server that needs a
+  key must be named with -BaseUrl.
 
   A server on another machine:
     .\pi-local.ps1 -BaseUrl http://192.168.1.20:8080/v1 -ContextWindow 32768
@@ -3598,7 +3600,7 @@ QUICK START - WINDOWS (PowerShell, from this folder)
   off); in a PowerShell session put -- before short ones:
     .\pi-local.ps1 -- -p "Your question"
   When scripts are blocked, use pi-local.cmd with the same options (long pi
-  options only), or:
+  options only; -LlamafileArgs works only from a PowerShell session), or:
     powershell -NoProfile -ExecutionPolicy Bypass -File .\pi-local.ps1
   -Model <id> picks one of several served models; -NoLaunch prepares
   everything and prints the pi command instead of running it.
@@ -3639,8 +3641,8 @@ RUNNING FROM ANOTHER LOCATION
   - -DataDir <folder> (Linux: --data-dir) moves settings, sessions, and the
     extracted program, for example off a read-only stick or to share one
     setup between copies. Without it the helper uses pi-data beside itself,
-    and %TEMP%\pi-local-data (Linux: $TMPDIR/pi-local-data-$USER, /tmp when
-    TMPDIR is unset) when that folder is not writable.
+    and %TEMP%\pi-local-data (Linux: a private $TMPDIR/pi-local-data-<uid>,
+    /tmp when TMPDIR is unset) when that folder is not writable.
   - pi already extracted somewhere? -PiExe C:\path\pi.exe (Linux: --pi).
 
 MANUAL SETUP (without the helpers)
@@ -3814,7 +3816,8 @@ param(
     # Folder for pi settings, sessions, and the extracted program.
     [string]$DataDir = '',
     # Ports to probe instead of the built-in list (the listening-port scan still follows).
-    [int[]]$Ports = @(),
+    # Strings, so "8090,8091" also works through pi-local.cmd (powershell -File).
+    [string[]]$Ports = @(),
     # Set everything up and print the pi command instead of running it.
     [switch]$NoLaunch,
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -3888,6 +3891,18 @@ function Get-ListeningPorts {
 }
 
 # Probes candidate loopback ports in order and returns the first endpoint that answers.
+# Parses -Ports values ("8090,8091", "8090 8091", or an array) into port numbers; throws on junk.
+function ConvertTo-PortList([string[]]$Values) {
+    $result = @()
+    foreach ($part in (($Values -join ',') -split '[,;\s]+')) {
+        if (-not $part) { continue }
+        $n = 0
+        if (-not [int]::TryParse($part, [ref]$n) -or $n -lt 1 -or $n -gt 65535) { throw "-Ports: '$part' is not a port number." }
+        $result += $n
+    }
+    return ,$result
+}
+
 function Find-LocalEndpoint([int[]]$Candidates, [string]$Key = '') {
     $tried = @()
     $order = @($Candidates)
@@ -3983,6 +3998,8 @@ function Resolve-PiExe([string]$Requested, [string]$ScriptDir, [string]$Data) {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
     if (-not (Test-Path -LiteralPath (Join-Path $stage 'pi.exe') -PathType Leaf)) { throw "$zip has no pi.exe at its top level." }
+    # A folder without pi.exe (quarantined or deleted by hand) would swallow the move.
+    if (Test-Path -LiteralPath $programDir) { Remove-Item -LiteralPath $programDir -Recurse -Force }
     Move-Item -LiteralPath $stage -Destination $programDir
     return $exe
 }
@@ -4088,11 +4105,12 @@ function Invoke-PiLocal {
             if (-not $endpoint) { throw "$base/models did not return a model list. Check the URL (it usually ends in /v1) and -ApiKey." }
         } else {
             $candidates = $script:DefaultPorts
-            if ($Ports.Count -gt 0) { $candidates = $Ports }
+            if ($Ports.Count -gt 0) { $candidates = ConvertTo-PortList $Ports }
             Write-Host ("Looking for an OpenAI-compatible server on 127.0.0.1 (ports {0}, then other listening ports) ..." -f ($candidates -join ', '))
-            $endpoint = Find-LocalEndpoint -Candidates $candidates -Key $ApiKey
+            # The scan never sends -ApiKey: unrelated programs listen on these ports.
+            $endpoint = Find-LocalEndpoint -Candidates $candidates -Key ''
             if (-not $endpoint) {
-                throw 'No OpenAI-compatible server found on 127.0.0.1. Start one (for example: .\pi-local.ps1 -StartLlamafile Bonsai-8B.llamafile), or pass -BaseUrl for a server elsewhere.'
+                throw 'No OpenAI-compatible server found on 127.0.0.1. Start one (for example: .\pi-local.ps1 -StartLlamafile Bonsai-8B.llamafile), or pass -BaseUrl for a server elsewhere or one that needs -ApiKey.'
             }
         }
         Write-Host ("Server: {0} (models: {1})" -f $endpoint.BaseUrl, ($endpoint.Models -join ', '))
@@ -4195,7 +4213,7 @@ function Get-PiLocalShText {
 #   --keep-server          leave a started server running after pi exits
 #   --pi PATH              pi binary (default: extract the tarball beside this script)
 #   --data-dir DIR         pi settings, sessions, and program (default ./pi-data,
-#                          else ${TMPDIR:-/tmp}/pi-local-data-$USER)
+#                          else a private ${TMPDIR:-/tmp}/pi-local-data-<uid>)
 #   --ports "P1 P2 ..."    ports to probe before the listening-port scan
 #   --no-launch            set up and print the pi command instead of running it
 # Unknown arguments are passed to pi.
@@ -4240,13 +4258,27 @@ http_get() {
 }
 
 # Prints the model ids found in a /v1/models response body, one per line.
+# Only ids next to "object":"model" count, so nested ids (vLLM's
+# permission entries) are skipped; bodies without "object" fall back to every id.
 model_ids() {
-    printf '%s' "$1" | grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*:[[:space:]]*"\(.*\)"$/\1/'
+    local s='[[:space:]]*' ids
+    ids=$(printf '%s' "$1" | grep -oE "\"id\"$s:$s\"[^\"]*\"$s,$s\"object\"$s:$s\"model\"" | sed -E "s/^\"id\"$s:$s\"([^\"]*)\".*/\\1/")
+    [ -n "$ids" ] || ids=$(printf '%s' "$1" | grep -oE "\"object\"$s:$s\"model\"$s,$s\"id\"$s:$s\"[^\"]*\"" | sed -E 's/.*"([^"]*)"$/\1/')
+    [ -n "$ids" ] || ids=$(printf '%s' "$1" | grep -oE "\"id\"$s:$s\"[^\"]*\"" | sed -E 's/.*"([^"]*)"$/\1/')
+    printf '%s' "$ids"
 }
 
 # Prints the first n_ctx value in a JSON body, or nothing.
 first_n_ctx() {
     printf '%s' "$1" | grep -o '"n_ctx"[[:space:]]*:[[:space:]]*[0-9][0-9]*' | head -n 1 | sed 's/.*:[[:space:]]*//'
+}
+
+# Prints the n_ctx of model $2 in a /v1/models body (its own entry only), or nothing.
+model_n_ctx() {
+    local rest=${1#*\"id\":\""$2"\"}
+    [ "$rest" != "$1" ] || rest=${1#*\"id\": \""$2"\"}
+    [ "$rest" != "$1" ] || return 0
+    first_n_ctx "${rest%%\{\"id\"*}"
 }
 
 # Succeeds and sets EP_BODY when BASE/models lists at least one model.
@@ -4333,8 +4365,14 @@ if [ -n "$data_dir" ]; then
 elif mkdir -p "$SCRIPT_DIR/pi-data" 2>/dev/null && [ -w "$SCRIPT_DIR/pi-data" ]; then
     data_dir="$SCRIPT_DIR/pi-data"
 else
-    data_dir="${TMPDIR:-/tmp}/pi-local-data-${USER:-user}"
-    mkdir -p "$data_dir" || die "no writable data folder; pass --data-dir"
+    # Private per-user fallback: refuse a folder someone else created or can write.
+    data_dir="${TMPDIR:-/tmp}/pi-local-data-$(id -u)"
+    if [ -e "$data_dir" ] || [ -L "$data_dir" ]; then
+        { [ -d "$data_dir" ] && [ ! -L "$data_dir" ] && [ -O "$data_dir" ] && chmod 700 "$data_dir"; } ||
+            die "$data_dir exists but is not a private folder of yours; pass --data-dir"
+    else
+        (umask 077 && mkdir "$data_dir") || die "no writable data folder; pass --data-dir"
+    fi
     printf 'pi-local: %s is read-only; pi settings and sessions go to %s for this run.\n' "$SCRIPT_DIR" "$data_dir" >&2
 fi
 data_dir=$(cd "$data_dir" && pwd)
@@ -4348,17 +4386,22 @@ if [ -z "$pi_bin" ]; then
     if [ ! -f "$pi_bin" ]; then
         tarball="$SCRIPT_DIR/$PI_TAR"
         [ -f "$tarball" ] || die "neither $pi_bin nor $tarball exists; copy $PI_TAR next to this script or pass --pi"
+        printf 'Verifying %s ...\n' "$PI_TAR"
         if command -v sha256sum >/dev/null 2>&1; then
-            printf 'Verifying %s ...\n' "$PI_TAR"
             actual=$(sha256sum "$tarball" | awk '{print $1}')
-            [ "$actual" = "$PI_TAR_SHA256" ] || die "$tarball SHA-256 is $actual, expected $PI_TAR_SHA256; replace the file"
+        elif command -v shasum >/dev/null 2>&1; then
+            actual=$(shasum -a 256 "$tarball" | awk '{print $1}')
+        elif command -v openssl >/dev/null 2>&1; then
+            actual=$(openssl dgst -sha256 "$tarball" | awk '{print $NF}')
         else
-            printf 'pi-local: sha256sum not found; extracting %s without a hash check.\n' "$PI_TAR" >&2
+            die "no sha256sum, shasum, or openssl to check $PI_TAR; check it by hand (README.txt, INTEGRITY) and pass --pi"
         fi
+        [ "$actual" = "$PI_TAR_SHA256" ] || die "$tarball SHA-256 is $actual, expected $PI_TAR_SHA256; replace the file"
         printf 'Extracting pi into %s ...\n' "$program_dir"
         rm -rf "$program_dir.partial"
         mkdir -p "$program_dir.partial" || die "cannot create $program_dir.partial"
         tar -xzf "$tarball" -C "$program_dir.partial" --strip-components=1 || die "could not extract $tarball"
+        rm -rf "$program_dir"   # a folder without pi would swallow the move
         mv "$program_dir.partial" "$program_dir" || die "could not move the extracted program into $program_dir"
     fi
 fi
@@ -4413,12 +4456,15 @@ else
     printf 'Looking for an OpenAI-compatible server on 127.0.0.1 (ports %s, then other listening ports) ...\n' "$ports"
     found=''
     tried=' '
+    # The scan never sends the API key: unrelated programs listen on these ports.
+    key_saved=$api_key; api_key=''
     for p in $ports $(listening_ports); do
         case "$tried" in *" $p "*) continue ;; esac
         tried="$tried$p "
         if probe "http://127.0.0.1:$p/v1" 2; then found="http://127.0.0.1:$p/v1"; break; fi
     done
-    [ -n "$found" ] || die 'no OpenAI-compatible server found on 127.0.0.1. Start one (for example: ./pi-local.sh --start-llamafile Bonsai-8B.llamafile), or pass --base-url for a server elsewhere.'
+    api_key=$key_saved
+    [ -n "$found" ] || die 'no OpenAI-compatible server found on 127.0.0.1. Start one (for example: ./pi-local.sh --start-llamafile Bonsai-8B.llamafile), or pass --base-url for a server elsewhere or one that needs --api-key.'
     base_url=$found
 fi
 
@@ -4431,7 +4477,7 @@ elif ! printf '%s\n' "$ids" | grep -qxF "$model"; then
     ids=$(printf '%s\n%s' "$model" "$ids")
 fi
 if ! [ "$context" -gt 0 ] 2>/dev/null; then
-    context=$(first_n_ctx "$EP_BODY")
+    context=$(model_n_ctx "$EP_BODY" "$model")
     if [ -z "$context" ]; then
         context=$(first_n_ctx "$(http_get "${base_url%/v1}/props" 3 || true)")
     fi

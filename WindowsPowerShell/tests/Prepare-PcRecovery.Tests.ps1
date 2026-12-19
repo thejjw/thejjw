@@ -4445,6 +4445,68 @@ Describe 'Prepare-PcRecovery.ps1' {
             Find-FreePort -Start 8080 -Count 3 | Should -Be 0
         }
 
+        It 'parses -Ports from comma or space separated strings, as pi-local.cmd passes them' {
+            $ports = ConvertTo-PortList @('8090,8091'); $ports | Should -Be @(8090, 8091)
+            $ports = ConvertTo-PortList @('8090 8091', '3000'); $ports | Should -Be @(8090, 8091, 3000)
+            $ports = ConvertTo-PortList @('8090', '8091'); $ports | Should -Be @(8090, 8091)
+            { ConvertTo-PortList @('80x') } | Should -Throw -ExpectedMessage "*'80x' is not a port number*"
+            { ConvertTo-PortList @('70000') } | Should -Throw
+        }
+
+        It 'never sends the API key during the port scan' {
+            $invoke = $script:PiHelperAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PiLocal' }, $true)
+            $calls = @($invoke.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Find-LocalEndpoint' }, $true))
+            $calls | Should -HaveCount 1
+            $calls[0].Extent.Text | Should -Match "-Key ''$"
+            $sh = Get-PiLocalShText
+            $sh | Should -Match "key_saved=\`$api_key; api_key=''"
+            $sh | Should -Match 'api_key=\$key_saved'
+        }
+
+        It 'replaces a program folder that lost pi.exe instead of nesting the new copy in it' {
+            $stick = Join-Path $TestDrive 'lost-stick'
+            $data = Join-Path $TestDrive 'lost-data'
+            $programDir = Join-Path $data ('pi-' + $script:PiVersion + '-windows-x64')
+            New-Item -ItemType Directory -Path $stick, $programDir -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $programDir 'leftover.txt') -Value 'x' -NoNewline
+            Set-Content -LiteralPath (Join-Path $stick $script:FilePiWindows) -Value 'zip' -NoNewline
+            Mock Get-FileHash { [pscustomobject]@{ Hash = $script:PiWindowsSha256.ToUpperInvariant() } }
+            Mock Expand-Archive { New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null; Set-Content -LiteralPath (Join-Path $DestinationPath 'pi.exe') -Value 'exe' -NoNewline }
+            $exe = Resolve-PiExe -Requested '' -ScriptDir $stick -Data $data 6>$null
+            $exe | Should -Be (Join-Path $programDir 'pi.exe')
+            Test-Path -LiteralPath $exe | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $programDir 'leftover.txt') | Should -BeFalse
+            @(Get-ChildItem -LiteralPath $programDir -Directory).Count | Should -Be 0
+        }
+
+        It 'reads only model ids and the chosen model''s context in the Linux helper' {
+            $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            $bash = ''
+            if ($git) { $bash = Join-Path (Split-Path -Parent (Split-Path -Parent $git.Source)) 'bin\bash.exe' }
+            if (-not $bash -or -not (Test-Path -LiteralPath $bash)) { Set-ItResult -Skipped -Because 'Git Bash was not found'; return }
+            $sh = (Get-PiLocalShText).Replace("`r`n", "`n")
+            $functions = ([regex]::Matches($sh, '(?ms)^(model_ids|first_n_ctx|model_n_ctx)\(\) \{.*?^\}') | ForEach-Object Value) -join "`n"
+            $probe = $functions + "`n" + @'
+v='{"object":"list","data":[{"id":"Qwen/Qwen3-8B","object":"model","owned_by":"vllm","permission":[{"id":"modelperm-abc","object":"model_permission"}]}]}'
+l='{"object":"list","data":[{"id":"a","object":"model","meta":{"n_ctx_train":65536,"n_ctx":16384}},{"id":"b","object":"model","meta":{"n_ctx":4096}}]}'
+printf '%s|%s|%s|%s|%s\n' "$(model_ids "$v" | tr '\n' ' ')" "$(model_ids "$l" | tr '\n' ' ')" "$(model_n_ctx "$l" a)" "$(model_n_ctx "$l" b)" "$(model_n_ctx "$l" c)"
+'@
+            $file = Join-Path $TestDrive 'model-ids.sh'
+            [IO.File]::WriteAllText($file, $probe, [Text.UTF8Encoding]::new($false))
+            $output = (& $bash $file 2>&1 | Out-String).Trim()
+            $output | Should -Be 'Qwen/Qwen3-8B|a b|16384|4096|'
+        }
+
+        It 'keeps the Linux temp fallback private and checks the archive with any SHA-256 tool' {
+            $sh = Get-PiLocalShText
+            $sh | Should -Match 'pi-local-data-\$\(id -u\)'
+            $sh | Should -Match '\(umask 077 && mkdir "\$data_dir"\)'
+            $sh | Should -Match '\[ -O "\$data_dir" \]'
+            $sh | Should -Match 'shasum -a 256'
+            $sh | Should -Match 'openssl dgst -sha256'
+            $sh | Should -Not -Match 'without a hash check'
+        }
+
         It 'keeps pi uncaptured and restores the environment after it runs' {
             $invoke = $script:PiHelperAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PiLocal' }, $true)
             $body = $invoke.Body.Extent.Text
