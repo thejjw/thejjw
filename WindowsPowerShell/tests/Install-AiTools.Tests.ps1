@@ -1016,6 +1016,16 @@ Describe 'Install-AiTools REA toolchain' {
         }
     }
 
+    It 'never runs the machine JDK installer for a user-scoped install' {
+        Mock Get-JdkInstallation { return $null }
+
+        Install-ReaToolchain -UserScope
+
+        Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
+        Should -Invoke Write-Warning -ParameterFilter { $Message -like '*machine-wide JDK installer*' }
+        @($script:reaEnvWrites | Where-Object Name -eq 'JAVA_HOME') | Should -HaveCount 0
+    }
+
     It 'rejects an archive whose digest does not match the release' {
         Mock Invoke-RestMethod {
             return [pscustomobject]@{
@@ -1092,7 +1102,7 @@ Describe 'Install-AiTools -REA switch' {
         function Install-KimiSettings {}
         function Install-GrokSettings {}
         function Install-GrokCli {}
-        function Install-ReaToolchain {}
+        function Install-ReaToolchain { param([switch]$UserScope) }
         function Install-HerdrApp {}
         function Add-UserPathEntry { param([string]$Path) }
         function Test-IsAdministrator { return $false }
@@ -1153,10 +1163,10 @@ Describe 'Install-AiTools -REA switch' {
         Should -Invoke Install-ReaToolchain -Times 0 -Exactly
     }
 
-    It 'runs the REA stage through -All' {
-        Install-AiTools -Auto -All
+    It 'runs the REA stage through -All and preserves user scope' {
+        Install-AiTools -Auto -All -UserScope
 
-        Should -Invoke Install-ReaToolchain -Times 1 -Exactly
+        Should -Invoke Install-ReaToolchain -Times 1 -Exactly -ParameterFilter { $UserScope }
     }
 
     It 'reports wall time as completed after a full run' {

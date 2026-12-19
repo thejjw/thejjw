@@ -13715,12 +13715,15 @@ function Install-ReaToolchain {
     produced. Existing environment values are preserved; unset variables are filled
     in, and a changed GHIDRA_INSTALL_DIR is reported.
 
+.PARAMETER UserScope
+    Use an existing JDK only. The JDK installer requires machine scope.
+
 .NOTES
     Author: jjw(@thejjw)
     Last Edit: 2026-10
 #>
     [CmdletBinding()]
-    param()
+    param([switch]$UserScope)
 
     $config = $_AiToolsInternal.Ghidra
     $javaMajorMin = [int]$config.JavaMajorMin
@@ -13753,7 +13756,7 @@ function Install-ReaToolchain {
 
     # --- JDK -----------------------------------------------------------------
     $jdk = Get-JdkInstallation -MinimumMajor $javaMajorMin
-    if (-not $jdk) {
+    if (-not $jdk -and -not $UserScope) {
         Write-Host "Installing JDK ($($_AiToolsInternal.ReaGhidraJdkWingetPackage)) for Ghidra..." -ForegroundColor Cyan
         try {
             # The OpenJDK MSI is a per-machine package, so no user scope here.
@@ -13768,7 +13771,8 @@ function Install-ReaToolchain {
         Write-Host "JDK ready: $($jdk.Home) (Java $($jdk.Major))" -ForegroundColor Green
     }
     else {
-        Write-Warning "No JDK >= $javaMajorMin was found. Ghidra needs a 64-bit JDK $javaMajorMin+ (winget install Microsoft.OpenJDK.21)."
+        $reason = if ($UserScope) { ' Skipped the machine-wide JDK installer under -UserScope.' } else { '' }
+        Write-Warning "Ghidra needs a 64-bit JDK $javaMajorMin+; none found.$reason Install $($_AiToolsInternal.ReaGhidraJdkWingetPackage) separately."
     }
 
     # --- Ghidra release metadata ---------------------------------------------
@@ -14738,7 +14742,7 @@ function Install-AiTools {
 
 .PARAMETER All
     When supplied, enables all optional package groups: extended tools, SDK runtimes, .NET SDK,
-    Docker Desktop, database clients, and extra AI developer tools. Equivalent to -ExtendedSetup -Sdk -Docker -Database -MoreAi.
+    Docker Desktop, database clients, extra AI developer tools and REA. Equivalent to -ExtendedSetup -Sdk -Docker -Database -MoreAi -REA.
     Since Docker and Podman are alternatives, -All selects Docker; use -Podman explicitly if preferred.
 
 .PARAMETER UserScope
@@ -14746,6 +14750,7 @@ function Install-AiTools {
     (--scope user), enables unattended/silent switches, suppresses UAC elevation prompts via
     RunAsInvoker, and requires a non-elevated PowerShell session. Win32 long path
     support is only checked and reported, never enabled (no UAC prompt).
+    The REA stage skips the machine-only JDK installer.
 
 .NOTES
     Author: jjw(@thejjw)
@@ -14878,7 +14883,8 @@ function Install-AiTools {
         Write-Host "REA reverse-engineering toolchain:" -ForegroundColor Cyan
         Write-Host " - rea (REA CLI via npm: $($_AiToolsInternal.ReaNpmPackage))"
         Write-Host " - Ghidra (latest release resolved at run time, ~$([math]::Round($($_AiToolsInternal.Ghidra.Bytes) / 1MB)) MB -> $($($_AiToolsInternal.Ghidra.Root)))"
-        Write-Host " - $($_AiToolsInternal.ReaGhidraJdkWingetPackage) (64-bit JDK prerequisite for Ghidra)"
+        $jdkMode = if ($UserScope) { 'check only' } else { 'machine install if missing' }
+        Write-Host " - $($_AiToolsInternal.ReaGhidraJdkWingetPackage) (64-bit JDK prerequisite for Ghidra; $jdkMode)"
     }
 
     # -Customize offers an interactive pruning pass over the pending install
@@ -15370,7 +15376,7 @@ try { irm '__URL__' | iex } catch {
         # Install the REA reverse-engineering toolchain (REA CLI + Ghidra) on request.
         if ($REA) {
             Write-InstallStage 'REA toolchain'
-            Install-ReaToolchain
+            Install-ReaToolchain -UserScope:$UserScope
         }
 
         # Create a docker.bat shim so tools that hardcode `docker` commands
