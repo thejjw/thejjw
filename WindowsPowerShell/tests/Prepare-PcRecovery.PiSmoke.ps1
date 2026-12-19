@@ -62,9 +62,15 @@ function Write-Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     if ($Ok) { Write-Host "PASS  $Name" -ForegroundColor Green } else { Write-Host "FAIL  $Name  $Detail" -ForegroundColor Red; $script:Failed++ }
 }
 
+# Quotes arguments with whitespace: Start-Process joins its list with spaces
+# (a %TEMP% under a user name with a space would split).
+function ConvertTo-QuotedArgs([string[]]$Arguments) {
+    return @($Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } })
+}
+
 # Starts a hidden PowerShell child for a script file; returns the process.
 function Start-HiddenScript([string]$File, [string[]]$Arguments, [string]$OutBase, [string]$StdIn) {
-    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $File) + $Arguments
+    $all = ConvertTo-QuotedArgs (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $File) + $Arguments)
     $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $all -WindowStyle Hidden -PassThru -RedirectStandardOutput "$OutBase.out" -RedirectStandardError "$OutBase.err" -RedirectStandardInput $StdIn
     $null = $p.Handle
     return $p
@@ -77,7 +83,7 @@ function Invoke-Hidden([string]$File, [string[]]$Arguments, [string]$OutBase, [s
     try {
         $sw = [Diagnostics.Stopwatch]::StartNew()
         if ($File -like '*.cmd') {
-            $p = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput "$OutBase.out" -RedirectStandardError "$OutBase.err" -RedirectStandardInput $StdIn
+            $p = Start-Process -FilePath $File -ArgumentList (ConvertTo-QuotedArgs $Arguments) -WindowStyle Hidden -PassThru -RedirectStandardOutput "$OutBase.out" -RedirectStandardError "$OutBase.err" -RedirectStandardInput $StdIn
             $null = $p.Handle
         } else {
             $p = Start-HiddenScript -File $File -Arguments $Arguments -OutBase $OutBase -StdIn $StdIn
@@ -199,7 +205,7 @@ try {
     $proxyEnv = @{ HTTPS_PROXY = "http://127.0.0.1:$proxyPort"; HTTP_PROXY = "http://127.0.0.1:$proxyPort"; NO_PROXY = '127.0.0.1,localhost' }
 
     # 1. Discovery through the listening-port scan, models.json, pi answer, offline.
-    $r = Invoke-Hidden -File $helper -Arguments @('--print', '"Say hi"') -OutBase (Join-Path $work 'run1') -StdIn $empty -Environment $proxyEnv
+    $r = Invoke-Hidden -File $helper -Arguments @('--print', 'Say hi') -OutBase (Join-Path $work 'run1') -StdIn $empty -Environment $proxyEnv
     Write-Check 'helper finds the stand-in server on a random port' ($r.Out -match [regex]::Escape("127.0.0.1:$fakePort/v1")) $r.Out
     Write-Check 'pi answers through the helper (--print)' (($r.Exit -eq 0) -and ($r.Out -match 'FAKE-OK')) ("exit $($r.Exit): " + $r.Out)
     $modelsPath = Join-Path (Join-Path (Join-Path $piDir 'pi-data') 'agent') 'models.json'
