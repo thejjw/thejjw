@@ -10,7 +10,7 @@ BeforeAll {
 
     foreach ($functionName in @(
         'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope',
-        'Invoke-PaseoCliJson', 'Get-PaseoInstallState', 'Add-PaseoStartup', 'Remove-PaseoStartup',
+        'Get-GlobalNpmInventory', 'Invoke-PaseoCliJson', 'Get-PaseoInstallState', 'Add-PaseoStartup', 'Remove-PaseoStartup',
         'Install-PaseoCli', 'Install-PaseoApp', 'Invoke-PaseoPreUpgrade', 'Invoke-PaseoPostUpgrade'
     )) {
         $functionAst = $ast.Find({
@@ -24,7 +24,6 @@ BeforeAll {
     # Mock targets for native commands and profile helpers that are not loaded.
     function npm { param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList) }
     function node { param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList) }
-    function Get-GlobalNpmInventory {}
     function Invoke-WingetPackage { param($Action, $PackageId, [switch]$UserScope, [switch]$Unattended) }
     function Test-IsAdministrator { $false }
 
@@ -45,6 +44,7 @@ BeforeAll {
     function New-PaseoState {
         param([hashtable]$Override = @{})
         $state = [ordered]@{
+            NpmStateKnown         = $true
             NpmVersion            = $null
             NpmShim               = $null
             AppInstalled          = $false
@@ -86,11 +86,39 @@ Describe 'Invoke-PaseoCliJson' {
     }
 }
 
+Describe 'Paseo inventory failures' {
+    It 'blocks both installers for <Reason>' -ForEach @(
+        @{ Reason = 'empty output'; Json = '' }
+        @{ Reason = 'invalid dependencies'; Json = '{"dependencies":[]}' }
+        @{ Reason = 'an npm error'; Json = '{"error":{"code":"EACCES"}}' }
+        @{ Reason = 'a broken entry'; Json = '{"dependencies":{"@getpaseo/cli":{"invalid":true,"version":"1.0.0"}}}' }
+    ) {
+        $script:inventoryJson = $Json
+        Mock Get-Command { [pscustomobject]@{ Name = $Name } }
+        Mock Test-Path { $false }
+        Mock Get-ChildItem {}
+        Mock Write-Warning {}
+        Mock Write-Host {}
+        Mock npm { $global:LASTEXITCODE = 0; $script:inventoryJson }
+        Mock node { 'v24.11.0' }
+        Mock Invoke-WingetPackage {}
+        Mock Add-PaseoStartup {}
+        Mock Remove-PaseoStartup {}
+
+        Install-PaseoCli
+        Install-PaseoApp -Confirm:$false
+
+        Should -Invoke npm -Times 0 -Exactly -ParameterFilter { $ArgumentList[0] -ne 'ls' }
+        Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
+        Should -Invoke Write-Host -Times 2 -Exactly -ParameterFilter { $Object -like '*cannot verify*' }
+    }
+}
+
 Describe 'Get-PaseoInstallState' {
     BeforeEach {
         Mock Get-Command { [pscustomobject]@{ Name = $Name } }
         Mock Get-GlobalNpmInventory { [pscustomobject]@{ Available = $true; Packages = @{ '@getpaseo/cli' = '0.21.6' } } }
-        Mock npm { 'C:\npm-prefix' }
+        Mock npm { $global:LASTEXITCODE = 0; 'C:\npm-prefix' }
         Mock Test-Path { $LiteralPath -eq 'C:\npm-prefix\paseo.cmd' }
         Mock Get-ChildItem { }
         Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = [pscustomobject]@{ localDaemon = 'running'; desktopManaged = $false }; Text = '' } }
@@ -104,6 +132,13 @@ Describe 'Get-PaseoInstallState' {
         $state.DaemonRunning | Should -BeTrue
         $state.DaemonDesktopManaged | Should -BeFalse
         $state.AppInstalled | Should -BeFalse
+    }
+
+    It 'ignores stdout from a failed prefix lookup' {
+        Mock npm { $global:LASTEXITCODE = 1; 'C:\npm-prefix' }
+
+        (Get-PaseoInstallState).DaemonStateKnown | Should -BeFalse
+        Should -Invoke Invoke-PaseoCliJson -Times 0 -Exactly
     }
 
     It 'detects the desktop app by its product code key' {

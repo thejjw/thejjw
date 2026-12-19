@@ -13329,10 +13329,18 @@ function Get-GlobalNpmInventory {
     [CmdletBinding()]
     param()
 
+    # Redirected npm diagnostics can otherwise terminate 5.1 callers using Stop.
+    $ErrorActionPreference = 'Continue'
     $json = @(& npm ls -g --depth=0 --json 2>$null)
-    $exitCode = $LASTEXITCODE
+    $exitCode = $global:LASTEXITCODE
     try {
         $data = ($json -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+        # The [pscustomobject] accelerator also matches wrapped strings and arrays.
+        if ($data -isnot [System.Management.Automation.PSCustomObject] -or
+            ($data.PSObject.Properties['dependencies'] -and $data.dependencies -isnot [System.Management.Automation.PSCustomObject]) -or
+            (-not $data.dependencies -and ($exitCode -ne 0 -or $data.error))) {
+            throw 'npm did not return a package inventory.'
+        }
     }
     catch {
         Write-Warning "Could not parse the global npm inventory. $($_.Exception.Message)"
@@ -13340,20 +13348,24 @@ function Get-GlobalNpmInventory {
     }
 
     $packages = @{}
+    $unhealthy = @()
     if ($data.dependencies) {
         foreach ($property in $data.dependencies.PSObject.Properties) {
             $package = $property.Value
-            $missing = $package.PSObject.Properties['missing'] -and $package.missing
-            $invalid = $package.PSObject.Properties['invalid'] -and $package.invalid
+            $missing = $package -and $package.PSObject.Properties['missing'] -and $package.missing
+            $invalid = $package -and $package.PSObject.Properties['invalid'] -and $package.invalid
             if ($package.version -and -not $missing -and -not $invalid) {
                 $packages[$property.Name] = [string]$package.version
+            }
+            else {
+                $unhealthy += $property.Name
             }
         }
     }
     if ($exitCode -ne 0) {
         Write-Warning "npm global inventory returned exit code $exitCode; healthy entries will still be used."
     }
-    return [pscustomobject]@{ Available = $true; Packages = $packages }
+    return [pscustomobject]@{ Available = $true; Packages = $packages; Unhealthy = $unhealthy }
 }
 
 function Remove-NpmRetiredPackageDir {
@@ -14097,6 +14109,7 @@ function Get-PaseoInstallState {
     the npm shim), and StartupShortcut / StartupShortcutExists (the shell:startup
     entry written by Add-PaseoStartup). DaemonStateKnown is $false when the npm
     CLI is installed but its daemon status could not be read (or was skipped).
+    NpmStateKnown is false for an unreadable inventory or a broken Paseo entry.
 .PARAMETER SkipDaemon
     Skips the daemon status query, which starts Node and costs about a second.
 .EXAMPLE
@@ -14114,13 +14127,16 @@ function Get-PaseoInstallState {
 
     $npmVersion = $null
     $npmShim = $null
+    $npmStateKnown = $true
     if (Get-Command npm -ErrorAction SilentlyContinue) {
         $inventory = Get-GlobalNpmInventory
+        $npmStateKnown = $inventory.Available -and $config.NpmPackage -notin $inventory.Unhealthy
         if ($inventory.Available -and $inventory.Packages.ContainsKey($config.NpmPackage)) {
             $npmVersion = $inventory.Packages[$config.NpmPackage]
             # npm writes its command shims to the global prefix directory on Windows.
+            $global:LASTEXITCODE = -1
             $prefix = "$(@(& npm prefix -g 2>$null) | Select-Object -First 1)".Trim()
-            if ($prefix) {
+            if ($global:LASTEXITCODE -eq 0 -and $prefix) {
                 $candidate = Join-Path $prefix 'paseo.cmd'
                 if (Test-Path -LiteralPath $candidate) { $npmShim = $candidate }
             }
@@ -14152,7 +14168,7 @@ function Get-PaseoInstallState {
     # callers must not swap or update the package over an unknown daemon.
     $daemonRunning = $false
     $daemonDesktopManaged = $false
-    $daemonStateKnown = -not $npmVersion
+    $daemonStateKnown = $npmStateKnown -and -not $npmVersion
     if ($npmShim -and -not $SkipDaemon) {
         $status = Invoke-PaseoCliJson -Shim $npmShim -Arguments @('daemon', 'status')
         # not_ready is transitional. Never infer ownership from a missing
@@ -14168,6 +14184,7 @@ function Get-PaseoInstallState {
 
     $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) $config.StartupShortcutName
     return [pscustomobject]@{
+        NpmStateKnown         = $npmStateKnown
         NpmVersion            = $npmVersion
         NpmShim               = $npmShim
         AppInstalled          = $appInstalled
@@ -14300,6 +14317,10 @@ function Install-PaseoCli {
             Add-DeferredNote -Message 'Paseo npm CLI skipped: the Paseo desktop app is installed and already bundles the daemon and CLI. To switch to the npm CLI, uninstall the app first, then run Install-PaseoCli.'
             return
         }
+        if (-not $state.NpmStateKnown) {
+            Add-DeferredNote -Message 'Paseo CLI installation skipped: cannot verify the existing package. Check npm ls -g --depth=0 and retry.'
+            return
+        }
         if ($state.NpmVersion) {
             Write-Host "Paseo CLI $($state.NpmVersion) is already installed (npm)." -ForegroundColor DarkGray
             return
@@ -14372,6 +14393,10 @@ function Install-PaseoApp {
         $config = $_AiToolsInternal.Paseo
         $state = Get-PaseoInstallState
 
+        if (-not $state.NpmStateKnown) {
+            Add-DeferredNote -Message 'Paseo app installation skipped: cannot verify the npm CLI. Check npm ls -g --depth=0 and retry.'
+            return
+        }
         if ($state.AppInstalled -and -not $state.NpmVersion) {
             Write-Host 'Paseo desktop app is already installed; nothing to do.' -ForegroundColor DarkGray
             return
