@@ -10,7 +10,7 @@ BeforeAll {
 
     foreach ($functionName in @(
         'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope',
-        'Get-GlobalNpmInventory', 'Invoke-PaseoCliJson', 'Get-PaseoInstallState', 'Add-PaseoStartup', 'Remove-PaseoStartup',
+        'Get-GlobalNpmInventory', 'Invoke-PaseoCliJson', 'Start-PaseoDaemon', 'Get-PaseoInstallState', 'Add-PaseoStartup', 'Remove-PaseoStartup',
         'Install-PaseoCli', 'Install-PaseoApp', 'Invoke-PaseoPreUpgrade', 'Invoke-PaseoPostUpgrade'
     )) {
         $functionAst = $ast.Find({
@@ -139,6 +139,50 @@ Describe 'Paseo inventory failures' {
         Should -Invoke npm -Times 0 -Exactly -ParameterFilter { $ArgumentList[0] -ne 'ls' }
         Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
         Should -Invoke Write-Host -Times 2 -Exactly -ParameterFilter { $Object -like '*cannot verify*' }
+    }
+}
+
+Describe 'Start-PaseoDaemon' {
+    BeforeEach {
+        # A launcher stand-in: exits at once with the given code.
+        function New-Launcher([int]$Code) {
+            $launcher = [pscustomobject]@{ Handle = [IntPtr]1; ExitCode = $Code }
+            $launcher | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($Milliseconds) $true }
+            $launcher
+        }
+        Mock Start-Process { New-Launcher 0 }
+        Mock Start-Sleep {}
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = [pscustomobject]@{ localDaemon = 'running' } } }
+    }
+
+    It 'launches through ShellExecute with no redirected handles' {
+        Start-PaseoDaemon -Shim 'C:\npm\paseo.cmd' | Should -Be 0
+
+        # A redirected or inherited stdout would let the daemon hold the caller's pipe open.
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+            $FilePath -eq 'C:\npm\paseo.cmd' -and ($ArgumentList -join ' ') -eq 'daemon start' -and
+                $WindowStyle -eq 'Hidden' -and $PassThru -and -not $NoNewWindow -and
+                -not $RedirectStandardOutput -and -not $RedirectStandardError -and -not $RedirectStandardInput
+        }
+    }
+
+    It 'returns the launcher exit code when it fails' {
+        Mock Start-Process { New-Launcher 3 }
+
+        Start-PaseoDaemon -Shim 'C:\npm\paseo.cmd' | Should -Be 3
+        Should -Invoke Invoke-PaseoCliJson -Times 0 -Exactly
+    }
+
+    It 'returns -1 when the launcher cannot start' {
+        Mock Start-Process { throw 'missing' }
+
+        Start-PaseoDaemon -Shim 'C:\npm\paseo.cmd' | Should -Be -1
+    }
+
+    It 'returns -1 when the daemon never reports running' {
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = [pscustomobject]@{ localDaemon = 'not_ready' } } }
+
+        Start-PaseoDaemon -Shim 'C:\npm\paseo.cmd' -TimeoutSeconds 0 | Should -Be -1
     }
 }
 
@@ -465,6 +509,7 @@ Describe 'Install-PaseoApp' {
             $script:cliCalls += ($Arguments -join ' ')
             [pscustomobject]@{ ExitCode = 0; Data = $null; Text = '' }
         }
+        Mock Start-PaseoDaemon { $script:cliCalls += 'daemon start'; 0 }
         Mock Get-PaseoInstallState {
             New-PaseoState @{
                 NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd'
@@ -518,7 +563,7 @@ Describe 'Install-PaseoApp' {
 
     It 'reports a failed rollback instead of claiming a restart' {
         Mock Invoke-WingetPackage { 1 }
-        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 7 } } -ParameterFilter { $Arguments[1] -eq 'start' }
+        Mock Start-PaseoDaemon { 7 }
 
         Install-PaseoApp -Confirm:$false
 
@@ -738,17 +783,17 @@ Describe 'Invoke-PaseoPostUpgrade' {
     BeforeEach {
         $global:_DeferredNotes = $null
         Mock Write-Host {}
-        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = $null; Text = '' } }
+        Mock Start-PaseoDaemon { 0 }
     }
 
     It 'starts the daemon the pre hook stopped' {
         Invoke-PaseoPostUpgrade -PreResult ([pscustomobject]@{ Restart = $true; Shim = 'C:\npm\paseo.cmd' })
 
-        Should -Invoke Invoke-PaseoCliJson -Times 1 -Exactly -ParameterFilter { ($Arguments -join ' ') -eq 'daemon start' -and $Shim -eq 'C:\npm\paseo.cmd' }
+        Should -Invoke Start-PaseoDaemon -Times 1 -Exactly -ParameterFilter { $Shim -eq 'C:\npm\paseo.cmd' }
     }
 
     It 'defers recovery instructions when the daemon fails to restart' {
-        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 7 } }
+        Mock Start-PaseoDaemon { 7 }
 
         Enter-DeferredNoteScope
         try {
@@ -763,6 +808,6 @@ Describe 'Invoke-PaseoPostUpgrade' {
     It 'does nothing when nothing was stopped' {
         Invoke-PaseoPostUpgrade -PreResult ([pscustomobject]@{ Restart = $false; Shim = $null })
 
-        Should -Invoke Invoke-PaseoCliJson -Times 0 -Exactly
+        Should -Invoke Start-PaseoDaemon -Times 0 -Exactly
     }
 }

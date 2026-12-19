@@ -14103,6 +14103,59 @@ function Invoke-PaseoCliJson {
     return [pscustomobject]@{ ExitCode = $exitCode; Data = $data; Text = $text; ErrorText = $errorText }
 }
 
+function Start-PaseoDaemon {
+    <#
+.SYNOPSIS
+    Starts the Paseo daemon from a paseo shim without handing it the caller's handles.
+.DESCRIPTION
+    'paseo daemon start' spawns a detached daemon that inherits the standard
+    handles of the process that launched it. Run with the call operator, that
+    includes this shell's own stdout: when the shell's output is a pipe (an
+    agent, CI, a logging wrapper), the reader waits until the daemon exits.
+    Start-Process launches through ShellExecute, which passes no handles.
+    Returns 0 once 'daemon status' reports the daemon running, the launcher's
+    exit code when it failed, or -1 when it did not launch or never came up.
+.PARAMETER Shim
+    Path of the paseo command to run (normally the npm shim, paseo.cmd).
+.PARAMETER TimeoutSeconds
+    How long to wait for the daemon to report running.
+.EXAMPLE
+    Start-PaseoDaemon -Shim "$env:APPDATA\npm\paseo.cmd"
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Shim,
+        [int]$TimeoutSeconds = 60
+    )
+
+    try {
+        $launcher = Start-Process -FilePath $Shim -ArgumentList 'daemon', 'start' -WindowStyle Hidden -PassThru -ErrorAction Stop
+    }
+    catch {
+        return -1
+    }
+    # Windows PowerShell only reports ExitCode if the handle was opened while running.
+    $null = $launcher.Handle
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    # 'daemon start' returns once the daemon listens; never wait on its descendants.
+    if ($launcher.WaitForExit($TimeoutSeconds * 1000) -and $launcher.ExitCode -ne 0) {
+        return $launcher.ExitCode
+    }
+    do {
+        $status = Invoke-PaseoCliJson -Shim $Shim -Arguments @('daemon', 'status')
+        if ($status.ExitCode -eq 0 -and $status.Data -is [System.Management.Automation.PSCustomObject] -and
+            $status.Data.localDaemon -eq 'running') {
+            return 0
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+    return -1
+}
+
 function Get-PaseoInstallState {
     <#
 .SYNOPSIS
@@ -14456,12 +14509,12 @@ function Install-PaseoApp {
             finally {
                 # Start-Process can throw before winget returns an exit code.
                 if ($stoppedDaemon -and $exitCode -ne 0) {
-                    $restart = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'start')
-                    if ($restart.ExitCode -eq 0) {
+                    $restart = Start-PaseoDaemon -Shim $state.NpmShim
+                    if ($restart -eq 0) {
                         Write-Host 'Restarted the npm Paseo daemon.' -ForegroundColor DarkGray
                     }
                     else {
-                        Add-DeferredNote -Message "Could not restart the npm Paseo daemon (exit $($restart.ExitCode)). Run 'paseo daemon start'."
+                        Add-DeferredNote -Message "Could not restart the npm Paseo daemon (exit $restart). Run 'paseo daemon start'."
                     }
                 }
             }
@@ -14596,12 +14649,12 @@ function Invoke-PaseoPostUpgrade {
     )
 
     if (-not $PreResult.Restart) { return }
-    $start = Invoke-PaseoCliJson -Shim $PreResult.Shim -Arguments @('daemon', 'start')
-    if ($start.ExitCode -eq 0) {
+    $start = Start-PaseoDaemon -Shim $PreResult.Shim
+    if ($start -eq 0) {
         Write-Host '>>> paseo: daemon started again.' -ForegroundColor Green
     }
     else {
-        Add-DeferredNote -Message "Paseo daemon did not start after the update (exit $($start.ExitCode)). Run 'paseo daemon start' and check 'paseo daemon status'."
+        Add-DeferredNote -Message "Paseo daemon did not start after the update (exit $start). Run 'paseo daemon start' and check 'paseo daemon status'."
     }
 }
 
