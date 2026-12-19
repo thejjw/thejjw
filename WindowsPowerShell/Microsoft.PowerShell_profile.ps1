@@ -13383,8 +13383,8 @@ function Remove-NpmRetiredPackageDir {
     Windows refuses the delete, npm reports 'EPERM ... unlink', and the folder
     leaks hundreds of MB per run. This removes only folders that are provably
     such a retire path (name and hash match npm's scheme, and the sibling
-    package folder exists again) and whose files are all unlocked. Anything
-    else, including a folder that is still in use, is left alone. Never throws:
+    package folder exists again) and whose files are all unlocked. Linked
+    directories and trees containing reparse points are left alone. Never throws:
     any failure is reported and ignored, so cleanup cannot fail the caller's run.
 .PARAMETER NpmRoot
     Global node_modules folder to sweep. Defaults to 'npm root -g'.
@@ -13401,21 +13401,25 @@ function Remove-NpmRetiredPackageDir {
     try {
         if (-not $NpmRoot) {
             if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { return }
-            $rootOutput = @(& npm root -g 2>$null)
-            if ($rootOutput.Count -eq 0) { return }
+            $global:LASTEXITCODE = -1
+            $rootOutput = @(& { $ErrorActionPreference = 'Continue'; & npm root -g 2>$null })
+            if ($global:LASTEXITCODE -ne 0 -or $rootOutput.Count -ne 1) { return }
             $NpmRoot = "$($rootOutput[0])".Trim()
         }
-        if (-not (Test-Path -LiteralPath $NpmRoot -PathType Container)) { return }
+        $root = Get-Item -LiteralPath $NpmRoot -Force -ErrorAction Stop
+        $link = [IO.FileAttributes]::ReparsePoint
+        if ($root -isnot [IO.DirectoryInfo] -or ($root.Attributes -band $link)) { return }
 
         # A retired folder sits next to the package it was retired from, so the
         # global root and every scope folder have to be scanned.
-        $parents = @($NpmRoot)
-        $parents += @(Get-ChildItem -LiteralPath $NpmRoot -Directory -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -like '@*' } |
+        $parents = @($root.FullName)
+        $parents += @(Get-ChildItem -LiteralPath $root.FullName -Directory -Force -ErrorAction Stop |
+            Where-Object { $_.Name -like '@*' -and -not ($_.Attributes -band $link) } |
             ForEach-Object { $_.FullName })
 
         foreach ($parent in $parents) {
-            foreach ($dir in @(Get-ChildItem -LiteralPath $parent -Directory -Force -ErrorAction SilentlyContinue)) {
+            :candidate foreach ($dir in @(Get-ChildItem -LiteralPath $parent -Directory -Force -ErrorAction Stop)) {
+                if ($dir.Attributes -band $link) { continue }
                 if ($dir.Name -notmatch '^\.(?<name>.+)-(?<hash>[A-Za-z0-9]{8})$') { continue }
                 $retiredFrom = Join-Path $parent $Matches.name
                 $expectedHash = $Matches.hash
@@ -13424,27 +13428,32 @@ function Remove-NpmRetiredPackageDir {
                 $actualHash = ([Convert]::ToBase64String($hashBytes) -replace '[^a-zA-Z0-9]+', '').Substring(0, 8)
                 if ($actualHash -cne $expectedHash) { continue }
 
-                $files = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Force -ErrorAction SilentlyContinue)
-                $inUse = $false
-                foreach ($file in $files) {
-                    try {
-                        $stream = [System.IO.File]::Open($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
-                        $stream.Dispose()
-                    }
-                    catch {
-                        $inUse = $true
-                        break
+                # npm link can leave junctions pointing to a user's working tree.
+                # Check each directory before descending, never following a link
+                # or treating an unreadable subtree as empty.
+                $pending = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+                $pending.Push($dir)
+                $bytes = 0L
+                try {
+                    while ($pending.Count) {
+                        foreach ($item in $pending.Pop().EnumerateFileSystemInfos()) {
+                            if ($item.Attributes -band $link) { continue candidate }
+                            if ($item -is [IO.DirectoryInfo]) {
+                                $pending.Push($item)
+                                continue
+                            }
+                            $item.Open('Open', 'Read', 'None').Dispose()
+                            $bytes += $item.Length
+                        }
                     }
                 }
-                if ($inUse) {
-                    Write-Host ("      retired npm folder {0} is in use; left in place" -f $dir.Name) -ForegroundColor DarkGray
+                catch {
+                    Write-Host ("      retired npm folder {0} is in use or inaccessible; left in place" -f $dir.Name) -ForegroundColor DarkGray
                     continue
                 }
 
-                $bytes = ($files | Measure-Object -Property Length -Sum).Sum
-                if (-not $bytes) { $bytes = 0 }
                 try {
-                    Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction Stop
+                    [IO.Directory]::Delete($dir.FullName, $true)
                     Write-Host ("      removed retired npm folder {0} ({1:N1} MB)" -f $dir.Name, ($bytes / 1MB)) -ForegroundColor DarkGray
                 }
                 catch {

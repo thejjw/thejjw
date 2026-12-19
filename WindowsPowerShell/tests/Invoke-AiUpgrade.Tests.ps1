@@ -640,13 +640,49 @@ Describe 'Invoke-AiUpgrade managed packages' {
                 $Object -like '      removed retired npm folder .codex-*'
             }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
-                $Object -like '*is in use; left in place*'
+                $Object -like '*is in use or inaccessible; left in place*'
             }
         }
         finally {
             $sha1.Dispose()
             Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
         }
+    }
+
+    It 'leaves a retired tree containing a junction and its external target intact' {
+        $root = Join-Path $TestDrive 'node_modules'
+        $package = Join-Path $root 'example'
+        $sha1 = [System.Security.Cryptography.SHA1]::Create()
+        try {
+            $hash = $sha1.ComputeHash([Text.Encoding]::UTF8.GetBytes($package))
+            $retired = Join-Path $root ('.example-' + ([Convert]::ToBase64String($hash) -replace '[^a-zA-Z0-9]+', '').Substring(0, 8))
+        }
+        finally { $sha1.Dispose() }
+        $external = Join-Path $TestDrive 'workspace'
+        $payload = Join-Path $external 'source.txt'
+        $nested = Join-Path $retired 'node_modules'
+        $junction = Join-Path $nested 'linked'
+        New-Item -ItemType Directory -Path $package, $nested, $external -Force | Out-Null
+        Set-Content -LiteralPath $payload -Value 'source'
+        New-Item -ItemType Junction -Path $junction -Target $external -ErrorAction Stop | Out-Null
+        try {
+            & $script:cleanup -NpmRoot $root
+
+            Get-Content -LiteralPath $payload | Should -Be 'source'
+            Test-Path -LiteralPath $junction | Should -BeTrue
+        }
+        finally {
+            if (Test-Path -LiteralPath $junction) { [IO.Directory]::Delete($junction) }
+        }
+    }
+
+    It 'does not sweep stdout from a failed npm root lookup' {
+        Mock npm { $global:LASTEXITCODE = 1; $TestDrive }
+        Mock Get-ChildItem {}
+
+        & $script:cleanup
+
+        Should -Invoke Get-ChildItem -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $TestDrive }
     }
 
     It 'reports a retired folder sweep failure without throwing' {
