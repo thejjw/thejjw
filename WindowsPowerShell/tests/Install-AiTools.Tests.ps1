@@ -6,6 +6,9 @@ BeforeAll {
     # Healthy by default for every Describe; tests mock it to simulate a winget that cannot start.
     function Test-WingetRunnable { param([string]$WingetPath, [int]$TimeoutMs, [scriptblock]$RepairAction) $true }
 
+    # Install-AiTools always installs the Paseo CLI; Describes mock this stub.
+    function Install-PaseoCli {}
+
     # Install-AiTools opens a deferred-note scope; load the real helpers once for every Describe.
     $notesAst = [System.Management.Automation.Language.Parser]::ParseFile(
         (Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'), [ref]$null, [ref]$null)
@@ -459,6 +462,24 @@ Describe 'Install-AiTools npm packages' {
         Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
             $Object -eq 'All selected global npm packages are already installed.'
         }
+    }
+
+    It 'always installs the Paseo CLI and prints its notes after the wall-time line' {
+        $script:inventoryResponses.Enqueue([pscustomobject]@{
+            ExitCode = 0
+            Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+        })
+        $script:printed = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Host { $script:printed.Add("$Object") }
+        Mock Install-PaseoCli { Add-DeferredNote -Message 'paseo note' }
+
+        Install-AiTools -Auto
+
+        Should -Invoke Install-PaseoCli -Times 1 -Exactly
+        $wallTime = [array]::FindLastIndex($script:printed.ToArray(), [Predicate[string]] { param($line) $line -like 'Install-AiTools completed*' })
+        $wallTime | Should -BeGreaterThan -1
+        $script:printed[-1] | Should -Be ' - paseo note'
+        ($script:printed.Count - 1) | Should -BeGreaterThan $wallTime
     }
 
     It 'repairs command shim paths before using winget and npm' {

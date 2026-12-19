@@ -14601,6 +14601,7 @@ function Install-AiTools {
         Write-Host " - grok (Grok CLI)"
         Write-Host " - herdr-app (Herdr desktop app)"
     }
+    Write-Host " - paseo (Paseo CLI daemon via npm, started at sign-in; skipped when the Paseo desktop app is installed)"
 
     if ($REA) {
         Write-Host "REA reverse-engineering toolchain:" -ForegroundColor Cyan
@@ -14983,6 +14984,7 @@ function Install-AiTools {
             Write-Host " - grok (Grok CLI)"
             Write-Host " - herdr-app (Herdr desktop app)"
         }
+        Write-Host " - paseo (Paseo CLI daemon via npm)"
         # Install Antigravity and Claude CLIs using their recommended installers
         Write-Host "Verifying CLIs and Configuring AI tool settings..." -ForegroundColor Cyan
 
@@ -15080,6 +15082,16 @@ try { irm '__URL__' | iex } catch {
         # own an updater that upstream may change (background update on next launch).
         if ($MoreAi) {
             Install-HerdrApp
+        }
+
+        # Paseo defaults to the npm CLI daemon; Install-PaseoCli skips (with a
+        # note) when the desktop app is installed, and its notes about first-run
+        # setup and Install-PaseoApp print after this run's wall-time line.
+        try {
+            Install-PaseoCli
+        }
+        catch {
+            Write-Warning "Paseo CLI installation failed: $($_.Exception.Message)"
         }
 
         # Install the REA reverse-engineering toolchain (REA CLI + Ghidra) on request.
