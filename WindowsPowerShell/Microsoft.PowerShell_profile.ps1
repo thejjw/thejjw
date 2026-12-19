@@ -14081,7 +14081,8 @@ function Get-PaseoInstallState {
     per-machine Apps & Features entries so it is seen however it was installed),
     DaemonRunning and DaemonDesktopManaged (from 'paseo daemon status' through
     the npm shim), and StartupShortcut / StartupShortcutExists (the shell:startup
-    entry written by Add-PaseoStartup).
+    entry written by Add-PaseoStartup). DaemonStateKnown is $false when the npm
+    CLI is installed but its daemon status could not be read (or was skipped).
 .PARAMETER SkipDaemon
     Skips the daemon status query, which starts Node and costs about a second.
 .EXAMPLE
@@ -14126,13 +14127,18 @@ function Get-PaseoInstallState {
         if ($entry) { $appInstalled = $true; break }
     }
 
+    # Without an npm install there is no npm daemon to know about. With one, the
+    # state is only known when 'daemon status' answered ("stopped" exits 0 too);
+    # callers must not swap or update the package over an unknown daemon.
     $daemonRunning = $false
     $daemonDesktopManaged = $false
+    $daemonStateKnown = -not $npmVersion
     if ($npmShim -and -not $SkipDaemon) {
         $status = Invoke-PaseoCliJson -Shim $npmShim -Arguments @('daemon', 'status')
         if ($status.Data -and $status.Data.PSObject.Properties['localDaemon']) {
             $daemonRunning = $status.Data.localDaemon -ne 'stopped'
             $daemonDesktopManaged = $status.Data.PSObject.Properties['desktopManaged'] -and [bool]$status.Data.desktopManaged
+            $daemonStateKnown = $true
         }
     }
 
@@ -14143,6 +14149,7 @@ function Get-PaseoInstallState {
         AppInstalled          = $appInstalled
         DaemonRunning         = $daemonRunning
         DaemonDesktopManaged  = $daemonDesktopManaged
+        DaemonStateKnown      = $daemonStateKnown
         StartupShortcut       = $shortcut
         StartupShortcutExists = Test-Path -LiteralPath $shortcut
     }
@@ -14349,6 +14356,10 @@ function Install-PaseoApp {
         $action = if ($state.AppInstalled) { 'Remove the npm CLI (the app is already installed)' }
                   elseif ($state.NpmVersion) { "Install $($config.WingetPackage) and replace the npm CLI $($state.NpmVersion)" }
                   else { "Install $($config.WingetPackage)" }
+        if ($state.NpmVersion -and -not $state.DaemonStateKnown) {
+            Write-Host "Could not read the npm Paseo daemon's status, so the npm CLI was not replaced. Check 'paseo daemon status', stop the daemon if it runs, then retry." -ForegroundColor Red
+            return
+        }
         if (-not $PSCmdlet.ShouldProcess('Paseo', $action)) { return }
 
         # An npm-started daemon runs from the npm package; stop it before swapping installs.
@@ -14417,9 +14428,11 @@ function Invoke-PaseoPreUpgrade {
     Returns an object with Proceed (allow the npm update) and Restart (start the
     daemon again afterwards). The update is vetoed, with a note, only when it
     would cut work off: an agent is mid-turn (status running or initializing),
-    or the agent list cannot be read. Idle agents keep their saved conversation
-    and continue on the next prompt. The daemon is stopped with --keep-terminals
-    so terminal tabs survive; a daemon too old for that is stopped plainly.
+    the agent list cannot be read, or the daemon status itself is unknown. Idle
+    agents keep their saved conversation and continue on the next prompt. The
+    daemon is stopped with --keep-terminals so terminal tabs survive, as in
+    Paseo's own npm self-update, which reinstalls the package while the
+    terminal worker keeps running; a daemon too old for that is stopped plainly.
     A daemon managed by the desktop app does not run from the npm package and
     is left alone.
 .NOTES
@@ -14430,7 +14443,11 @@ function Invoke-PaseoPreUpgrade {
     param()
 
     $state = Get-PaseoInstallState
-    if (-not $state.NpmShim -or -not $state.DaemonRunning -or $state.DaemonDesktopManaged) {
+    if (-not $state.DaemonStateKnown) {
+        Add-DeferredNote -Message "Paseo CLI not updated: could not read the daemon status, so it might be running. Check 'paseo daemon status' and rerun aiu."
+        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+    }
+    if (-not $state.DaemonRunning -or $state.DaemonDesktopManaged) {
         return [pscustomobject]@{ Proceed = $true; Restart = $false; Shim = $state.NpmShim }
     }
 

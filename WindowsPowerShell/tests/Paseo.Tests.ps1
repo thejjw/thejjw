@@ -49,6 +49,7 @@ BeforeAll {
             AppInstalled          = $false
             DaemonRunning         = $false
             DaemonDesktopManaged  = $false
+            DaemonStateKnown      = $true
             StartupShortcut       = $script:shortcutPath
             StartupShortcutExists = $false
         }
@@ -93,6 +94,15 @@ Describe 'Get-PaseoInstallState' {
         Mock Get-ItemProperty { [pscustomobject]@{ DisplayName = 'Paseo Tools Suite' } }
 
         (Get-PaseoInstallState -SkipDaemon).AppInstalled | Should -BeFalse
+    }
+
+    It 'reports an unknown daemon state when status output is unreadable' {
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 1; Data = $null; Text = '' } }
+
+        $state = Get-PaseoInstallState
+
+        $state.DaemonStateKnown | Should -BeFalse
+        $state.DaemonRunning | Should -BeFalse
     }
 
     It 'skips the daemon query with -SkipDaemon' {
@@ -315,6 +325,16 @@ Describe 'Install-PaseoApp' {
         Should -Invoke npm -Times 0 -Exactly
     }
 
+    It 'replaces nothing while the npm daemon state is unknown' {
+        Mock Get-PaseoInstallState { New-PaseoState @{ NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd'; DaemonStateKnown = $false } }
+
+        Install-PaseoApp -Confirm:$false
+
+        Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
+        Should -Invoke npm -Times 0 -Exactly
+        $script:cliCalls.Count | Should -Be 0
+    }
+
     It 'does nothing when only the app is installed' {
         Mock Get-PaseoInstallState { New-PaseoState @{ AppInstalled = $true } }
 
@@ -386,6 +406,14 @@ Describe 'Invoke-PaseoPreUpgrade' {
         $script:agentsJson = '[]'
 
         (Invoke-PaseoPreUpgrade).Proceed | Should -BeTrue
+    }
+
+    It 'vetoes with a note when the daemon state is unknown' {
+        Mock Get-PaseoInstallState { New-PaseoState @{ NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd'; DaemonStateKnown = $false } }
+
+        (Invoke-PaseoPreUpgrade).Proceed | Should -BeFalse
+        $script:cliCalls.Count | Should -Be 0
+        ($script:printed | Where-Object { $_ -match 'could not read the daemon status' }).Count | Should -Be 1
     }
 
     It 'falls back to a plain stop for a daemon that cannot keep terminals' {
