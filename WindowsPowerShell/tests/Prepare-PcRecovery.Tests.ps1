@@ -612,21 +612,28 @@ Describe 'Prepare-PcRecovery.ps1' {
             $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
             Mock Get-GitHubLatestAsset { [pscustomobject]@{ Tag = 'v1.1.18'; Name = 'vz.zip'; ZipUrl = 'https://example.invalid/vz.zip'; HashUrl = 'https://example.invalid/sha.txt' } }
             Mock Invoke-WebText { "$sha  vz.zip" }
+            $exe = Join-Path $ventoyDir 'Ventoy2Disk.exe'
+            $script:incompleteArchive = $true
             Mock Expand-Archive {
                 New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
-                Set-Content -LiteralPath (Join-Path $DestinationPath 'Ventoy2Disk.exe') -Value 'new' -NoNewline
+                if (-not $script:incompleteArchive) {
+                    Set-Content -LiteralPath (Join-Path $DestinationPath 'Ventoy2Disk.exe') -Value 'new' -NoNewline
+                }
             }
-            $exe = Join-Path $ventoyDir 'Ventoy2Disk.exe'
+            Install-Ventoy -Root $root | Should -BeFalse
+            (Get-Content -LiteralPath $exe) | Should -Be 'e'
+            Test-Path -LiteralPath (Join-Path $ventoyDir '.release') | Should -BeFalse
+            $script:incompleteArchive = $false
             Install-Ventoy -Root $root | Should -BeTrue
             (Get-Content -LiteralPath $exe) | Should -Be 'new'
             Install-Ventoy -Root $root | Should -BeTrue
-            Should -Invoke Expand-Archive -Times 1 -Exactly
+            Should -Invoke Expand-Archive -Times 2 -Exactly
             Set-Content -LiteralPath $exe -Value 'damaged' -NoNewline
             Install-Ventoy -Root $root -CleanDownloads | Should -BeTrue
             (Get-Content -LiteralPath $exe) | Should -Be 'new'
             Test-Path -LiteralPath $zip | Should -BeFalse
             Install-Ventoy -Root $root -CleanDownloads | Should -BeTrue
-            Should -Invoke Expand-Archive -Times 2 -Exactly
+            Should -Invoke Expand-Archive -Times 3 -Exactly
         }
     }
 
