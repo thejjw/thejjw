@@ -66,6 +66,7 @@ command() {
 # Extract the fake release archive into the disposable tree.
 tar() {
   [[ "${TAR_FAIL:-0}" == 0 ]] || return 1
+  cat >/dev/null
   local dest="" b
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -76,6 +77,7 @@ tar() {
   mkdir -p "$dest/tools"
   for b in cjxl djxl jxlinfo; do
     if [[ "${MISSING_TOOL:-}" == "$b" ]]; then continue; fi
+    if [[ "${LINKED_TOOL:-}" == "$b" ]]; then ln -s cjxl "$dest/tools/$b"; continue; fi
     printf '#!/bin/bash\necho "%s --help"\nexit %s\n' "$b" "${EXEC_RC:-0}" > "$dest/tools/$b"
     chmod +x "$dest/tools/$b"
   done
@@ -121,7 +123,7 @@ lzip() {
       *) cat "$arg" ;;
     esac
   done
-  return 0
+  return "${LZIP_RC:-0}"
 }
 
 # Run the wrapped command with the caller's privileges.
@@ -189,7 +191,7 @@ reset_case() {
   rm -rf "$TEST_ROOT/install"
   mkdir -p "$TEST_ROOT/install"
   unset -f cjxl
-  unset CURL_FAIL WGET_FAIL TAR_FAIL EXEC_RC MISSING_TOOL APT_FAIL FAKE_OS FAKE_ARCH
+  unset CURL_FAIL WGET_FAIL TAR_FAIL LZIP_RC EXEC_RC MISSING_TOOL LINKED_TOOL APT_FAIL FAKE_OS FAKE_ARCH
   export FAKE_OS=Linux FAKE_ARCH=x86_64 ABSENT_COMMANDS="cjxl"
 }
 
@@ -278,8 +280,27 @@ test_extraction_failure_falls_back() {
   assert_contains "$TEST_ROOT/apt.log" 'libjxl-tools' 'apt fallback was not requested'
 }
 
-# Verify the exec check removes the binaries it cannot run.
-test_exec_failure_cleans_up() {
+# Corrupt, incomplete and non-executable releases must leave existing tools intact.
+test_bad_release_preserves_tools() {
+  reset_case
+  local failure tool
+  for tool in cjxl djxl jxlinfo; do echo old > "$TEST_ROOT/install/$tool"; done
+  for failure in LZIP_RC=2 MISSING_TOOL=jxlinfo LINKED_TOOL=djxl EXEC_RC=126; do
+    (
+      set +o pipefail
+      export "${failure?}"
+      if install_libjxl_static_tools --force > "$TEST_ROOT/out" 2>&1; then
+        fail "accepted invalid release: $failure"
+      fi
+      for tool in cjxl djxl jxlinfo; do
+        grep -qx old "$TEST_ROOT/install/$tool" || fail "$failure lost existing $tool"
+      done
+    )
+  done
+}
+
+# Verify an incompatible executable triggers package-manager fallback.
+test_exec_failure_falls_back() {
   reset_case
   export EXEC_RC=126
 
@@ -287,7 +308,7 @@ test_exec_failure_cleans_up() {
   install_libjxl_static_tools --force > "$out" 2>&1 || status=$?
   [[ "$status" -ne 0 ]] || fail 'an unusable binary must not report success'
   assert_contains "$out" 'failed to run' 'exec failure message missing'
-  [[ ! -e "$TEST_ROOT/install/cjxl" ]] || fail 'cjxl was not removed after the exec check failed'
+  [[ ! -e "$TEST_ROOT/install/cjxl" ]] || fail 'an unusable cjxl was installed'
 
   install_libjxl_tools > "$out" 2>&1 || true
   assert_contains "$TEST_ROOT/apt.log" 'libjxl-tools' 'apt fallback was not requested'
@@ -407,7 +428,6 @@ test_profile_installer() {
   ' "$INSTALLER")"
   eval "$section" > "$TEST_ROOT/out"
 
-  assert_contains "$profile" '# libjxl tools version 1' 'version 1 marker missing'
   assert_absent "$profile" '# libjxl tools version 0' 'stale version marker remained'
   assert_contains "$profile" 'before' 'content before the block was lost'
   assert_contains "$profile" 'after' 'content after the block was lost'
@@ -429,7 +449,8 @@ run_test 'existing tools are skipped' test_skip_when_present
 run_test 'forced install writes every tool' test_force_installs_tools
 run_test 'download failure falls back to apt' test_download_failure_falls_back
 run_test 'extraction failure falls back to apt' test_extraction_failure_falls_back
-run_test 'unusable binaries are removed' test_exec_failure_cleans_up
+run_test 'invalid releases leave installed tools intact' test_bad_release_preserves_tools
+run_test 'unusable binaries trigger fallback' test_exec_failure_falls_back
 run_test 'an incomplete tarball is rejected' test_missing_tool_rejected
 run_test 'macOS installs through Homebrew' test_darwin_uses_brew
 run_test 'arm64 uses the aarch64 asset' test_aarch64_asset

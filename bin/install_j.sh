@@ -580,8 +580,8 @@ install_libjxl_static_tools() {
     *) echo "libjxl: no static tarball for $(uname -m)" >&2; return 1 ;;
   esac
 
-  # The asset is lzip-compressed (.tar.lz); GNU tar shells out to the lzip
-  # binary. PACKAGES also lists lzip, but that install runs after this
+  # The asset is lzip-compressed (.tar.lz).
+  # PACKAGES also lists lzip, but that install runs after this
   # function, so provision it here.
   if ! command -v lzip >/dev/null 2>&1; then
     echo "libjxl: lzip missing; installing it for release extraction"
@@ -605,36 +605,34 @@ install_libjxl_static_tools() {
     curl -fL --retry 3 -o "$archive" "$url" || { rm -rf "$tmp_dir"; return 1; }
   fi
 
-  # Archive layout (verified against v0.13.0): LICENSE* at root, binaries
-  # under tools/.
-  if ! lzip -dc "$archive" | tar -x -C "$tmp_dir"; then
+  # Read through the archive padding so lzip can verify the complete stream.
+  # Scope pipefail to extraction; interactive callers need not have enabled it.
+  if ! (set -o pipefail; lzip -dc "$archive" | tar -xi -C "$tmp_dir"); then
     echo "libjxl: extraction failed" >&2
     rm -rf "$tmp_dir"
     return 1
   fi
 
+  # Validate the entire release before replacing any working tools. Usage
+  # exits are fine, but 126/127 indicate an executable or loader failure.
   for b in "${want[@]}"; do
-    if [[ ! -f "${tmp_dir}/tools/${b}" ]]; then
-      echo "libjxl: ${b} not found in tarball" >&2
+    if [[ -L "$tmp_dir/tools" || ! -f "$tmp_dir/tools/$b" || -L "$tmp_dir/tools/$b" ]]; then
+      echo "libjxl: ${b} not found in tarball as a regular file" >&2
       rm -rf "$tmp_dir"
       return 1
     fi
-    sudo install -m 0755 "${tmp_dir}/tools/${b}" /usr/local/bin/ || { rm -rf "$tmp_dir"; return 1; }
-  done
-  rm -rf "$tmp_dir"
-
-  # Sanity-check that each installed binary actually executes. rc 126 (exec
-  # format) / 127 (not found) mean it cannot run; any other code means the
-  # program ran (a usage/help exit is fine).
-  for b in "${want[@]}"; do
     rc=0
-    "/usr/local/bin/${b}" --help >/dev/null 2>&1 || rc=$?
+    "$tmp_dir/tools/$b" --help >/dev/null 2>&1 || rc=$?
     if [[ "$rc" -eq 126 || "$rc" -eq 127 ]]; then
       echo "libjxl: ${b} failed to run (rc=${rc})" >&2
-      sudo rm -f /usr/local/bin/cjxl /usr/local/bin/djxl /usr/local/bin/jxlinfo
+      rm -rf "$tmp_dir"
       return 1
     fi
   done
+  for b in "${want[@]}"; do
+    sudo install -m 0755 "$tmp_dir/tools/$b" /usr/local/bin/ || { rm -rf "$tmp_dir"; return 1; }
+  done
+  rm -rf "$tmp_dir"
   echo "libjxl: static tools installed to /usr/local/bin (${want[*]})"
 }
 
@@ -1705,7 +1703,7 @@ fi
 # ---------------------------------------------------------------------------
 # >>> libjxl profile installer >>>
 LIBJXL_MARKER="# >>> libjxl >>>"
-LIBJXL_VERSION_MARKER="# libjxl tools version 1"
+LIBJXL_VERSION_MARKER="# libjxl tools version 2"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> libjxl >>>" "# <<< libjxl <<<"
