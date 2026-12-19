@@ -34,6 +34,7 @@ BeforeAll {
             WingetPackage         = 'Paseo.Paseo'
             MinimumNodeVersion    = '22.16.0'
             StartupShortcutName   = 'Paseo daemon.lnk'
+            AppProductCode        = 'ca8eee31-e786-591a-8405-a3710823b93a'
             AppDisplayNamePattern = '^Paseo(\s+v?\d[\w.+-]*)?$'
         }
     }
@@ -80,6 +81,13 @@ Describe 'Get-PaseoInstallState' {
         $state.DaemonRunning | Should -BeTrue
         $state.DaemonDesktopManaged | Should -BeFalse
         $state.AppInstalled | Should -BeFalse
+    }
+
+    It 'detects the desktop app by its product code key' {
+        Mock Test-Path { $LiteralPath -like 'HKLM:*\ca8eee31-e786-591a-8405-a3710823b93a' }
+
+        (Get-PaseoInstallState -SkipDaemon).AppInstalled | Should -BeTrue
+        Should -Invoke Get-ChildItem -Times 0 -Exactly -ParameterFilter { $LiteralPath -like 'HKLM:*' }
     }
 
     It 'detects the desktop app from its Apps & Features entry' {

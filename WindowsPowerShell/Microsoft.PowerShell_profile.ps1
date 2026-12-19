@@ -449,7 +449,11 @@ $_AiToolsInternal = @{
         WingetPackage         = 'Paseo.Paseo'
         MinimumNodeVersion    = '22.16.0'
         StartupShortcutName   = 'Paseo daemon.lnk'
-        # Apps & Features DisplayName of the desktop app (NSIS: "Paseo <version>").
+        # Apps & Features key of the desktop app: the winget manifest's ProductCode,
+        # which electron-builder derives from appId (sh.paseo.desktop), so it is
+        # stable across versions and the same for per-user and all-users installs.
+        AppProductCode        = 'ca8eee31-e786-591a-8405-a3710823b93a'
+        # Fallback match on the entry's DisplayName (NSIS: "Paseo <version>").
         AppDisplayNamePattern = '^Paseo(\s+v?\d[\w.+-]*)?$'
     }
 }
@@ -14120,6 +14124,12 @@ function Get-PaseoInstallState {
         'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
         'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
     )) {
+        # Exact: the key named by the product code (with or without braces).
+        if ((Test-Path -LiteralPath (Join-Path $root $config.AppProductCode)) -or
+            (Test-Path -LiteralPath (Join-Path $root "{$($config.AppProductCode)}"))) {
+            $appInstalled = $true
+            break
+        }
         $entry = Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue |
             ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } |
             Where-Object { $_.PSObject.Properties['DisplayName'] -and "$($_.DisplayName)" -match $config.AppDisplayNamePattern } |
