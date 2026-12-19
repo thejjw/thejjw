@@ -69,8 +69,9 @@
     Which netboot.xyz image to fetch: x64, or multi for the combined
     x86_64 + ARM64 image.
 .PARAMETER MintHwe
-    Extra Linux Mint 22.3 HWE image to fetch: None, 6.17, or 7.0. The regular
-    Mint 27 image is fetched by default.
+    Always downloads Mint 27 Xfce (kernel 7.0). Choose 6.17 or 7.0 to
+    also download Mint 22.3 Xfce with that HWE kernel if you need the
+    older Ubuntu 24.04 base. Default: None.
 .PARAMETER CleanDownloads
     Delete tool ZIPs after extraction instead of keeping them for offline
     reuse.

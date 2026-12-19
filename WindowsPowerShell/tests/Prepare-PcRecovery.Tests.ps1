@@ -272,6 +272,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
         }
 
+        It 'pairs the SystemRescue CDN image with the matching publisher checksum' {
+            $rescue = Get-RecoveryCatalog | Where-Object Name -eq 'SystemRescue'
+            $rescue.Url | Should -Be 'https://fastly-cdn.system-rescue.org/releases/13.04/systemrescue-13.04-amd64.iso'
+            $rescue.SidecarName | Should -Be ($rescue.FileName + '.sha256')
+            $rescue.SidecarUrl | Should -Be ('https://www.system-rescue.org/releases/13.04/' + $rescue.SidecarName)
+        }
+
         It 'wires the stable Clonezilla checksum sidecar' {
             $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-11-amd64.iso' } | Select-Object -First 1
             $clone.SidecarUrl | Should -Be 'https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT'
@@ -318,13 +325,23 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'selects the requested netboot variant and Mint HWE rows only' {
+            $mint = Get-RecoveryCatalog | Where-Object Name -eq 'Linux Mint Xfce'
+            $mint.SidecarUrl | Should -Be 'https://mirrors.kernel.org/linuxmint/stable/27/sha256sum.txt'
+            $mint.SidecarName | Should -Be 'sha256sum-mint-27.txt'
             $x64 = Select-CatalogFiles 'x64' 'None'
+            $x64 | Should -Contain 'linuxmint-27-xfce-64bit.iso'
             $x64 | Should -Contain 'netboot.xyz.iso'
             $x64 | Should -Not -Contain 'netboot.xyz-multiarch.iso'
             $x64 | Should -Not -Contain 'linuxmint-22.3-xfce-64bit-hwe-6.17.iso'
             $multi = Select-CatalogFiles 'multi' '6.17'
             $multi | Should -Contain 'netboot.xyz-multiarch.iso'
             $multi | Should -Contain 'linuxmint-22.3-xfce-64bit-hwe-6.17.iso'
+            $multi | Should -Contain 'linuxmint-27-xfce-64bit.iso'
+            $multi | Should -Not -Contain 'linuxmint-22.3-xfce-64bit-hwe-7.0.iso'
+            $hwe7 = Select-CatalogFiles 'x64' '7.0'
+            $hwe7 | Should -Contain 'linuxmint-27-xfce-64bit.iso'
+            $hwe7 | Should -Contain 'linuxmint-22.3-xfce-64bit-hwe-7.0.iso'
+            $hwe7 | Should -Not -Contain 'linuxmint-22.3-xfce-64bit-hwe-6.17.iso'
             $multi | Should -Not -Contain 'netboot.xyz.iso'
         }
     }
