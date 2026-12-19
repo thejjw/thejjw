@@ -91,4 +91,51 @@ uv() { echo 'uv (system)'; }
 source <(sed -n '/^CC_SYSTEM_UV=/,/^fi$/p' remote.sh) > output
 grep -Fq 'using uv (system)' output || fail 'did not fall back to system uv'
 [[ ! -e executed ]] || fail 'ran an incomplete uv installer'
+
+# A forced refresh must leave edited global preferences recoverable.
+mkdir -p "$HOME/.claude"
+ln -s ../personal "$HOME/.claude/CLAUDE.md"
+echo 'personal preferences' > "$HOME/personal"
+sed -n '/^# >>> global preferences >>>$/,/^# <<< global preferences <<<$/p' "$installer" > preferences.sh
+# shellcheck source=/dev/null
+source preferences.sh
+[[ $(<personal) == 'personal preferences' ]] || fail 'replaced preferences without force'
+FORCE_REINSTALL=true
+# shellcheck source=/dev/null
+source preferences.sh
+# shellcheck source=/dev/null
+source preferences.sh
+FORCE_REINSTALL=false
+backups=("$HOME"/.claude/CLAUDE.md.bak.*)
+[[ -L $HOME/.claude/CLAUDE.md && ${#backups[@]} == 1 ]] || fail 'damaged linked preferences or created redundant backups'
+grep -qx 'personal preferences' "${backups[0]}" || fail 'lost original preferences'
+grep -q '^## MCP Tool Preferences' personal || fail 'did not refresh managed preferences'
+
+# jq must not overwrite malformed settings or mark a failed first run complete.
+if command -v jq >/dev/null; then
+  # shellcheck source=/dev/null
+  source <(sed -n '/^# >>> statusline configuration >>>$/,/^# <<< statusline configuration <<<$/p' "$installer")
+  for app in claude agy; do
+    dir="$HOME/$app"
+    mkdir -p "$dir"
+    configure_statusline "$app" "$dir" helper.sh "$dir" 2>/dev/null
+    [[ ! -e $dir/.config_setup_done ]] || fail 'completed setup without a helper'
+    echo '#!/bin/bash' > "$dir/helper.sh"
+    ln -s user-settings "$dir/settings.json"
+    ln -s unrelated "$dir/settings.json.tmp"
+    echo original > "$dir/unrelated"
+    for bad in '{"unfinished":' '{} {}' 'false'; do
+      echo "$bad" > "$dir/user-settings"
+      if configure_statusline "$app" "$dir" helper.sh "$dir" 2>/dev/null; then
+        fail 'accepted malformed settings'
+      fi
+      [[ ! -e $dir/.config_setup_done && $(<"$dir/user-settings") == "$bad" ]] || fail 'lost malformed settings'
+    done
+    echo '{"user":42}' > "$dir/user-settings"
+    configure_statusline "$app" "$dir" helper.sh "$dir"
+    [[ -L $dir/settings.json && -f $dir/.config_setup_done && -x $dir/bin/helper.sh ]] || fail 'incomplete config update'
+    [[ $(<"$dir/unrelated") == original ]] || fail 'overwrote a preexisting temp link'
+    jq -e --arg cmd "$dir/bin/helper.sh" '.user == 42 and .statusLine.command == $cmd' "$dir/user-settings" >/dev/null
+  done
+fi
 echo 'passed: bootstrap downloads and generated helpers'

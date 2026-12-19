@@ -1446,13 +1446,13 @@ fi
 # Global CLAUDE.md preferences - create under ~/.claude if missing
 # Applies to all claudez / claudemm / native Claude Code sessions.
 # ---------------------------------------------------------------------------
+# >>> global preferences >>>
 CLAUDE_DIR="$HOME/.claude"
 GLOBAL_MD="$CLAUDE_DIR/CLAUDE.md"
 
-if [[ -f "$GLOBAL_MD" ]]; then
-  if $FORCE_REINSTALL; then
-    mkdir -pv "$CLAUDE_DIR"
-    cat > "$GLOBAL_MD" << 'CLAUDE_PREF_EOF'
+# Print the managed preferences for comparison and installation.
+global_claude_preferences() {
+  cat << 'CLAUDE_PREF_EOF'
 ## MCP Tool Preferences
 
 **When using Z.ai models (glm-*):**
@@ -1476,100 +1476,64 @@ Use built-in web fetch and web search tools directly -- they will yield the best
 
 If an MCP tool is unavailable or underperforming, inform the user and suggest alternatives.
 CLAUDE_PREF_EOF
-    echo "global CLAUDE.md: force-reapplied $GLOBAL_MD"
-  else
-    echo "global CLAUDE.md: $GLOBAL_MD already exists -- skipping"
-    echo "global CLAUDE.md: edit it manually to include multi-model MCP preferences"
-  fi
+}
+
+if [[ -f "$GLOBAL_MD" ]] && { ! $FORCE_REINSTALL || cmp -s "$GLOBAL_MD" <(global_claude_preferences); }; then
+  echo "global CLAUDE.md: $GLOBAL_MD already exists -- skipping"
 else
-  mkdir -pv "$CLAUDE_DIR"
-  cat > "$GLOBAL_MD" << 'CLAUDE_PREF_EOF'
-## MCP Tool Preferences
-
-**When using Z.ai models (glm-*):**
-Use Z.ai MCP servers for:
-- Web searches
-- Web content
-- Image analysis
-- Text extraction
-
-**When using MiniMax models (MiniMax-*):**
-Note: MiniMax-M4 and MiniMax-M3.1 Flash natively support multimodal input (images and video) in addition to MCP.
-Use MiniMax MCP server for:
-- Web searches (`web_search`)
-- Image understanding (`understand_image`)
-
-**When using DeepSeek models (deepseek-*):**
-Use Claude Code's built-in Web Search tool for web searches; DeepSeek supports it natively through its API. Web Search incurs additional model token costs because DeepSeek makes extra LLM API requests to summarize retrieved content.
-deepseek-flash natively supports multimodal image understanding (both OpenAI and Anthropic formats). deepseek-v4-pro is text-only; use MiniMax MCP or Z.ai MCP servers if image analysis is required with legacy pro models.
-**When using genuine Anthropic account (Claude Code with native models):**
-Use built-in web fetch and web search tools directly -- they will yield the best results.
-
-If an MCP tool is unavailable or underperforming, inform the user and suggest alternatives.
-CLAUDE_PREF_EOF
-  echo "global CLAUDE.md: created $GLOBAL_MD"
+  mkdir -p "$CLAUDE_DIR"
+  if [[ -f "$GLOBAL_MD" ]]; then
+    GLOBAL_MD_BACKUP="$(mktemp "${GLOBAL_MD}.bak.XXXXXX")"
+    cat "$GLOBAL_MD" > "$GLOBAL_MD_BACKUP"
+    echo "global CLAUDE.md: saved previous preferences in $GLOBAL_MD_BACKUP"
+  fi
+  update_config_file "$GLOBAL_MD" global_claude_preferences
+  echo "global CLAUDE.md: installed $GLOBAL_MD"
 fi
+# <<< global preferences <<<
 
-# ---------------------------------------------------------------------------
-# Global Claude Code config - set attribution and statusline
-# ---------------------------------------------------------------------------
-CC_CONFIG_SENTINEL="$CLAUDE_DIR/.config_setup_done"
-SETTINGS_JSON="$CLAUDE_DIR/settings.json"
+# >>> statusline configuration >>>
+# Install an available helper and mark setup complete only after successfully
+# updating one JSON settings object. A skipped setup is retried on the next run.
+configure_statusline() {
+  local app="$1" dir="$2" script="$3" source_dir="$4"
+  local target="$dir/bin/$script" sentinel="$dir/.config_setup_done"
 
-if [[ -f "$CC_CONFIG_SENTINEL" ]] && ! $FORCE_REINSTALL; then
-  echo "claude: global config setup already done -- skipping"
-else
-  echo "claude: configuring global settings..."
-  mkdir -pv "$CLAUDE_DIR/bin"
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-  TARGET_STATUSLINE="$CLAUDE_DIR/bin/cc_statusline.sh"
-  if [ -f "$SCRIPT_DIR/cc_statusline.sh" ]; then
-    cp -fv "$SCRIPT_DIR/cc_statusline.sh" "$TARGET_STATUSLINE"
-    chmod +x "$TARGET_STATUSLINE"
+  if [[ -f "$sentinel" ]] && ! $FORCE_REINSTALL; then
+    echo "$app: config setup already done -- skipping"
+    return 0
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "$app: jq not found, skipping config setup" >&2
+    return 0
+  fi
+  if [[ -f "$source_dir/$script" ]]; then
+    mkdir -p "$dir/bin" || return 1
+    update_config_file "$target" cat "$source_dir/$script" || return 1
+    chmod +x "$target" || return 1
+  elif [[ ! -x "$target" ]]; then
+    echo "$app: $script not found, skipping config setup" >&2
+    return 0
   fi
 
-  if command -v jq &>/dev/null; then
-    [ ! -f "$SETTINGS_JSON" ] && echo "{}" > "$SETTINGS_JSON"
-    jq --arg cmd "$TARGET_STATUSLINE" \
-       '.attribution = { commit: "", pr: "", sessionUrl: false } | .statusLine = { type: "command", command: $cmd, refreshInterval: 2 }' \
-       "$SETTINGS_JSON" > "$SETTINGS_JSON.tmp" && mv "$SETTINGS_JSON.tmp" "$SETTINGS_JSON"
-    touch "$CC_CONFIG_SENTINEL"
-    echo "claude: config setup complete via jq"
-  else
-    echo "claude: jq not found, skipping config setup"
-  fi
-fi
+  update_config_file "$dir/settings.json" jq -es --arg app "$app" --arg cmd "$target" '
+    if length == 0 then {}
+    elif length == 1 and (.[0] | type) == "object" then .[0]
+    else error("expected a single JSON settings object") end
+    | .statusLine = {type: "command", command: $cmd}
+    | if $app == "claude" then
+        .attribution = {commit: "", pr: "", sessionUrl: false}
+        | .statusLine.refreshInterval = 2
+      else . end
+  ' || return 1
+  touch "$sentinel" || return 1
+  echo "$app: config setup complete"
+}
+# <<< statusline configuration <<<
 
-# ---------------------------------------------------------------------------
-# Antigravity CLI (agy) config - set statusline
-# ---------------------------------------------------------------------------
-AGY_DIR="$HOME/.gemini/antigravity-cli"
-AGY_CONFIG_SENTINEL="$AGY_DIR/.config_setup_done"
-if [[ -f "$AGY_CONFIG_SENTINEL" ]] && ! $FORCE_REINSTALL; then
-  echo "agy: config setup already done -- skipping"
-else
-  echo "agy: configuring settings..."
-  mkdir -pv "$AGY_DIR/bin"
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-  TARGET_AGY_STATUSLINE="$AGY_DIR/bin/agy_statusline.sh"
-  if [ -f "$SCRIPT_DIR/agy_statusline.sh" ]; then
-    cp -fv "$SCRIPT_DIR/agy_statusline.sh" "$TARGET_AGY_STATUSLINE"
-    chmod +x "$TARGET_AGY_STATUSLINE"
-  fi
-
-  if command -v jq &>/dev/null; then
-    AGY_SETTINGS="$AGY_DIR/settings.json"
-    [ ! -f "$AGY_SETTINGS" ] && echo "{}" > "$AGY_SETTINGS"
-    jq --arg cmd "$TARGET_AGY_STATUSLINE" '.statusLine = {"type": "command", "command": $cmd}' "$AGY_SETTINGS" > "$AGY_SETTINGS.tmp" && mv "$AGY_SETTINGS.tmp" "$AGY_SETTINGS"
-    echo "agy: statusline configured"
-  else
-    echo "agy: jq not found, skipping statusline config"
-  fi
-  touch "$AGY_CONFIG_SENTINEL"
-  echo "agy: config setup complete"
-fi
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+configure_statusline claude "$CLAUDE_DIR" cc_statusline.sh "$SCRIPT_DIR"
+configure_statusline agy "$HOME/.gemini/antigravity-cli" agy_statusline.sh "$SCRIPT_DIR"
 
 # ---------------------------------------------------------------------------
 # Codex CLI config - set statusline preset
