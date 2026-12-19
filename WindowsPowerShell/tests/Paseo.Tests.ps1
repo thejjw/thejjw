@@ -570,6 +570,15 @@ Describe 'Invoke-PaseoPreUpgrade' {
         $script:printed[-1] | Should -Match 'not updated'
     }
 
+    It 'treats closed and errored agents as not busy' {
+        $script:agentsJson = '[{"shortId":"a1","name":"old","status":"closed"},{"shortId":"b2","name":"bad","status":"error"}]'
+
+        $result = Invoke-PaseoPreUpgrade
+
+        $result.Proceed | Should -BeTrue
+        $script:cliCalls | Should -Be @('ls -g -a', 'daemon stop --keep-terminals')
+    }
+
     It 'proceeds when the daemon has no agents at all' {
         $script:agentsJson = '[]'
 

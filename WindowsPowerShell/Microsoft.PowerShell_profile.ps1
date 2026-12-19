@@ -14525,7 +14525,10 @@ function Invoke-PaseoPreUpgrade {
     $list = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('ls', '-g', '-a')
     $known = $list.ExitCode -eq 0 -and $list.Data -is [array]
     foreach ($agent in $list.Data) {
-        if ($agent.status -isnot [string] -or $agent.status -notin @('idle', 'error', 'running', 'initializing')) {
+        # Paseo's full lifecycle set (protocol AGENT_LIFECYCLE_STATUSES). 'closed'
+        # is a persisted agent with no live runtime, which 'ls -a' lists; an
+        # unknown future status still defers the update.
+        if ($agent.status -isnot [string] -or $agent.status -notin @('initializing', 'idle', 'running', 'error', 'closed')) {
             $known = $false
             break
         }
