@@ -14538,6 +14538,11 @@ function Install-AiTools {
     On first run this helper will ask once whether to proceed automatically with
     installations; if you decline, it will list missing items for manual review and exit.
 
+    Every run also calls Install-PaseoCli: the Paseo CLI daemon is installed from
+    npm and started at sign-in (shell:startup), unless the Paseo desktop app is
+    installed. Notes from nested installers (first-run setup, Install-PaseoApp)
+    print after the final wall-time line.
+
 .PARAMETER Auto
     When supplied, skip the initial confirmation and proceed automatically.
 
@@ -14595,7 +14600,7 @@ function Install-AiTools {
 
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-11
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -15799,7 +15804,11 @@ function Invoke-AiUpgrade {
     checks and updates configured PowerShell modules (e.g. Pester) from PSGallery,
     and updates every npm-installed managed package -- from
     $_AiToolsInternal.NpmPackages and MoreAiNpmPackages -- through one global
-    npm command. Winget packages are upgraded only when -Winget is supplied.
+    npm command. Packages registered in $_AiToolsInternal.NpmUpgradeHooks
+    (e.g. @getpaseo/cli) are updated too while installed, between their pre-
+    and post-upgrade hooks; a hook can defer its package (the Paseo hook does
+    so only while an agent is mid-turn) and explains why in the notes printed
+    after the wall-time line. Winget packages are upgraded only when -Winget is supplied.
     Preserves and restores the terminal window title so npm commands cannot
     leave the tab title stuck. Reports stage timestamps and cumulative wall time.
     Normal skips count as completed runs. Use the alias 'aiu' for convenience.
@@ -15819,7 +15828,7 @@ function Invoke-AiUpgrade {
     aiu -Winget -UserScope
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-09
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
