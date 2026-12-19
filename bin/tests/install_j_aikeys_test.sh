@@ -45,7 +45,7 @@ run_test() {
 # Load only the installer functions exercised by this suite.
 load_installer_functions() {
   # shellcheck source=/dev/null
-  source <(sed -n '/^remove_profile_section()/,/^}/p' "$INSTALLER")
+  source <(sed -n '/^# >>> config file helpers >>>$/,/^# <<< config file helpers <<<$/p' "$INSTALLER")
   # shellcheck source=/dev/null
   source <(awk '
     $0 == "# >>> jjw-aikeys runtime >>>" { emit = 1; next }

@@ -37,25 +37,59 @@ NVM_VERSION="v0.41.0"
 NVM_INSTALL_URL="https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh"
 UV_INSTALL_URL="https://astral.sh/uv/install.sh"
 
+# >>> config file helpers >>>
+# Filter a config file into a sibling, then atomically replace the target, not
+# the user's dotfiles symlink. Refuse dangling links, loops and special files.
+update_config_file() (
+  local file="$1" link tmp input=/dev/null mode=600
+  shift
+  if [[ -e "$file" || -L "$file" ]]; then
+    [[ -f "$file" ]] || { echo "install_j.sh: not a regular file: $file" >&2; return 1; }
+    while [[ -L "$file" ]]; do
+      link="$(readlink "$file")" || return 1
+      if [[ "$link" == /* ]]; then
+        file="$link"
+      else
+        file="$(dirname "$file")/$link"
+      fi
+    done
+    input="$file"
+    mode="$(_jjw_file_mode "$file")" || return 1
+  fi
+
+  tmp="$(mktemp "${file}.tmp.XXXXXX")" || return 1
+  trap 'rm -f -- "$tmp"' EXIT
+  "$@" < "$input" > "$tmp" || return 1
+  chmod "$mode" "$tmp" && mv -f -- "$tmp" "$file"
+)
+
+# Drop only complete, non-overlapping sections. Keep a user's unterminated
+# final line intact and never publish partial output from a malformed profile.
 remove_profile_section() {
-  local profile_file="$1" start_marker="$2" end_marker="$3"
-  local tmp_file
+  local profile_file="$1" start_marker="$2" end_marker="$3" last
+  [[ -e "$profile_file" || -L "$profile_file" ]] || return 0
+  [[ -f "$profile_file" ]] || { echo "install_j.sh: invalid profile: $profile_file" >&2; return 1; }
+  grep -Fxq -e "$start_marker" -e "$end_marker" "$profile_file" || {
+    [[ $? == 1 ]] && return 0
+    return 1
+  }
 
-  [[ -f "$profile_file" ]] || return 0
-
-  tmp_file="$(mktemp)"
-  awk -v start="$start_marker" -v end="$end_marker" '
-    $0 == start { skip = 1; next }
-    skip {
-      if ($0 == end) {
-        skip = 0
-      }
-      next
+  last="$(tail -c 1 "$profile_file")" || return 1
+  if ! update_config_file "$profile_file" awk -v start="$start_marker" -v end="$end_marker" \
+      -v partial="${last:+1}" '
+    $0 == start { if (skip) exit 1; skip = 1; next }
+    $0 == end   { if (!skip) exit 1; skip = 0; next }
+    !skip { printf "%s%s", sep, $0; sep = ORS; kept = NR }
+    END {
+      if (skip) exit 1
+      if (kept && (kept < NR || !partial)) print ""
     }
-    { print }
-  ' "$profile_file" > "$tmp_file"
-  mv "$tmp_file" "$profile_file"
+  '; then
+    echo "install_j.sh: cannot remove $start_marker from $profile_file; check section markers" >&2
+    return 1
+  fi
 }
+# <<< config file helpers <<<
 
 # >>> jjw-aikeys runtime >>>
 
@@ -654,6 +688,11 @@ else
     # shellcheck disable=SC2086
     sudo apt-get install -y $PACKAGES
   fi
+fi
+
+if [[ ( -e "$PROFILE" || -L "$PROFILE" ) && ! -f "$PROFILE" ]]; then
+  echo "install_j.sh: invalid profile: $PROFILE" >&2
+  exit 1
 fi
 
 # >>> AVIF runtime >>>

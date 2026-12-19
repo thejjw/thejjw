@@ -51,7 +51,7 @@ run_test() {
 # Load only the installer functions exercised by this suite.
 load_installer_functions() {
   # shellcheck source=/dev/null
-  source <(sed -n '/^remove_profile_section()/,/^}/p' "$INSTALLER")
+  source <(sed -n '/^# >>> config file helpers >>>$/,/^# <<< config file helpers <<<$/p; /^_jjw_file_mode()/,/^}/p' "$INSTALLER")
 }
 
 # Source the managed nrd section exactly as the installer writes it.
@@ -142,6 +142,38 @@ test_caller_options_unchanged_after_run() {
   (cd "$base" && nrd >/dev/null) || fail 'nrd failed'
   after="$-"
   assert_eq "$before" "$after" 'caller option state'
+}
+
+test_malformed_sections_preserve_profile() {
+  local profile="$TEST_ROOT/profile" start='# >>> nrd >>>' end='# <<< nrd <<<' markers
+  load_installer_functions
+  for markers in "$start" "$end" "$start"$'\n'"$start"$'\n'"$end" "$start"$'\n'"$end"$'\n'"$start"; do
+    printf 'before\n%s\nmy custom settings' "$markers" > "$profile"
+    cp "$profile" "$profile.expected"
+    if remove_profile_section "$profile" "$start" "$end" 2>/dev/null; then
+      fail 'accepted an unbalanced profile'
+    fi
+    cmp "$profile.expected" "$profile" || fail 'damaged an unbalanced profile'
+    ! compgen -G "$profile.tmp.*" >/dev/null || fail 'left a partial profile behind'
+  done
+}
+
+test_symlinked_profile_preserved() {
+  local profile="$TEST_ROOT/.bashrc" target="$TEST_ROOT/my dotfiles/bashrc"
+  local start='# >>> nrd >>>' end='# <<< nrd <<<'
+  load_installer_functions
+  mkdir "$TEST_ROOT/my dotfiles"
+  ln -s 'my dotfiles/link' "$profile"
+  ln -s "$target" "$TEST_ROOT/my dotfiles/link"
+  if remove_profile_section "$profile" "$start" "$end" 2>/dev/null; then
+    fail 'accepted dangling profile link'
+  fi
+  printf 'before\n%s\nold\n%s\nmiddle\n%s\nold\n%s\nafter' "$start" "$end" "$start" "$end" > "$target"
+  chmod 640 "$target"
+  remove_profile_section "$profile" "$start" "$end"
+  [[ -L "$profile" && -L "$TEST_ROOT/my dotfiles/link" ]] || fail 'replaced profile link'
+  printf 'before\nmiddle\nafter' | cmp - "$target" || fail 'unexpected profile contents'
+  assert_eq 640 "$(_jjw_file_mode "$target")" 'profile permissions'
 }
 
 test_old_version_marker_upgrades_once_and_idempotent() {
@@ -252,6 +284,8 @@ run_test 'bash: caller options unchanged' test_caller_options_unchanged_after_ru
 run_test 'bash: generated name has nonempty components' test_generated_name_has_nonempty_components
 run_test 'bash: exhausted palette warns and uses that color' test_exhausted_palette_warns_and_uses_that_color
 run_test 'bash: two sequential calls pick different names' test_two_sequential_calls_pick_different_names
+run_test 'installer: corrupted markers preserve user content' test_malformed_sections_preserve_profile
+run_test 'installer: linked profiles preserve links, permissions and final line' test_symlinked_profile_preserved
 run_test 'installer: version 2 block upgrades once, rerun idempotent' test_old_version_marker_upgrades_once_and_idempotent
 
 if command -v zsh >/dev/null 2>&1; then

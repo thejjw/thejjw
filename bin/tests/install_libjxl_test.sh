@@ -386,7 +386,7 @@ test_profile_installer() {
   # shellcheck source=/dev/null
   source "$TEST_ROOT/libjxl_runtime.sh"
   # shellcheck source=/dev/null
-  source <(sed -n '/^remove_profile_section()/,/^}/p' "$INSTALLER")
+  source <(sed -n '/^# >>> config file helpers >>>$/,/^# <<< config file helpers <<<$/p; /^_jjw_file_mode()/,/^}/p' "$INSTALLER")
 
   printf '%s\n' \
     before \
