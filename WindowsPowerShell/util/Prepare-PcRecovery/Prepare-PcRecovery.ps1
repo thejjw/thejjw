@@ -2131,9 +2131,11 @@ INTEGRITY
   Archive SHA-256 values from the release SHA256SUMS:
     BBXHASH  BBXFILE
     BBAHASH  BBAFILE
-  If BBSUMS is present, run the following in the download folder,
-  replacing CHECKSUM_FILE with that filename:
+  In content/04-etc/busybox/, use the checksum file BBSUMS
+  if present. Replace CHECKSUM_FILE with its name to verify both archives:
     sha256sum -c CHECKSUM_FILE
+  Updates leave older files in place. After verifying both archives,
+  remove obsolete BusyBox binaries, archives and checksum files by hand.
   The build verifies the upstream source signature, not a signature
   on the finished archives. The release checksums are unsigned.
 

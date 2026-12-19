@@ -1321,6 +1321,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:FileBusyboxLinuxArm64) | Should -BeTrue
             $text.Contains($script:BusyboxLinuxArm64Sha256) | Should -BeTrue
             $text.Contains($script:FileBusyboxSums) | Should -BeTrue
+            $text | Should -Match 'After verifying both archives,\s+remove obsolete BusyBox'
             $guide = [regex]::Match($text, '(?s)GET STARTED.*?INTEGRITY').Value
             $guide | Should -Match '(?s)uname -m.*x86_64.*aarch64.*tar -xzf BUSYBOX_ARCHIVE.*\./busybox tar -xf CURL_ARCHIVE'
             $guide | Should -Not -Match '\d+\.\d+\.\d+|x86_64 only'
