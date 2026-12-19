@@ -601,7 +601,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:sawUrl | Should -Be 'https://example.invalid/vz.zip'
         }
 
-        It 'skips extraction when the exe and verified zip are present' {
+        It 'retries an incomplete extraction, then skips only the installed release' {
             Reset-State
             $root = Join-Path $TestDrive 'vfull'
             $ventoyDir = Join-Path $root 'ventoy'
@@ -612,9 +612,21 @@ Describe 'Prepare-PcRecovery.ps1' {
             $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
             Mock Get-GitHubLatestAsset { [pscustomobject]@{ Tag = 'v1.1.18'; Name = 'vz.zip'; ZipUrl = 'https://example.invalid/vz.zip'; HashUrl = 'https://example.invalid/sha.txt' } }
             Mock Invoke-WebText { "$sha  vz.zip" }
-            Mock Expand-Archive { throw 'MUTATION: should not extract' }
+            Mock Expand-Archive {
+                New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
+                Set-Content -LiteralPath (Join-Path $DestinationPath 'Ventoy2Disk.exe') -Value 'new' -NoNewline
+            }
+            $exe = Join-Path $ventoyDir 'Ventoy2Disk.exe'
             Install-Ventoy -Root $root | Should -BeTrue
-            ($script:Results | Where-Object { $_.Status -eq 'Skipped' }) | Should -HaveCount 1
+            (Get-Content -LiteralPath $exe) | Should -Be 'new'
+            Install-Ventoy -Root $root | Should -BeTrue
+            Should -Invoke Expand-Archive -Times 1 -Exactly
+            Set-Content -LiteralPath $exe -Value 'damaged' -NoNewline
+            Install-Ventoy -Root $root -CleanDownloads | Should -BeTrue
+            (Get-Content -LiteralPath $exe) | Should -Be 'new'
+            Test-Path -LiteralPath $zip | Should -BeFalse
+            Install-Ventoy -Root $root -CleanDownloads | Should -BeTrue
+            Should -Invoke Expand-Archive -Times 2 -Exactly
         }
     }
 
@@ -3261,12 +3273,14 @@ Describe 'Prepare-PcRecovery.ps1' {
             $before = [Environment]::GetEnvironmentVariable('Path', 'User')
             Reset-State
             $root = Join-Path $TestDrive 'pathrun'
-            $ventoyDir = Join-Path $root 'ventoy'
             Mock Get-GitHubLatestAsset { [pscustomobject]@{ Tag = 'v9'; Name = 'b.zip'; ZipUrl = 'https://example.invalid/b.zip'; HashUrl = 'https://example.invalid/b.zip.sha256' } }
             Mock Invoke-WebText { 'ab' * 32 + '  b.zip' }
             Mock Save-VerifiedFile { return $true }
-            Mock Expand-Archive { Set-Content -LiteralPath (Join-Path $ventoyDir 'Ventoy2Disk.exe') -Value 'e' -NoNewline }
-            { Install-Ventoy -Root $root } | Should -Not -Throw
+            Mock Expand-Archive {
+                New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
+                Set-Content -LiteralPath (Join-Path $DestinationPath 'Ventoy2Disk.exe') -Value 'e' -NoNewline
+            }
+            Install-Ventoy -Root $root | Should -BeTrue
             [Environment]::GetEnvironmentVariable('Path', 'User') | Should -Be $before
         }
 

@@ -6274,7 +6274,7 @@ function Save-CatalogContent {
 # -----------------------------------------------------------------------------
 
 # Downloads the latest Ventoy Windows zip (verified against sha256.txt) and
-# extracts it into ventoy\. Keeps the zip unless -CleanDownloads. Never throws.
+# extracts it into ventoy\. Invoke-SafeStep reports extraction and IO errors.
 function Install-Ventoy {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root, [switch]$CleanDownloads)
@@ -6304,23 +6304,40 @@ function Install-Ventoy {
     }
     Write-Detail "Ventoy hash for $($release.Name): $expected"
     $exe = Join-Path $ventoyDir $script:FileVentoyExe
-    if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath (Join-Path $ventoyDir $release.Name)) -and (Test-LocalFileHash -Path (Join-Path $ventoyDir $release.Name) -ExpectedHash $expected)) {
-        Write-Ok 'Skipped (present): Ventoy2Disk.exe'
-        $script:Results += [pscustomobject]@{ Name = 'Ventoy'; Status = 'Skipped'; Detail = 'present, zip hash matches' }
+    $zipPath = Join-Path $ventoyDir $release.Name
+    $marker = Join-Path $ventoyDir '.release'
+    # A new ZIP can coexist with the previous executable after an interrupted update.
+    $installed = if (Test-Path -LiteralPath $marker -PathType Leaf) { [IO.File]::ReadAllText($marker).Trim() }
+    $hasZip = Test-Path -LiteralPath $zipPath -PathType Leaf
+    if ($installed -match "^${expected}:([0-9a-f]{64})$" -and (Test-Path -LiteralPath $exe -PathType Leaf) -and
+        (Test-LocalFileHash -Path $exe -ExpectedHash $Matches[1]) -and
+        (($CleanDownloads -and -not $hasZip) -or ($hasZip -and (Test-LocalFileHash -Path $zipPath -ExpectedHash $expected)))) {
+        if ($CleanDownloads -and $hasZip -and $PSCmdlet.ShouldProcess($zipPath, 'Remove Ventoy zip')) {
+            Remove-Item -LiteralPath $zipPath -Force
+        }
+        Write-Ok 'Skipped (verified): Ventoy2Disk.exe'
+        $script:Results += [pscustomobject]@{ Name = 'Ventoy'; Status = 'Skipped'; Detail = 'installed release and executable match' }
         return $true
     }
-    $zipPath = Join-Path $ventoyDir $release.Name
     if (-not (Save-VerifiedFile -Url $release.ZipUrl -OutFile $zipPath -ExpectedHash $expected -Name 'Ventoy')) { return $false }
-    if ($PSCmdlet.ShouldProcess($ventoyDir, "Extract $($release.Name)")) {
+    if (-not $PSCmdlet.ShouldProcess($ventoyDir, "Extract $($release.Name)")) { return $false }
+    try {
         # The zip ships one top-level wrapper folder holding Ventoy2Disk.exe.
         # Expand into a temp dir, move the wrapper's children up, drop empties.
         # Directory moves merge when the target exists (Move-Item refuses).
         $stageDir = Join-Path $ventoyDir '_stage'
-        Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
-        Expand-Archive -LiteralPath $zipPath -DestinationPath $stageDir -Force
+        if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
         try {
+            Expand-Archive -LiteralPath $zipPath -DestinationPath $stageDir -Force
             $wrapper = @(Get-ChildItem -LiteralPath $stageDir -Directory) | Select-Object -First 1
             $inner = if ($wrapper -and (Test-Path -LiteralPath (Join-Path $wrapper.FullName $script:FileVentoyExe))) { $wrapper.FullName } else { $stageDir }
+            $stagedExe = Join-Path $inner $script:FileVentoyExe
+            if (-not (Test-Path -LiteralPath $stagedExe -PathType Leaf)) {
+                Write-Failure -Name 'Ventoy' -Detail 'Ventoy2Disk.exe missing from archive.' -Manual $ventoyManual
+                return $false
+            }
+            $exeHash = (Get-FileHash -LiteralPath $stagedExe -Algorithm SHA256).Hash
+            if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
             Get-ChildItem -LiteralPath $inner -Force | ForEach-Object {
                 $target = Join-Path $ventoyDir $_.Name
                 if (($_.PSIsContainer) -and (Test-Path -LiteralPath $target)) {
@@ -6341,18 +6358,13 @@ function Install-Ventoy {
         } finally {
             Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
         }
-    }
-    if (-not $WhatIfPreference) {
-        $exe = Join-Path $ventoyDir $script:FileVentoyExe
-        if (-not (Test-Path -LiteralPath $exe)) {
-            Write-Failure -Name 'Ventoy' -Detail 'Ventoy2Disk.exe missing after extraction.' -Manual @(
-                "Extract $zipPath into $ventoyDir by hand."
-            )
-            return $false
-        }
+        [IO.File]::WriteAllText($marker, "${expected}:$exeHash")
         if ($CleanDownloads -and $PSCmdlet.ShouldProcess($zipPath, 'Remove Ventoy zip')) {
             Remove-Item -LiteralPath $zipPath -Force
         }
+    } catch {
+        Write-Failure -Name 'Ventoy' -Detail $_.Exception.Message -Manual $ventoyManual
+        return $false
     }
     return $true
 }
