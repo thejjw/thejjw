@@ -20117,6 +20117,269 @@ if (-not `$commandSucceeded) { exit 1 }
     & $sudoPath $nativeCommand.Source @nativeArguments
 }
 
+function Invoke-Unelevated {
+    <#
+.SYNOPSIS
+    Runs a native command or PowerShell script block without administrator rights.
+.DESCRIPTION
+    Waits for a same-user child at Medium integrity or lower and sets LASTEXITCODE.
+    Uses the current filesystem directory, environment and terminal. Put pipelines
+    and redirection inside braces; terminal output is not PowerShell pipeline data.
+    A block runs in a fresh matching PowerShell host. Pass values after the block
+    as positional arguments; live variables and functions are not copied.
+.EXAMPLE
+    PS C:\> unelevated git status
+.EXAMPLE
+    PS C:\> Invoke-Unelevated -NoProfile { param($dir) Set-Location $dir; git status } $project
+.EXAMPLE
+    PS C:\> unelevated pwsh
+.NOTES
+    Windows only. Not a sandbox: the child retains access to your data and secrets.
+    A leading -NoProfile skips profile loading for blocks and .ps1 files.
+#>
+    # Avoid advanced parameter binding: even -Debug and -Verbose belong to the child.
+    if ($env:OS -ne 'Windows_NT') { throw 'Invoke-Unelevated requires Windows.' }
+    $noProfile = $args.Count -gt 0 -and $args[0] -is [string] -and $args[0] -eq '-NoProfile'
+    $index = [int]$noProfile
+    if ($args.Count -le $index) { throw 'Usage: Invoke-Unelevated [-NoProfile] <command or script block> [arguments]' }
+    $command = $args[$index]
+    $arguments = @()
+    if ($args.Count -gt $index + 1) { $arguments = $args[($index + 1)..($args.Count - 1)] }
+    $cwd = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+    $hostPath = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
+    $options = @('-NoLogo', '-OutputFormat', 'Text')
+    if ($noProfile) { $options += '-NoProfile' }
+
+    if ($command -is [scriptblock]) {
+        # Encode argument data separately so it can never become PowerShell source.
+        $data = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes([Management.Automation.PSSerializer]::Serialize($arguments)))
+        $text = @"
+`$ProgressPreference = 'SilentlyContinue'
+`$values = [Management.Automation.PSSerializer]::Deserialize([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('$data')))
+Set-Location -LiteralPath '$($cwd.Replace("'", "''"))' -ErrorAction Stop
+`$global:LASTEXITCODE = `$null
+& {
+$command
+} @values
+`$ok = `$?
+if (`$null -ne `$global:LASTEXITCODE) { exit `$global:LASTEXITCODE }
+if (-not `$ok) { exit 1 }
+"@
+        $exe = $hostPath
+        $arguments = $options + @('-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($text)))
+    }
+    else {
+        if ($command -isnot [string] -or -not $command) { throw 'Expected an executable name or a script block.' }
+        $app = Get-Command -Name ([WildcardPattern]::Escape($command)) -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $app) { throw "Cannot resolve '$command'. Wrap PowerShell commands in braces: Invoke-Unelevated { <command> }." }
+        $exe = $app.Source
+        if ($exe -like '*.ps1') {
+            $arguments = $options + @('-File', $exe) + $arguments
+            $exe = $hostPath
+        }
+        elseif ($noProfile) { throw 'Place -NoProfile after the executable, or use a script block.' }
+    }
+
+    if (-not ('Jjw.UnelevatedProcess' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Jjw {
+    public static class UnelevatedProcess {
+        [StructLayout(LayoutKind.Sequential)]
+        struct Sid { public IntPtr Address; public uint Attributes; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct Startup {
+            public int Size;
+            public IntPtr Reserved, Desktop, Title;
+            public int X, Y, Width, Height, Columns, Rows, Fill, Flags;
+            public short Show, ReservedSize;
+            public IntPtr ReservedData, Input, Output, Error, Attributes;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct ProcessInfo { public IntPtr Process, Thread; public int Id, ThreadId; }
+
+        const string Adv = "advapi32.dll", Kernel = "kernel32.dll";
+        [DllImport(Adv, SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr data, int size, out int needed);
+        [DllImport(Adv, SetLastError=true)] static extern bool SetTokenInformation(IntPtr token, int kind, ref Sid label, int size);
+        [DllImport(Adv, SetLastError=true)] static extern bool CreateRestrictedToken(IntPtr token, int flags, int count, Sid[] disable, int removeCount, IntPtr remove, int restrictCount, IntPtr restrict, out IntPtr result);
+        [DllImport(Adv, CharSet=CharSet.Unicode, SetLastError=true)] static extern bool CreateProcessAsUserW(IntPtr token, string file, StringBuilder line, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, int flags, IntPtr env, string cwd, ref Startup startup, out ProcessInfo info);
+        [DllImport(Kernel)] static extern IntPtr GetStdHandle(int id);
+        [DllImport(Kernel, SetLastError=true)] static extern bool DuplicateHandle(IntPtr source, IntPtr handle, IntPtr target, out IntPtr copy, int access, bool inherit, int options);
+        [DllImport(Kernel, SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+        [DllImport(Kernel, SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list, int flags, IntPtr key, IntPtr data, IntPtr size, IntPtr previous, IntPtr returned);
+        [DllImport(Kernel)] static extern void DeleteProcThreadAttributeList(IntPtr list);
+        [DllImport(Kernel, SetLastError=true)] static extern int WaitForSingleObject(IntPtr handle, int timeout);
+        [DllImport(Kernel, SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr process, out int code);
+        [DllImport(Kernel)] static extern bool CloseHandle(IntPtr handle);
+
+        static void Check(bool success, string operation) {
+            if (!success) {
+                int error = Marshal.GetLastWin32Error();
+                throw new Win32Exception(error, operation + ": " + new Win32Exception(error).Message);
+            }
+        }
+
+        // Token group and integrity SIDs point inside the returned buffer.
+        static IntPtr Info(IntPtr token, int kind) {
+            int size;
+            GetTokenInformation(token, kind, IntPtr.Zero, 0, out size);
+            Check(size > 0, "Query token size");
+            IntPtr data = Marshal.AllocHGlobal(size);
+            try { Check(GetTokenInformation(token, kind, data, size, out size), "Read token"); return data; }
+            catch { Marshal.FreeHGlobal(data); throw; }
+        }
+
+        static int Integrity(IntPtr token) {
+            IntPtr data = Info(token, 25); // TokenIntegrityLevel
+            try { return int.Parse(new SecurityIdentifier(Marshal.ReadIntPtr(data)).Value.Substring(7)); }
+            finally { Marshal.FreeHGlobal(data); }
+        }
+
+        // TOKEN_PRIVILEGES has a DWORD count followed by 12-byte LUID_AND_ATTRIBUTES entries.
+        static int Deletions(IntPtr data) {
+            int count = 0;
+            for (int i = 0; i < Marshal.ReadInt32(data); i++) {
+                long luid = Marshal.ReadInt64(data, 4 + i * 12);
+                if (luid == 23) continue; // SeChangeNotifyPrivilege (directory traversal)
+                Marshal.WriteInt64(data, 4 + count++ * 12, luid);
+            }
+            return count;
+        }
+
+        static bool AdminGroup(SecurityIdentifier sid) {
+            string id = sid.Value;
+            return Regex.IsMatch(id, @"^S-1-5-(114|32-(544|547|548|549|550|551)|21-\d+-\d+-\d+-(512|518|519))$");
+        }
+
+        static void SetDefault(IntPtr token, int kind, byte[] bytes) {
+            Sid value = new Sid { Address = Marshal.AllocHGlobal(bytes.Length), Attributes = 0x20 };
+            try {
+                Marshal.Copy(bytes, 0, value.Address, bytes.Length);
+                int size = kind == 25 ? Marshal.SizeOf(typeof(Sid)) : IntPtr.Size;
+                Check(SetTokenInformation(token, kind, ref value, size + bytes.Length), "Set token information " + kind);
+            } finally { Marshal.FreeHGlobal(value.Address); }
+        }
+
+        static IntPtr Restrict(WindowsIdentity user) {
+            IntPtr token = user.Token, groups = IntPtr.Zero, privileges = IntPtr.Zero, result = IntPtr.Zero;
+            int level = Integrity(token);
+            if (user.IsSystem || user.IsAnonymous || user.Groups.Contains(new SecurityIdentifier("S-1-5-6")))
+                throw new InvalidOperationException("A normal user session is required.");
+            try {
+                groups = Info(token, 2); // TokenGroups, aligned to pointer size
+                var disable = new List<Sid>();
+                for (int i = 0; i < Marshal.ReadInt32(groups); i++) {
+                    IntPtr address = Marshal.ReadIntPtr(groups, IntPtr.Size + i * Marshal.SizeOf(typeof(Sid)));
+                    if (AdminGroup(new SecurityIdentifier(address))) disable.Add(new Sid { Address = address });
+                }
+                privileges = Info(token, 3); // TokenPrivileges
+                int count = Deletions(privileges);
+                Check(CreateRestrictedToken(token, 0, disable.Count, disable.ToArray(), count, IntPtr.Add(privileges, 4), 0, IntPtr.Zero, out result), "Restrict token");
+                // Elevated tokens can default to Administrators as owner, locking the
+                // restricted user out of its own newly created processes and tokens.
+                if (user.Owner != user.User) {
+                    byte[] owner = new byte[user.User.BinaryLength];
+                    user.User.GetBinaryForm(owner, 0);
+                    SetDefault(result, 4, owner); // TokenOwner
+                    var acl = new RawAcl(2, 0);
+                    foreach (var sid in new[] { user.User, new SecurityIdentifier("S-1-5-18") })
+                        acl.InsertAce(acl.Count, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x10000000, sid, false, null));
+                    byte[] dacl = new byte[acl.BinaryLength];
+                    acl.GetBinaryForm(dacl, 0);
+                    SetDefault(result, 6, dacl); // TokenDefaultDacl
+                }
+                if (level > 8192) {
+                    var medium = new SecurityIdentifier("S-1-16-8192");
+                    byte[] bytes = new byte[medium.BinaryLength];
+                    medium.GetBinaryForm(bytes, 0);
+                    SetDefault(result, 25, bytes);
+                }
+                Marshal.FreeHGlobal(privileges); privileges = IntPtr.Zero;
+                privileges = Info(result, 3);
+                using (var child = new WindowsIdentity(result)) {
+                    if (child.User != user.User || Integrity(result) > Math.Min(level, 8192) || Deletions(privileges) != 0)
+                        throw new InvalidOperationException("Could not verify restricted token.");
+                    foreach (SecurityIdentifier group in child.Groups)
+                        if (AdminGroup(group)) throw new InvalidOperationException("Administrative group still enabled.");
+                }
+                return result;
+            } catch { if (result != IntPtr.Zero) CloseHandle(result); throw; }
+            finally { Marshal.FreeHGlobal(groups); Marshal.FreeHGlobal(privileges); }
+        }
+
+        // Double backslashes before quotes and the closing delimiter (Windows argv rules).
+        static string Quote(string value) {
+            if (value.Length > 0 && !Regex.IsMatch(value, @"[\s""]")) return value;
+            return "\"" + Regex.Replace(value, @"(\\*)(""|\z)", m => m.Groups[1].Value + m.Groups[1].Value + (m.Groups[2].Length == 0 ? "" : "\\\"")) + "\"";
+        }
+
+        // Launch synchronously, allowing only copies of the three standard handles through.
+        public static int Run(string file, string[] args, string cwd) {
+            var line = new StringBuilder("\"" + file + "\"");
+            bool batch = Regex.IsMatch(file, @"\.(bat|cmd)$", RegexOptions.IgnoreCase);
+            if (batch) {
+                if (file.Contains("%")) throw new ArgumentException("Cannot safely expand a batch path containing %.");
+                file = System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                line.Insert(0, Quote(file) + " /d /v:off /s /c \"");
+            }
+            foreach (string value in args) {
+                string arg = value ?? "";
+                if (arg.IndexOf('\0') >= 0) throw new ArgumentException("Arguments cannot contain NUL.");
+                if (batch && Regex.IsMatch(arg, "[\"%\r\n]")) throw new ArgumentException("Unsafe batch argument. Use a script block.");
+                line.Append(' ').Append(batch ? "\"" + arg + "\"" : Quote(arg));
+            }
+            if (batch) line.Append('"');
+            var startup = new Startup { Size = Marshal.SizeOf(typeof(Startup)), Flags = 0x100 };
+            var handles = new IntPtr[3];
+            IntPtr token = IntPtr.Zero, list = IntPtr.Zero, size = IntPtr.Zero, data = IntPtr.Zero;
+            ProcessInfo info = new ProcessInfo();
+            try {
+                using (var user = WindowsIdentity.GetCurrent()) token = Restrict(user);
+                IntPtr self = new IntPtr(-1);
+                for (int i = 0; i < 3; i++) {
+                    IntPtr handle = GetStdHandle(-10 - i);
+                    if (handle == self || handle == IntPtr.Zero) throw new InvalidOperationException("Missing standard handle.");
+                    Check(DuplicateHandle(self, handle, self, out handles[i], 0, true, 2), "Copy standard handle");
+                }
+                startup.Input = handles[0]; startup.Output = handles[1]; startup.Error = handles[2];
+                InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+                list = Marshal.AllocHGlobal(size);
+                Check(InitializeProcThreadAttributeList(list, 1, 0, ref size), "Initialize handle list");
+                startup.Attributes = list;
+                data = Marshal.AllocHGlobal(3 * IntPtr.Size);
+                Marshal.Copy(handles, 0, data, 3);
+                Check(UpdateProcThreadAttribute(list, 0, new IntPtr(0x20002), data, new IntPtr(3 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero), "Limit inherited handles");
+                Check(CreateProcessAsUserW(token, file, line, IntPtr.Zero, IntPtr.Zero, true, 0x80000, IntPtr.Zero, cwd, ref startup, out info), "Launch " + file);
+                Check(WaitForSingleObject(info.Process, -1) == 0, "Wait for child");
+                int code;
+                Check(GetExitCodeProcess(info.Process, out code), "Read child exit code");
+                return code;
+            } finally {
+                if (info.Thread != IntPtr.Zero) CloseHandle(info.Thread);
+                if (info.Process != IntPtr.Zero) CloseHandle(info.Process);
+                if (startup.Attributes != IntPtr.Zero) DeleteProcThreadAttributeList(list);
+                Marshal.FreeHGlobal(list); Marshal.FreeHGlobal(data);
+                foreach (IntPtr handle in handles) if (handle != IntPtr.Zero) CloseHandle(handle);
+                if (token != IntPtr.Zero) CloseHandle(token);
+            }
+        }
+    }
+}
+'@
+    }
+    $global:LASTEXITCODE = [Jjw.UnelevatedProcess]::Run($exe, $arguments, $cwd)
+}
+
+Set-Alias -Name unelevated -Value Invoke-Unelevated
+
 function Read-AppLockerPolicy {
     <#
 .SYNOPSIS
