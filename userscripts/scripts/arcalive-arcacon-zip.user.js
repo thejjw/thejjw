@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Arca Live Arcacon Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.1
+// @version      1.0.2
 // @description  Download an Arcacon series as a ZIP from posts, comments or its store page.
 // @author       thejjw
 // @match        https://arca.live/b/*
@@ -196,12 +196,19 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
       const store = icon.dataset.storeId;
       if (!/^\d+$/.test(store || icon.dataset.id)) continue;
       const path = store ? '/e/' + store : '/api/emoticon/shop/' + icon.dataset.id;
-      const anchor = icon.closest('.emoticon-wrapper') || icon.closest('a') || icon;
+      // Arca clips collapsed messages at 8rem. Keep ZIP controls inside the comment but outside that box.
+      const message = icon.closest('.comment-item .content > .message');
+      const anchor = message || icon.closest('.emoticon-wrapper') || icon.closest('a') || icon;
       const after = tails.get(anchor) || anchor;
       let entry = buttons.get(icon);
-      if (entry?.path !== path) {
+      if (entry?.path !== path || entry.message !== message) {
         entry?.button.remove();
-        entry = { path, button: createButton(path) };
+        const button = createButton(path);
+        if (message) {
+          button.style.display = 'inline-block';
+          button.style.margin = '0 0 .5rem .5rem';
+        }
+        entry = { path, button, message };
         buttons.set(icon, entry);
       }
       if (after.nextElementSibling !== entry.button) {
