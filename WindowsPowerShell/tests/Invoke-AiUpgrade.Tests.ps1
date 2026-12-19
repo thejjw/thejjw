@@ -516,11 +516,11 @@ Describe 'Invoke-AiUpgrade managed packages' {
         Mock Get-Module {
             if ($script:moduleInstalled) {
                 return [pscustomobject]@{
-                    Name = 'Pester'; Version = [version]'6.2.0'; ModuleBase = 'C:\Modules\Pester\6.2.0'
+                    Name = 'Pester'; Version = [version]'6.2.0'; ModuleBase = (Join-Path $TestDrive 'Pester\6.2.0')
                 }
             }
             return [pscustomobject]@{
-                Name = 'Pester'; Version = [version]'6.0.1'; ModuleBase = 'C:\Modules\Pester\6.0.1'
+                Name = 'Pester'; Version = [version]'6.0.1'; ModuleBase = (Join-Path $TestDrive 'Pester\6.0.1')
             }
         }
         Mock Find-Module {

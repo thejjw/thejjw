@@ -8,6 +8,8 @@ BeforeAll {
 
     # Install-AiTools always installs the Paseo CLI; Describes mock this stub.
     function Install-PaseoCli {}
+    function Install-ClaudeCode {}
+    function Install-OpenCodeSettings {}
 
     # Install-AiTools opens a deferred-note scope; load the real helpers once for every Describe.
     $notesAst = [System.Management.Automation.Language.Parser]::ParseFile(
