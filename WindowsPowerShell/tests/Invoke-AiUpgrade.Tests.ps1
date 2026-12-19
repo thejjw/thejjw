@@ -731,6 +731,23 @@ Describe 'Invoke-AiUpgrade managed packages' {
             $script:printed[-1] | Should -Match 'pre-upgrade hook failed\. pre boom'
         }
 
+        It 'survives native npm warnings under Stop and restarts after the update' {
+            # Exercise 5.1 native redirection without running a package manager.
+            $shim = Join-Path $TestDrive 'fake-npm.cmd'
+            [IO.File]::WriteAllLines($shim, [string[]]@(
+                '@echo off', 'echo npm warning %1 1>&2',
+                ('if "%1"=="ls" echo ' + $script:inventoryJson),
+                ('if "%1"=="outdated" echo ' + $script:outdatedJson),
+                'if "%1"=="root" echo C:\npm\node_modules', 'exit /b 0'
+            ), [Text.Encoding]::ASCII)
+            Set-Alias -Name npm -Value $shim -Scope Local
+
+            Invoke-AiUpgrade -ErrorAction Stop
+
+            $script:hookOrder | Should -Be @('pre', 'post')
+            Should -Invoke Write-Host -ParameterFilter { "$Object" -like '*npm warning up*' }
+        }
+
         It 'runs the post hook even when npm fails' {
             $script:updateExitCode = 9
 

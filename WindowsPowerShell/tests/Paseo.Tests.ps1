@@ -135,6 +135,16 @@ Describe 'Get-PaseoInstallState' {
         $state.AppInstalled | Should -BeFalse
     }
 
+    It 'reads the shim path despite native npm warnings under Stop' {
+        $shim = Join-Path $TestDrive 'fake-npm.cmd'
+        [IO.File]::WriteAllLines($shim, [string[]]@(
+            '@echo off', 'echo npm warning 1>&2', 'echo C:\npm-prefix', 'exit /b 0'
+        ), [Text.Encoding]::ASCII)
+        Set-Alias -Name npm -Value $shim -Scope Local
+
+        (Get-PaseoInstallState -ErrorAction Stop).NpmShim | Should -Be 'C:\npm-prefix\paseo.cmd'
+    }
+
     It 'ignores stdout from a failed prefix lookup' {
         Mock npm { $global:LASTEXITCODE = 1; 'C:\npm-prefix' }
 

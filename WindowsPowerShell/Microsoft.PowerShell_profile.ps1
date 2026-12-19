@@ -14138,7 +14138,9 @@ function Get-PaseoInstallState {
             $npmVersion = $inventory.Packages[$config.NpmPackage]
             # npm writes its command shims to the global prefix directory on Windows.
             $global:LASTEXITCODE = -1
-            $prefix = "$(@(& npm prefix -g 2>$null) | Select-Object -First 1)".Trim()
+            # Native warnings can terminate 5.1 callers under Stop.
+            $prefixLines = @(& { $ErrorActionPreference = 'Continue'; & npm prefix -g 2>$null })
+            $prefix = "$($prefixLines[0])".Trim()
             if ($global:LASTEXITCODE -eq 0 -and $prefix) {
                 $candidate = Join-Path $prefix 'paseo.cmd'
                 if (Test-Path -LiteralPath $candidate) { $npmShim = $candidate }
@@ -14335,7 +14337,8 @@ function Install-PaseoCli {
             Write-Host 'Node.js/npm not found; cannot install the Paseo CLI.' -ForegroundColor Red
             return
         }
-        $nodeText = "$(@(& node --version 2>$null) | Select-Object -First 1)".Trim().TrimStart('v')
+        $nodeLines = @(& { $ErrorActionPreference = 'Continue'; & node --version 2>$null })
+        $nodeText = "$($nodeLines[0])".Trim().TrimStart('v')
         $nodeVersion = $null
         if (-not [version]::TryParse($nodeText, [ref]$nodeVersion) -or $nodeVersion -lt [version]$config.MinimumNodeVersion) {
             Write-Host "Paseo CLI needs Node.js $($config.MinimumNodeVersion) or newer (found '$nodeText'); not installed." -ForegroundColor Red
@@ -15117,7 +15120,7 @@ function Install-AiTools {
         # Install global npm packages if npm available
         if (Get-Command npm -ErrorAction SilentlyContinue) {
             Write-InstallStage 'npm global packages'
-            $npmPrefix = [string](@(& npm prefix -g 2>$null) | Select-Object -Last 1)
+            $npmPrefix = [string](@(& { $ErrorActionPreference = 'Continue'; & npm prefix -g 2>$null }) | Select-Object -Last 1)
             if ($npmPrefix) {
                 $null = Add-UserPathEntry -Path $npmPrefix.Trim()
             }
@@ -16210,7 +16213,7 @@ function Invoke-AiUpgrade {
     # Exit 1 can mean updates exist. An error object or a failed command
     # without JSON cannot confirm which daemons need to be stopped.
     $global:LASTEXITCODE = -1
-    $outdatedJson = @(& npm outdated -g --json @npmPackages 2>$null)
+    $outdatedJson = @(& { $ErrorActionPreference = 'Continue'; & npm outdated -g --json @npmPackages 2>$null })
     $outdatedExit = $global:LASTEXITCODE
     $outdatedText = ($outdatedJson -join [Environment]::NewLine).Trim()
     $outdatedData = $null
@@ -16243,7 +16246,7 @@ function Invoke-AiUpgrade {
         # package: a nested copy must not trigger 'npm up -g <name>', which
         # reinstalls <name> even when the managed copy is already at latest.
         $globalNpmRoot = ''
-        $rootOutput = @(& npm root -g 2>$null)
+        $rootOutput = @(& { $ErrorActionPreference = 'Continue'; & npm root -g 2>$null })
         if ($rootOutput.Count -gt 0) { $globalNpmRoot = "$($rootOutput[0])".Trim() }
 
         # Returns the outdated entry for the top-level global copy of $Name, or
@@ -16369,7 +16372,7 @@ function Invoke-AiUpgrade {
     # dependency install scripts by default, so an update can exit 0 while
     # leaving native/binary packages unbuilt.
     $global:LASTEXITCODE = -1
-    $npmOutput = @(& npm @npmArgs 2>&1 | ForEach-Object { Write-Host "$_"; $_ })
+    $npmOutput = @(& { $ErrorActionPreference = 'Continue'; & npm @npmArgs 2>&1 } | ForEach-Object { Write-Host "$_"; $_ })
     $npmExitCode = $global:LASTEXITCODE
     $skippedScriptPackages = @(
         $npmOutput |
