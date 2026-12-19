@@ -14219,7 +14219,7 @@ function Add-PaseoStartup {
 
     $state = Get-PaseoInstallState -SkipDaemon
     if (-not $state.NpmShim) {
-        Write-Host 'Paseo npm CLI (paseo.cmd) not found; no startup entry added. The desktop app starts its own daemon when it opens.' -ForegroundColor Yellow
+        Add-DeferredNote -Message 'Paseo npm CLI (paseo.cmd) not found. No startup entry added. Check the npm install, then retry Add-PaseoStartup.'
         return
     }
 
@@ -14228,7 +14228,7 @@ function Add-PaseoStartup {
     # --headless keeps the console it hosts for paseo.cmd hidden as well.
     $arguments = "--headless `"$($state.NpmShim)`" daemon start"
 
-    $shell = New-Object -ComObject WScript.Shell
+    $shell = New-Object -ComObject WScript.Shell -ErrorAction Stop
     try {
         if ($state.StartupShortcutExists) {
             $existing = $shell.CreateShortcut($state.StartupShortcut)
@@ -14276,7 +14276,7 @@ function Remove-PaseoStartup {
         return
     }
     if ($PSCmdlet.ShouldProcess($shortcut, 'Remove Paseo daemon startup shortcut')) {
-        Remove-Item -LiteralPath $shortcut -Force
+        Remove-Item -LiteralPath $shortcut -Force -ErrorAction Stop
         Write-Host "Removed Paseo startup entry: $shortcut" -ForegroundColor Green
     }
 }
@@ -14340,7 +14340,7 @@ function Install-PaseoCli {
         if (-not $PSCmdlet.ShouldProcess($config.NpmPackage, 'npm install -g')) { return }
         Write-Host "Installing Paseo CLI via 'npm install -g $($config.NpmPackage)'..." -ForegroundColor Yellow
         # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
-        $global:LASTEXITCODE = 0
+        $global:LASTEXITCODE = -1
         & npm install -g $config.NpmPackage
         if ($global:LASTEXITCODE) {
             Write-Host "Failed to install the Paseo CLI (npm exit $global:LASTEXITCODE); no startup entry added." -ForegroundColor Red
@@ -14348,9 +14348,12 @@ function Install-PaseoCli {
         }
 
         # 'paseo daemon start' needs no first-run setup, so the entry is safe right away.
-        if (-not $NoStartup) { Add-PaseoStartup }
+        if (-not $NoStartup) {
+            try { Add-PaseoStartup }
+            catch { Add-DeferredNote -Message "Could not configure Paseo sign-in startup. Retry Add-PaseoStartup. $($_.Exception.Message)" }
+        }
 
-        Add-DeferredNote -Message "Paseo CLI installed. Run 'paseo' once to finish first-run setup (relay, voice, device pairing) and start the daemon now; it also starts at every sign-in (remove with Remove-PaseoStartup)."
+        Add-DeferredNote -Message "Paseo CLI installed. Run 'paseo' once to finish first-run setup (relay, voice, device pairing) and start the daemon now. Manage sign-in startup with Add-PaseoStartup and Remove-PaseoStartup."
         Add-DeferredNote -Message 'Paseo desktop app: run Install-PaseoApp to switch to the full app. It replaces the npm CLI and its startup entry; agents and settings in ~/.paseo carry over.'
     }
     finally {
@@ -14397,12 +14400,12 @@ function Install-PaseoApp {
             Add-DeferredNote -Message 'Paseo app installation skipped: cannot verify the npm CLI. Check npm ls -g --depth=0 and retry.'
             return
         }
-        if ($state.AppInstalled -and -not $state.NpmVersion) {
+        if ($state.AppInstalled -and -not $state.NpmVersion -and -not $state.StartupShortcutExists) {
             Write-Host 'Paseo desktop app is already installed; nothing to do.' -ForegroundColor DarkGray
             return
         }
 
-        $action = if ($state.AppInstalled) { 'Remove the npm CLI (the app is already installed)' }
+        $action = if ($state.AppInstalled) { 'Clean up the npm CLI and its startup entry (the app is already installed)' }
                   elseif ($state.NpmVersion) { "Install $($config.WingetPackage) and replace the npm CLI $($state.NpmVersion)" }
                   else { "Install $($config.WingetPackage)" }
         if ($state.NpmVersion -and -not $state.DaemonStateKnown) {
@@ -14453,12 +14456,17 @@ function Install-PaseoApp {
 
         $removed = @()
         if ($state.StartupShortcutExists) {
-            Remove-PaseoStartup -Confirm:$false
-            $removed += 'the Paseo daemon startup entry'
+            try {
+                Remove-PaseoStartup -Confirm:$false
+                $removed += 'the Paseo daemon startup entry'
+            }
+            catch {
+                Add-DeferredNote -Message "Could not remove the Paseo startup entry. Retry Remove-PaseoStartup. $($_.Exception.Message)"
+            }
         }
         if ($state.NpmVersion) {
             # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
-            $global:LASTEXITCODE = 0
+            $global:LASTEXITCODE = -1
             & npm uninstall -g $config.NpmPackage
             if ($global:LASTEXITCODE) {
                 Write-Warning "npm uninstall -g $($config.NpmPackage) failed (exit $global:LASTEXITCODE); remove it manually."

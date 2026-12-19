@@ -323,6 +323,24 @@ Describe 'Install-PaseoCli' {
         Install-PaseoCli -NoStartup
 
         Should -Invoke Add-PaseoStartup -Times 0 -Exactly
+        ($script:printed -join ' ') | Should -Not -Match 'starts at every sign-in'
+    }
+
+    It 'preserves setup notes when shortcut creation fails' {
+        Mock Add-PaseoStartup { throw 'COM unavailable' }
+
+        Install-PaseoCli
+
+        ($script:printed -join ' ') | Should -Match 'Retry Add-PaseoStartup.*COM unavailable'
+        ($script:printed -join ' ') | Should -Match "Run 'paseo' once"
+        $script:printed[-1] | Should -Match 'Install-PaseoApp'
+    }
+
+    It 'does not install or configure startup under WhatIf' {
+        Install-PaseoCli -WhatIf
+
+        Should -Invoke npm -Times 0 -Exactly
+        Should -Invoke Add-PaseoStartup -Times 0 -Exactly
     }
 
     It 'skips with a note when the desktop app is installed' {
@@ -451,6 +469,26 @@ Describe 'Install-PaseoApp' {
 
         Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
         Should -Invoke npm -Times 0 -Exactly
+    }
+
+    It 'cleans up a leftover startup shortcut without reinstalling the app' {
+        Mock Get-PaseoInstallState { New-PaseoState @{ AppInstalled = $true; StartupShortcutExists = $true } }
+
+        Install-PaseoApp -Confirm:$false
+
+        Should -Invoke Remove-PaseoStartup -Times 1 -Exactly
+        Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
+        Should -Invoke npm -Times 0 -Exactly
+    }
+
+    It 'reports a startup cleanup failure without claiming removal' {
+        Mock Remove-PaseoStartup { throw 'access denied' }
+
+        Install-PaseoApp -Confirm:$false
+
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*Retry Remove-PaseoStartup*' }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like '*removed the Paseo daemon startup entry*' }
+        Should -Invoke npm -Times 1 -Exactly
     }
 
     It 'leaves a daemon managed by the app running' {
