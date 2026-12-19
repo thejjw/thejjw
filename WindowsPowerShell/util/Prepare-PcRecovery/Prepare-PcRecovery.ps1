@@ -3577,8 +3577,10 @@ QUICK START - WINDOWS (PowerShell, from this folder)
   pi. Quitting pi stops that server; add -KeepServer to leave it running.
 
   Use a server that is already running (started by hand, Ollama, LM Studio):
-    ..\llamafile\{LFEXE} -m ..\llamafile\{BONSAI} --server --port 8080 -c 16384
+    ..\llamafile\{LFEXE} -m ..\llamafile\{BONSAI} --server --port 8080 -c 16384 -a bonsai-8b
     .\pi-local.ps1          (in a second window)
+  -a names the model; without it the server reports the model file's path
+  as its id, which also works.
   Without -BaseUrl the helper probes 127.0.0.1: port 8080 first, then 8081,
   8000, 1234 (LM Studio), 9931 (llama.cpp router), 11434 (Ollama), 5000,
   5001, and 3000, then every other listening loopback port. A port counts
@@ -3672,11 +3674,13 @@ MODEL CHOICE AND SPEED
   instructions and tool definitions, and every file it reads adds more, so
   prompt processing speed decides how usable it is:
   - Measured on the prep PC (Intel Core Ultra 7 258V, CPU only; llamafile
-    found no usable GPU): Bonsai-8B processed prompts at about 7 tokens per
-    second, so a 3,016-token prompt took about 7 minutes before the first
-    word.
-    Bonsai-8B returned a correct tool call in a direct API test. On a
-    CPU-only PC it proves the setup works; it is too slow for real work.
+    found no usable GPU) with -StartLlamafile {BONSAI} and a
+    --print task to read a file and repeat a word from it: pi's first
+    request (3,670 tokens) took 8.5 minutes at about 7 tokens per second
+    before Bonsai-8B answered with a correct read tool call; the follow-up
+    reused the server's prompt cache and took 15 seconds. The whole task,
+    model load included, took 9 minutes 10 seconds. On a CPU-only PC this
+    proves the setup works; it is too slow for real work.
   - Qwen4-35B-A3B is the model for real agent work (best at multi-step tool
     use), on a PC with a GPU llamafile can use or plenty of RAM; see
     ..\llamafile\README.txt for its size and flags.
@@ -3714,8 +3718,10 @@ NOTES
     size the server then reported; stopped it when pi exited; passed -ApiKey
     without writing it to disk; and rejected a bad -BaseUrl. pi-local.sh did
     the same under WSL 2 (Ubuntu, glibc 2.39), starting llamafile through
-    sh. pi's requests in those runs went to a stand-in server that answers
-    like an OpenAI-compatible API. Not tested: the Gemma, Ternary Bonsai 2.5,
+    sh. Those checks used a stand-in server that answers like an
+    OpenAI-compatible API, plus one real end-to-end task with Bonsai-8B on
+    Windows (MODEL CHOICE AND SPEED). MANUAL SETUP was run as written on
+    Windows; model ids that are file paths worked on both. Not tested: the Gemma, Ternary Bonsai 2.5,
     and Qwen4 commands above with pi, bare-metal Linux, musl systems such
     as Alpine, and Windows on ARM. Documentation: {PIDOC}
 '@
