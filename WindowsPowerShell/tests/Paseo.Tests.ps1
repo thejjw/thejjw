@@ -1,0 +1,344 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '_AiToolsInternal')]
+param()
+
+BeforeAll {
+    $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$tokens, [ref]$errors)
+    if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
+
+    foreach ($functionName in @(
+        'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope',
+        'Invoke-PaseoCliJson', 'Get-PaseoInstallState', 'Add-PaseoStartup', 'Remove-PaseoStartup',
+        'Install-PaseoCli', 'Install-PaseoApp'
+    )) {
+        $functionAst = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
+        }, $true)
+        if (-not $functionAst) { throw "Could not load $functionName from the profile." }
+        . ([scriptblock]::Create($functionAst.Extent.Text))
+    }
+
+    # Mock targets for native commands and profile helpers that are not loaded.
+    function npm { param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList) }
+    function node { param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList) }
+    function Get-GlobalNpmInventory {}
+    function Invoke-WingetPackage { param($Action, $PackageId, [switch]$UserScope, [switch]$Unattended) }
+    function Test-IsAdministrator { $false }
+
+    $script:_AiToolsInternal = @{
+        Paseo = @{
+            NpmPackage            = '@getpaseo/cli'
+            WingetPackage         = 'Paseo.Paseo'
+            MinimumNodeVersion    = '22.16.0'
+            StartupShortcutName   = 'Paseo daemon.lnk'
+            AppDisplayNamePattern = '^Paseo(\s+v?\d[\w.+-]*)?$'
+        }
+    }
+    $script:shortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'Paseo daemon.lnk'
+    $script:originalNotes = $global:_DeferredNotes
+
+    # Builds a Get-PaseoInstallState result; pass overrides as a hashtable.
+    function New-PaseoState {
+        param([hashtable]$Override = @{})
+        $state = [ordered]@{
+            NpmVersion            = $null
+            NpmShim               = $null
+            AppInstalled          = $false
+            DaemonRunning         = $false
+            DaemonDesktopManaged  = $false
+            StartupShortcut       = $script:shortcutPath
+            StartupShortcutExists = $false
+        }
+        foreach ($key in $Override.Keys) { $state[$key] = $Override[$key] }
+        return [pscustomobject]$state
+    }
+}
+
+AfterAll {
+    $global:_DeferredNotes = $script:originalNotes
+}
+
+Describe 'Get-PaseoInstallState' {
+    BeforeEach {
+        Mock Get-Command { [pscustomobject]@{ Name = $Name } }
+        Mock Get-GlobalNpmInventory { [pscustomobject]@{ Available = $true; Packages = @{ '@getpaseo/cli' = '0.21.6' } } }
+        Mock npm { 'C:\npm-prefix' }
+        Mock Test-Path { $LiteralPath -eq 'C:\npm-prefix\paseo.cmd' }
+        Mock Get-ChildItem { }
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 0; Data = [pscustomobject]@{ localDaemon = 'running'; desktopManaged = $false }; Text = '' } }
+    }
+
+    It 'reports the npm install, its shim and a running npm daemon' {
+        $state = Get-PaseoInstallState
+
+        $state.NpmVersion | Should -Be '0.21.6'
+        $state.NpmShim | Should -Be 'C:\npm-prefix\paseo.cmd'
+        $state.DaemonRunning | Should -BeTrue
+        $state.DaemonDesktopManaged | Should -BeFalse
+        $state.AppInstalled | Should -BeFalse
+    }
+
+    It 'detects the desktop app from its Apps & Features entry' {
+        Mock Get-ChildItem { [pscustomobject]@{ PSPath = 'key1' } } -ParameterFilter { $LiteralPath -like 'HKCU:*' }
+        Mock Get-ItemProperty { [pscustomobject]@{ DisplayName = 'Paseo 0.21.6' } }
+
+        (Get-PaseoInstallState -SkipDaemon).AppInstalled | Should -BeTrue
+    }
+
+    It 'does not mistake another product for the app' {
+        Mock Get-ChildItem { [pscustomobject]@{ PSPath = 'key1' } } -ParameterFilter { $LiteralPath -like 'HKCU:*' }
+        Mock Get-ItemProperty { [pscustomobject]@{ DisplayName = 'Paseo Tools Suite' } }
+
+        (Get-PaseoInstallState -SkipDaemon).AppInstalled | Should -BeFalse
+    }
+
+    It 'skips the daemon query with -SkipDaemon' {
+        $null = Get-PaseoInstallState -SkipDaemon
+
+        Should -Invoke Invoke-PaseoCliJson -Times 0 -Exactly
+    }
+
+    It 'reports no shim and no daemon when the CLI is not installed' {
+        Mock Get-GlobalNpmInventory { [pscustomobject]@{ Available = $true; Packages = @{} } }
+
+        $state = Get-PaseoInstallState
+
+        $state.NpmVersion | Should -BeNullOrEmpty
+        $state.NpmShim | Should -BeNullOrEmpty
+        $state.DaemonRunning | Should -BeFalse
+        Should -Invoke Invoke-PaseoCliJson -Times 0 -Exactly
+    }
+}
+
+Describe 'Add-PaseoStartup' {
+    BeforeEach {
+        Mock Write-Host {}
+        $script:saved = @()
+        # A fake WScript.Shell: CreateShortcut returns a link object that records Save().
+        $script:existingLink = $null
+        Mock New-Object {
+            $shell = [pscustomobject]@{}
+            $shell | Add-Member -MemberType ScriptMethod -Name CreateShortcut -Value {
+                param($path)
+                if ($script:existingLink) { return $script:existingLink }
+                $link = [pscustomobject]@{ Path = $path; TargetPath = ''; Arguments = ''; WorkingDirectory = ''; Description = '' }
+                $link | Add-Member -MemberType ScriptMethod -Name Save -Value { $script:saved += $this }
+                return $link
+            }
+            return $shell
+        } -ParameterFilter { $ComObject -eq 'WScript.Shell' }
+        Mock Get-PaseoInstallState { New-PaseoState @{ NpmShim = 'C:\npm\paseo.cmd' } }
+    }
+
+    It 'writes a hidden conhost shortcut that starts the npm daemon' {
+        Add-PaseoStartup
+
+        $script:saved.Count | Should -Be 1
+        $script:saved[0].Path | Should -Be $script:shortcutPath
+        $script:saved[0].TargetPath | Should -Be (Join-Path $env:SystemRoot 'System32\conhost.exe')
+        $script:saved[0].Arguments | Should -Be '--headless "C:\npm\paseo.cmd" daemon start'
+    }
+
+    It 'leaves an identical existing shortcut alone' {
+        Mock Get-PaseoInstallState { New-PaseoState @{ NpmShim = 'C:\npm\paseo.cmd'; StartupShortcutExists = $true } }
+        $script:existingLink = [pscustomobject]@{
+            TargetPath = (Join-Path $env:SystemRoot 'System32\conhost.exe')
+            Arguments  = '--headless "C:\npm\paseo.cmd" daemon start'
+        }
+
+        Add-PaseoStartup
+
+        $script:saved.Count | Should -Be 0
+    }
+
+    It 'adds nothing without the npm CLI' {
+        Mock Get-PaseoInstallState { New-PaseoState }
+
+        Add-PaseoStartup
+
+        Should -Invoke New-Object -Times 0 -Exactly
+    }
+
+    It 'honors -WhatIf' {
+        Add-PaseoStartup -WhatIf
+
+        $script:saved.Count | Should -Be 0
+    }
+}
+
+Describe 'Remove-PaseoStartup' {
+    BeforeEach {
+        Mock Write-Host {}
+        Mock Remove-Item {}
+    }
+
+    It 'removes the shortcut when present' {
+        Mock Test-Path { $true }
+
+        Remove-PaseoStartup -Confirm:$false
+
+        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:shortcutPath }
+    }
+
+    It 'does nothing when the shortcut is absent' {
+        Mock Test-Path { $false }
+
+        Remove-PaseoStartup -Confirm:$false
+
+        Should -Invoke Remove-Item -Times 0 -Exactly
+    }
+}
+
+Describe 'Install-PaseoCli' {
+    BeforeEach {
+        $global:_DeferredNotes = $null
+        $script:printed = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Host { $script:printed.Add("$Object") }
+        Mock Get-Command { [pscustomobject]@{ Name = $Name } }
+        Mock node { 'v24.11.0' }
+        Mock npm { $global:LASTEXITCODE = 0 }
+        Mock Add-PaseoStartup {}
+        Mock Get-PaseoInstallState { New-PaseoState }
+    }
+
+    It 'installs the CLI, adds the startup entry and prints the notes at the end' {
+        Install-PaseoCli
+
+        Should -Invoke npm -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -eq 'install -g @getpaseo/cli' }
+        Should -Invoke Add-PaseoStartup -Times 1 -Exactly
+        $script:printed[-1] | Should -Match 'Install-PaseoApp'
+        ($script:printed | Where-Object { $_ -match "Run 'paseo' once" }).Count | Should -Be 1
+    }
+
+    It 'adds no startup entry when npm fails' {
+        Mock npm { $global:LASTEXITCODE = 1 }
+
+        Install-PaseoCli
+
+        Should -Invoke Add-PaseoStartup -Times 0 -Exactly
+    }
+
+    It 'honors -NoStartup' {
+        Install-PaseoCli -NoStartup
+
+        Should -Invoke Add-PaseoStartup -Times 0 -Exactly
+    }
+
+    It 'skips with a note when the desktop app is installed' {
+        Mock Get-PaseoInstallState { New-PaseoState @{ AppInstalled = $true } }
+
+        Install-PaseoCli
+
+        Should -Invoke npm -Times 0 -Exactly
+        Should -Invoke Add-PaseoStartup -Times 0 -Exactly
+        ($script:printed | Where-Object { $_ -match 'desktop app is installed' }).Count | Should -BeGreaterThan 0
+    }
+
+    It 'does not touch an existing install or its startup entry' {
+        Mock Get-PaseoInstallState { New-PaseoState @{ NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd' } }
+
+        Install-PaseoCli
+
+        Should -Invoke npm -Times 0 -Exactly
+        Should -Invoke Add-PaseoStartup -Times 0 -Exactly
+    }
+
+    It 'refuses a Node.js older than the minimum' {
+        Mock node { 'v22.15.1' }
+
+        Install-PaseoCli
+
+        Should -Invoke npm -Times 0 -Exactly
+    }
+
+    It 'defers its notes to an enclosing run' {
+        Enter-DeferredNoteScope
+        Install-PaseoCli
+
+        ($script:printed | Where-Object { $_ -match 'Install-PaseoApp' }).Count | Should -Be 0
+        $global:_DeferredNotes.Items.Count | Should -Be 2
+
+        Exit-DeferredNoteScope
+        $script:printed[-1] | Should -Match 'Install-PaseoApp'
+    }
+}
+
+Describe 'Install-PaseoApp' {
+    BeforeEach {
+        $global:_DeferredNotes = $null
+        Mock Write-Host {}
+        Mock Write-Warning {}
+        Mock npm { $global:LASTEXITCODE = 0 }
+        Mock Remove-PaseoStartup {}
+        Mock Invoke-WingetPackage { 0 }
+        $script:cliCalls = @()
+        Mock Invoke-PaseoCliJson {
+            $script:cliCalls += ($Arguments -join ' ')
+            [pscustomobject]@{ ExitCode = 0; Data = $null; Text = '' }
+        }
+        Mock Get-PaseoInstallState {
+            New-PaseoState @{
+                NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd'
+                DaemonRunning = $true; StartupShortcutExists = $true
+            }
+        }
+    }
+
+    It 'stops the npm daemon, installs the app, then removes the npm CLI and startup entry' {
+        Install-PaseoApp -Confirm:$false
+
+        $script:cliCalls | Should -Be @('daemon stop')
+        Should -Invoke Invoke-WingetPackage -Times 1 -Exactly -ParameterFilter { $PackageId -eq 'Paseo.Paseo' }
+        Should -Invoke Remove-PaseoStartup -Times 1 -Exactly
+        Should -Invoke npm -Times 1 -Exactly -ParameterFilter { ($ArgumentList -join ' ') -eq 'uninstall -g @getpaseo/cli' }
+    }
+
+    It 'keeps the npm CLI and restarts its daemon when winget fails' {
+        Mock Invoke-WingetPackage { 1 }
+
+        Install-PaseoApp -Confirm:$false
+
+        $script:cliCalls | Should -Be @('daemon stop', 'daemon start')
+        Should -Invoke npm -Times 0 -Exactly
+        Should -Invoke Remove-PaseoStartup -Times 0 -Exactly
+    }
+
+    It 'changes nothing when the daemon cannot be stopped' {
+        Mock Invoke-PaseoCliJson { [pscustomobject]@{ ExitCode = 1; Data = $null; Text = '' } }
+
+        Install-PaseoApp -Confirm:$false
+
+        Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
+        Should -Invoke npm -Times 0 -Exactly
+    }
+
+    It 'does nothing when only the app is installed' {
+        Mock Get-PaseoInstallState { New-PaseoState @{ AppInstalled = $true } }
+
+        Install-PaseoApp -Confirm:$false
+
+        Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
+        Should -Invoke npm -Times 0 -Exactly
+    }
+
+    It 'leaves a daemon managed by the app running' {
+        Mock Get-PaseoInstallState {
+            New-PaseoState @{ NpmVersion = '0.21.6'; NpmShim = 'C:\npm\paseo.cmd'; DaemonRunning = $true; DaemonDesktopManaged = $true }
+        }
+
+        Install-PaseoApp -Confirm:$false
+
+        $script:cliCalls.Count | Should -Be 0
+    }
+
+    It 'honors -WhatIf' {
+        Install-PaseoApp -WhatIf
+
+        Should -Invoke Invoke-WingetPackage -Times 0 -Exactly
+        Should -Invoke npm -Times 0 -Exactly
+        $script:cliCalls.Count | Should -Be 0
+    }
+}

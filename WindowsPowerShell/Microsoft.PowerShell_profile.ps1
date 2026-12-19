@@ -429,6 +429,19 @@ $_AiToolsInternal = @{
         @{ Label = 'grok';     Cmd = 'grok';     Args = @('update') },
         @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') }
     )
+
+    # Paseo (paseo.sh) agent daemon. Install-PaseoCli is the default path (npm CLI
+    # daemon started at sign-in); Install-PaseoApp swaps it for the desktop app.
+    # NpmPackage is deliberately absent from NpmPackages: Install-AiTools would
+    # otherwise reinstall the CLI after Install-PaseoApp removed it.
+    Paseo                  = @{
+        NpmPackage            = '@getpaseo/cli'
+        WingetPackage         = 'Paseo.Paseo'
+        MinimumNodeVersion    = '22.16.0'
+        StartupShortcutName   = 'Paseo daemon.lnk'
+        # Apps & Features DisplayName of the desktop app (NSIS: "Paseo <version>").
+        AppDisplayNamePattern = '^Paseo(\s+v?\d[\w.+-]*)?$'
+    }
 }
 
 # Internal configuration for Install-Fonts.
@@ -14008,6 +14021,381 @@ function Install-GrokCli {
     & powershell -NoProfile -ExecutionPolicy ByPass -Command "irm '$($_AiToolsInternal.Urls.GrokCli)' | iex"
     if ($global:LASTEXITCODE) {
         Write-Host "Failed to install Grok CLI (exit $global:LASTEXITCODE)." -ForegroundColor Red
+    }
+}
+
+function Invoke-PaseoCliJson {
+    <#
+.SYNOPSIS
+    Runs a paseo CLI command with --json and returns its exit code and parsed output.
+.DESCRIPTION
+    Returns an object with ExitCode, Data (the parsed JSON, or $null when the
+    output was empty or not JSON) and Text (the raw output). It never throws on
+    a failing command, so callers decide how to treat each failure.
+.PARAMETER Shim
+    Path of the paseo command to run (normally the npm shim, paseo.cmd).
+.PARAMETER Arguments
+    Arguments before --json, for example 'daemon','status'.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Shim,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments
+    )
+
+    # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
+    $global:LASTEXITCODE = 0
+    $output = @(& $Shim @Arguments --json 2>$null)
+    $exitCode = $global:LASTEXITCODE
+    $text = ($output -join [Environment]::NewLine).Trim()
+    $data = $null
+    if ($text) {
+        try { $data = $text | ConvertFrom-Json -ErrorAction Stop } catch { $data = $null }
+    }
+    return [pscustomobject]@{ ExitCode = $exitCode; Data = $data; Text = $text }
+}
+
+function Get-PaseoInstallState {
+    <#
+.SYNOPSIS
+    Reports how Paseo is installed: npm CLI, desktop app, daemon and startup entry.
+.DESCRIPTION
+    Returns NpmVersion and NpmShim (the global npm install of the CLI and its
+    paseo.cmd), AppInstalled (the desktop app, found through the per-user and
+    per-machine Apps & Features entries so it is seen however it was installed),
+    DaemonRunning and DaemonDesktopManaged (from 'paseo daemon status' through
+    the npm shim), and StartupShortcut / StartupShortcutExists (the shell:startup
+    entry written by Add-PaseoStartup).
+.PARAMETER SkipDaemon
+    Skips the daemon status query, which starts Node and costs about a second.
+.EXAMPLE
+    PS C:\> Get-PaseoInstallState
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [switch]$SkipDaemon
+    )
+
+    $config = $_AiToolsInternal.Paseo
+
+    $npmVersion = $null
+    $npmShim = $null
+    if (Get-Command npm -ErrorAction SilentlyContinue) {
+        $inventory = Get-GlobalNpmInventory
+        if ($inventory.Available -and $inventory.Packages.ContainsKey($config.NpmPackage)) {
+            $npmVersion = $inventory.Packages[$config.NpmPackage]
+            # npm writes its command shims to the global prefix directory on Windows.
+            $prefix = "$(@(& npm prefix -g 2>$null) | Select-Object -First 1)".Trim()
+            if ($prefix) {
+                $candidate = Join-Path $prefix 'paseo.cmd'
+                if (Test-Path -LiteralPath $candidate) { $npmShim = $candidate }
+            }
+        }
+    }
+
+    # Apps & Features covers winget, a manual download, and per-user or all-users installs.
+    $appInstalled = $false
+    foreach ($root in @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+    )) {
+        $entry = Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and "$($_.DisplayName)" -match $config.AppDisplayNamePattern } |
+            Select-Object -First 1
+        if ($entry) { $appInstalled = $true; break }
+    }
+
+    $daemonRunning = $false
+    $daemonDesktopManaged = $false
+    if ($npmShim -and -not $SkipDaemon) {
+        $status = Invoke-PaseoCliJson -Shim $npmShim -Arguments @('daemon', 'status')
+        if ($status.Data -and $status.Data.PSObject.Properties['localDaemon']) {
+            $daemonRunning = $status.Data.localDaemon -ne 'stopped'
+            $daemonDesktopManaged = $status.Data.PSObject.Properties['desktopManaged'] -and [bool]$status.Data.desktopManaged
+        }
+    }
+
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) $config.StartupShortcutName
+    return [pscustomobject]@{
+        NpmVersion            = $npmVersion
+        NpmShim               = $npmShim
+        AppInstalled          = $appInstalled
+        DaemonRunning         = $daemonRunning
+        DaemonDesktopManaged  = $daemonDesktopManaged
+        StartupShortcut       = $shortcut
+        StartupShortcutExists = Test-Path -LiteralPath $shortcut
+    }
+}
+
+function Add-PaseoStartup {
+    <#
+.SYNOPSIS
+    Starts the Paseo npm CLI daemon at sign-in through a shell:startup shortcut.
+.DESCRIPTION
+    Writes "Paseo daemon.lnk" to the user's Startup folder. The shortcut runs
+    'paseo daemon start' through 'conhost.exe --headless', so no console window
+    appears; the daemon itself always starts detached and hidden. The entry is
+    visible and can be disabled in Task Manager > Startup apps, or removed with
+    Remove-PaseoStartup. Only the npm CLI is supported: the desktop app has no
+    hidden mode, and a daemon started from its bundled CLI is not managed by the
+    app and can block app updates. 'paseo daemon start' needs no first-run setup.
+.EXAMPLE
+    PS C:\> Add-PaseoStartup
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+
+    $state = Get-PaseoInstallState -SkipDaemon
+    if (-not $state.NpmShim) {
+        Write-Host 'Paseo npm CLI (paseo.cmd) not found; no startup entry added. The desktop app starts its own daemon when it opens.' -ForegroundColor Yellow
+        return
+    }
+
+    $target = Join-Path $env:SystemRoot 'System32\conhost.exe'
+    # conhost is a GUI-subsystem binary, so launching it opens no window, and
+    # --headless keeps the console it hosts for paseo.cmd hidden as well.
+    $arguments = "--headless `"$($state.NpmShim)`" daemon start"
+
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        if ($state.StartupShortcutExists) {
+            $existing = $shell.CreateShortcut($state.StartupShortcut)
+            if ($existing.TargetPath -ieq $target -and $existing.Arguments -ceq $arguments) {
+                Write-Host "Paseo startup entry already present: $($state.StartupShortcut)" -ForegroundColor DarkGray
+                return
+            }
+        }
+        if (-not $PSCmdlet.ShouldProcess($state.StartupShortcut, 'Create Paseo daemon startup shortcut')) { return }
+
+        $link = $shell.CreateShortcut($state.StartupShortcut)
+        $link.TargetPath = $target
+        $link.Arguments = $arguments
+        $link.WorkingDirectory = $env:USERPROFILE
+        $link.Description = 'Starts the Paseo daemon (npm CLI) at sign-in. Created by Add-PaseoStartup.'
+        $link.Save()
+        Write-Host "Paseo daemon will start at sign-in: $($state.StartupShortcut)" -ForegroundColor Green
+    }
+    finally {
+        if ([System.Runtime.InteropServices.Marshal]::IsComObject($shell)) {
+            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+        }
+    }
+}
+
+function Remove-PaseoStartup {
+    <#
+.SYNOPSIS
+    Removes the Paseo daemon startup shortcut written by Add-PaseoStartup.
+.DESCRIPTION
+    Deletes "Paseo daemon.lnk" from the user's Startup folder. A running daemon
+    keeps running; stop it with 'paseo daemon stop'.
+.EXAMPLE
+    PS C:\> Remove-PaseoStartup
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) $_AiToolsInternal.Paseo.StartupShortcutName
+    if (-not (Test-Path -LiteralPath $shortcut)) {
+        Write-Host 'No Paseo startup entry to remove.' -ForegroundColor DarkGray
+        return
+    }
+    if ($PSCmdlet.ShouldProcess($shortcut, 'Remove Paseo daemon startup shortcut')) {
+        Remove-Item -LiteralPath $shortcut -Force
+        Write-Host "Removed Paseo startup entry: $shortcut" -ForegroundColor Green
+    }
+}
+
+function Install-PaseoCli {
+    <#
+.SYNOPSIS
+    Installs the Paseo CLI and daemon from npm and starts the daemon at sign-in.
+.DESCRIPTION
+    Installs @getpaseo/cli globally with npm (Node.js 22.16 or newer), then
+    calls Add-PaseoStartup so the daemon starts at every sign-in. Skips with a
+    note when the Paseo desktop app is installed, because the app already
+    bundles the daemon and CLI and two installs would share one daemon. Calling
+    it again is a no-op once the CLI is installed, so a startup entry removed
+    with Remove-PaseoStartup stays removed; updates go through aiu.
+    Notes on first-run setup and on Install-PaseoApp print at the end of the
+    run (after Install-AiTools' last line when called from it).
+.PARAMETER NoStartup
+    Installs the CLI without adding the startup entry.
+.EXAMPLE
+    PS C:\> Install-PaseoCli
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [switch]$NoStartup
+    )
+
+    Enter-DeferredNoteScope
+    try {
+        $config = $_AiToolsInternal.Paseo
+        $state = Get-PaseoInstallState -SkipDaemon
+
+        if ($state.AppInstalled) {
+            Write-Host 'Paseo desktop app is installed; skipping the Paseo npm CLI.' -ForegroundColor Yellow
+            Add-DeferredNote -Message 'Paseo npm CLI skipped: the Paseo desktop app is installed and already bundles the daemon and CLI. To switch to the npm CLI, uninstall the app first, then run Install-PaseoCli.'
+            return
+        }
+        if ($state.NpmVersion) {
+            Write-Host "Paseo CLI $($state.NpmVersion) is already installed (npm)." -ForegroundColor DarkGray
+            return
+        }
+
+        if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm -ErrorAction SilentlyContinue)) {
+            Write-Host 'Node.js/npm not found; cannot install the Paseo CLI.' -ForegroundColor Red
+            return
+        }
+        $nodeText = "$(@(& node --version 2>$null) | Select-Object -First 1)".Trim().TrimStart('v')
+        $nodeVersion = $null
+        if (-not [version]::TryParse($nodeText, [ref]$nodeVersion) -or $nodeVersion -lt [version]$config.MinimumNodeVersion) {
+            Write-Host "Paseo CLI needs Node.js $($config.MinimumNodeVersion) or newer (found '$nodeText'); not installed." -ForegroundColor Red
+            return
+        }
+
+        if (-not $PSCmdlet.ShouldProcess($config.NpmPackage, 'npm install -g')) { return }
+        Write-Host "Installing Paseo CLI via 'npm install -g $($config.NpmPackage)'..." -ForegroundColor Yellow
+        # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
+        $global:LASTEXITCODE = 0
+        & npm install -g $config.NpmPackage
+        if ($global:LASTEXITCODE) {
+            Write-Host "Failed to install the Paseo CLI (npm exit $global:LASTEXITCODE); no startup entry added." -ForegroundColor Red
+            return
+        }
+
+        # 'paseo daemon start' needs no first-run setup, so the entry is safe right away.
+        if (-not $NoStartup) { Add-PaseoStartup }
+
+        Add-DeferredNote -Message "Paseo CLI installed. Run 'paseo' once to finish first-run setup (relay, voice, device pairing) and start the daemon now; it also starts at every sign-in (remove with Remove-PaseoStartup)."
+        Add-DeferredNote -Message 'Paseo desktop app: run Install-PaseoApp to switch to the full app. It replaces the npm CLI and its startup entry; agents and settings in ~/.paseo carry over.'
+    }
+    finally {
+        Exit-DeferredNoteScope
+    }
+}
+
+function Install-PaseoApp {
+    <#
+.SYNOPSIS
+    Installs the Paseo desktop app with winget, replacing the Paseo npm CLI.
+.DESCRIPTION
+    The app bundles the daemon and CLI, so it replaces an npm install: the
+    npm-started daemon is stopped, the app is installed (winget Paseo.Paseo),
+    and only after that succeeds are the npm CLI and its startup entry removed.
+    If winget fails, a daemon that was running is started again and nothing else
+    changes. ~/.paseo (agents, settings, pairing) is shared and kept.
+    The app starts its daemon when it opens and, by default, stops it when it
+    quits; the closing notes explain the setting that keeps it running.
+.PARAMETER UserScope
+    Runs winget with --scope user, without UAC elevation prompts. Requires a
+    non-elevated session.
+.EXAMPLE
+    PS C:\> Install-PaseoApp
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [switch]$UserScope
+    )
+
+    if ($UserScope -and (Test-IsAdministrator)) {
+        throw 'Cannot use -UserScope in an elevated PowerShell session. Run from a standard, non-elevated session.'
+    }
+
+    Enter-DeferredNoteScope
+    try {
+        $config = $_AiToolsInternal.Paseo
+        $state = Get-PaseoInstallState
+
+        if ($state.AppInstalled -and -not $state.NpmVersion) {
+            Write-Host 'Paseo desktop app is already installed; nothing to do.' -ForegroundColor DarkGray
+            return
+        }
+
+        $action = if ($state.AppInstalled) { 'Remove the npm CLI (the app is already installed)' }
+                  elseif ($state.NpmVersion) { "Install $($config.WingetPackage) and replace the npm CLI $($state.NpmVersion)" }
+                  else { "Install $($config.WingetPackage)" }
+        if (-not $PSCmdlet.ShouldProcess('Paseo', $action)) { return }
+
+        # An npm-started daemon runs from the npm package; stop it before swapping installs.
+        $stoppedDaemon = $false
+        if ($state.NpmShim -and $state.DaemonRunning -and -not $state.DaemonDesktopManaged) {
+            Write-Host 'Stopping the Paseo daemon started by the npm CLI...' -ForegroundColor Yellow
+            $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop')
+            if ($stop.ExitCode -ne 0) {
+                Write-Host "Could not stop the Paseo daemon (exit $($stop.ExitCode)); nothing changed. Stop it with 'paseo daemon stop' and retry." -ForegroundColor Red
+                return
+            }
+            $stoppedDaemon = $true
+        }
+
+        if (-not $state.AppInstalled) {
+            Write-Host "Installing the Paseo desktop app via winget ($($config.WingetPackage))..." -ForegroundColor Yellow
+            $exitCode = if ($UserScope) {
+                Invoke-WingetPackage -Action install -PackageId $config.WingetPackage -UserScope
+            } else {
+                Invoke-WingetPackage -Action install -PackageId $config.WingetPackage -Unattended
+            }
+            if ($exitCode -ne 0) {
+                Write-Host "winget failed to install $($config.WingetPackage) (exit $exitCode); the npm CLI was left in place." -ForegroundColor Red
+                if ($stoppedDaemon) {
+                    $null = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'start')
+                    Write-Host 'Restarted the npm Paseo daemon.' -ForegroundColor DarkGray
+                }
+                return
+            }
+        }
+
+        $removed = @()
+        if ($state.StartupShortcutExists) {
+            Remove-PaseoStartup -Confirm:$false
+            $removed += 'the Paseo daemon startup entry'
+        }
+        if ($state.NpmVersion) {
+            # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
+            $global:LASTEXITCODE = 0
+            & npm uninstall -g $config.NpmPackage
+            if ($global:LASTEXITCODE) {
+                Write-Warning "npm uninstall -g $($config.NpmPackage) failed (exit $global:LASTEXITCODE); remove it manually."
+            }
+            else {
+                $removed += "the npm CLI $($config.NpmPackage) $($state.NpmVersion)"
+            }
+        }
+
+        if ($removed.Count -gt 0) {
+            Add-DeferredNote -Message "Paseo desktop app replaced: removed $($removed -join ' and '). ~/.paseo (agents, settings, pairing) was kept."
+        }
+        Add-DeferredNote -Message 'Paseo app daemon: it starts when the app opens and stops when the app quits. To keep it running until reboot, enable Settings > Keep daemon running after quit in the app.'
+        Add-DeferredNote -Message "Paseo CLI in terminals: enable the CLI install in the app, then add $(Join-Path $env:USERPROFILE '.local\bin') to the user PATH (the app does not change PATH on Windows)."
+        Add-DeferredNote -Message "Back to the npm CLI: uninstall the app, then run Install-PaseoCli. Keeping both is not recommended: two 'paseo' commands compete on PATH, a daemon started by npm is not managed by the app (app updates do not replace it), and both must be updated together."
+    }
+    finally {
+        Exit-DeferredNoteScope
     }
 }
 
