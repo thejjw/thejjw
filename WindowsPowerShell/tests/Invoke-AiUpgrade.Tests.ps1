@@ -10,7 +10,7 @@ Describe 'Invoke-AiUpgrade managed packages' {
         )
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-        foreach ($functionName in @('Test-IsAdministrator', 'Get-GlobalNpmInventory', 'Invoke-WingetPackage', 'Remove-NpmRetiredPackageDir', 'Invoke-AiUpgrade')) {
+        foreach ($functionName in @('Test-IsAdministrator', 'Get-GlobalNpmInventory', 'Invoke-WingetPackage', 'Remove-NpmRetiredPackageDir', 'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope', 'Invoke-AiUpgrade')) {
             $functionAst = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and

@@ -5,6 +5,18 @@ BeforeAll {
     $script:userPathBeforeInstallAiToolsTests = [Environment]::GetEnvironmentVariable('PATH', 'User')
     # Healthy by default for every Describe; tests mock it to simulate a winget that cannot start.
     function Test-WingetRunnable { param([string]$WingetPath, [int]$TimeoutMs, [scriptblock]$RepairAction) $true }
+
+    # Install-AiTools opens a deferred-note scope; load the real helpers once for every Describe.
+    $notesAst = [System.Management.Automation.Language.Parser]::ParseFile(
+        (Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'), [ref]$null, [ref]$null)
+    foreach ($functionName in @('Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope')) {
+        $functionAst = $notesAst.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
+        }, $true)
+        if (-not $functionAst) { throw "Could not load $functionName from the profile." }
+        . ([scriptblock]::Create($functionAst.Extent.Text))
+    }
 }
 
 AfterAll {

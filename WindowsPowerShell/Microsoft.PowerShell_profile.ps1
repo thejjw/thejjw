@@ -13171,6 +13171,84 @@ function Add-UserPathEntry {
     }
 }
 
+function Enter-DeferredNoteScope {
+    <#
+.SYNOPSIS
+    Opens a deferred-note scope so notes print once, at the end of the outermost run.
+.DESCRIPTION
+    Install and upgrade functions call this on entry and Exit-DeferredNoteScope
+    in their finally block. Scopes nest: only the outermost scope starts with an
+    empty list and prints the collected notes on exit, so a note added by a
+    nested installer surfaces after the calling run's last line instead of
+    scrolling away mid-run.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    # Outermost scope: start clean, even if an earlier run died without exiting.
+    if (-not $global:_DeferredNotes -or $global:_DeferredNotes.Depth -le 0) {
+        $global:_DeferredNotes = @{ Depth = 0; Items = [System.Collections.Generic.List[object]]::new() }
+    }
+    $global:_DeferredNotes.Depth++
+}
+
+function Add-DeferredNote {
+    <#
+.SYNOPSIS
+    Records a note for the end of the current run, or prints it now outside a run.
+.PARAMETER Message
+    Note text. May span several lines.
+.PARAMETER ForegroundColor
+    Console color used when the note is printed.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Message,
+
+        [ConsoleColor]$ForegroundColor = 'Yellow'
+    )
+
+    if ($global:_DeferredNotes -and $global:_DeferredNotes.Depth -gt 0) {
+        $global:_DeferredNotes.Items.Add([pscustomobject]@{ Message = $Message; Color = $ForegroundColor })
+    }
+    else {
+        Write-Host $Message -ForegroundColor $ForegroundColor
+    }
+}
+
+function Exit-DeferredNoteScope {
+    <#
+.SYNOPSIS
+    Closes a deferred-note scope; the outermost scope prints and clears the notes.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    $state = $global:_DeferredNotes
+    if (-not $state -or $state.Depth -le 0) { return }
+    $state.Depth--
+    if ($state.Depth -gt 0) { return }
+
+    if ($state.Items.Count -gt 0) {
+        Write-Host ''
+        Write-Host "Notes ($($state.Items.Count)):" -ForegroundColor Cyan
+        foreach ($item in $state.Items) {
+            Write-Host " - $($item.Message)" -ForegroundColor $item.Color
+        }
+    }
+    $state.Items.Clear()
+}
+
 function Set-HerdrTelemetry {
     <#
 .SYNOPSIS
@@ -14203,6 +14281,9 @@ function Install-AiTools {
 
     Write-Host "Install-AiTools started at $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')." -ForegroundColor Cyan
 
+    # Nested installers queue their notes here; they print after the wall-time line.
+    Enter-DeferredNoteScope
+
     # try/finally so the wall-time report also prints on every early return,
     # on Ctrl+C, and on a terminating error.
     try {
@@ -14640,6 +14721,7 @@ try { irm '__URL__' | iex } catch {
         $runClock.Stop()
         $outcome = if ($runCompleted) { 'completed' } else { 'stopped early' }
         Write-Host ('Install-AiTools {0} at {1}; wall time {2}.' -f $outcome, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), (Format-InstallElapsed)) -ForegroundColor Cyan
+        Exit-DeferredNoteScope
     }
 }
 
@@ -15261,6 +15343,9 @@ function Invoke-AiUpgrade {
 
     Write-Host "Invoke-AiUpgrade started at $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')." -ForegroundColor Cyan
 
+    # Upgrade hooks queue their notes here; they print after the wall-time line.
+    Enter-DeferredNoteScope
+
     try {
     Write-UpgradeStage 'Native CLI upgrades'
     foreach ($tool in $_AiToolsInternal.UpgradeCommands) {
@@ -15651,6 +15736,7 @@ function Invoke-AiUpgrade {
         }
         $outcome = if ($runCompleted) { 'completed' } else { 'stopped early' }
         Write-Host ('Invoke-AiUpgrade {0} at {1}; wall time {2}.' -f $outcome, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), (Format-UpgradeElapsed)) -ForegroundColor Cyan
+        Exit-DeferredNoteScope
     }
 }
 function Install-ClaudeCode {
