@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2|Jq|ShellCheck|Lynx|CMatrix|Bwrap|Zstd)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2|Jq|ShellCheck|Lynx|CMatrix|Bwrap|Zstd|Pi)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -148,6 +148,24 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['JqLinuxX64Sha256'] = 'b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f'
             $expected['JqSumsUrl'] = 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/sha256sum.txt'
             $expected['FileJqSums'] = 'sha256sum-jq-1.8.2.txt'
+            $expected['DirPi'] = 'pi'
+            $expected['PiVersion'] = '1.10.0'
+            $expected['PiTag'] = 'v1.10.0'
+            $expected['PiReleased'] = '2026-12-11'
+            $expected['PiUrlBase'] = 'https://github.com/earendil-works/pi/releases/download/v1.10.0/'
+            $expected['PiReleasesUrl'] = 'https://github.com/earendil-works/pi/releases/tag/v1.10.0'
+            $expected['PiSumsUrl'] = 'https://github.com/earendil-works/pi/releases/download/v1.10.0/SHA256SUMS'
+            $expected['FilePiSums'] = 'SHA256SUMS-pi-1.10.0.txt'
+            $expected['PiWindowsAsset'] = 'pi-windows-x64.zip'
+            $expected['PiLinuxAsset'] = 'pi-linux-x64.tar.gz'
+            $expected['FilePiWindows'] = 'pi-1.10.0-windows-x64.zip'
+            $expected['FilePiLinux'] = 'pi-1.10.0-linux-x64.tar.gz'
+            $expected['PiWindowsSha256'] = 'ebfb395df6253aebf410f1efb27c8bc763d126b525f6a6b0adef6b952e5761cb'
+            $expected['PiLinuxSha256'] = '9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82'
+            $expected['FilePiHelperPs1'] = 'pi-local.ps1'
+            $expected['FilePiHelperCmd'] = 'pi-local.cmd'
+            $expected['FilePiHelperSh'] = 'pi-local.sh'
+            $expected['FilePiModelsExample'] = 'models.example.json'
             $expected['DirShellCheck'] = 'shellcheck'
             $expected['ShellCheckVersion'] = '0.12.0'
             $expected['ShellCheckTag'] = 'v0.12.0'
@@ -276,6 +294,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\tabby'
             $names | Should -Contain '04-etc\fonts'
             $names | Should -Contain '04-etc\llamafile'
+            $names | Should -Contain '04-etc\pi'
             $names | Should -Contain '04-etc\curl'
             $names | Should -Contain '04-etc\busybox'
             $names | Should -Contain '04-etc\edit'
@@ -2840,7 +2859,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap', 'zstd')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap', 'zstd', 'pi')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -2888,6 +2907,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'cmatrix').Released | Should -Be '2026-08-08'
             (Get-TopicReadmeMeta -Topic 'bwrap').Released | Should -Be '2026-12-15'
             (Get-TopicReadmeMeta -Topic 'zstd').Released | Should -Be '2026-11-23'
+            (Get-TopicReadmeMeta -Topic 'pi').Released | Should -Be '2026-12-11'
         }
 
         It 'parses published_at as string or datetime' {
@@ -3013,7 +3033,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-LynxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-CMatrixReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-BwrapReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-ZstdReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
+                (Get-ZstdReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-PiReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
             )
             foreach ($t in $texts) {
                 $t | Should -Match 'Run started:'
@@ -3325,7 +3346,9 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirCMatrix; Name = $script:FileCMatrixLinuxX64; Hash = $script:CMatrixLinuxX64Sha256; Sidecar = $script:FileCMatrixSidecar },
                     @{ Dir = $script:DirBwrap; Name = $script:FileBwrapLinuxX64; Hash = $script:BwrapLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirZstd; Name = $script:FileZstdWindows; Hash = $script:ZstdWindowsSha256; Sidecar = '' },
-                    @{ Dir = $script:DirZstd; Name = $script:FileZstdLinuxX64; Hash = $script:ZstdLinuxX64Sha256; Sidecar = '' }
+                    @{ Dir = $script:DirZstd; Name = $script:FileZstdLinuxX64; Hash = $script:ZstdLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirPi; Name = $script:FilePiWindows; Hash = $script:PiWindowsSha256; Sidecar = $script:FilePiSums },
+                    @{ Dir = $script:DirPi; Name = $script:FilePiLinux; Hash = $script:PiLinuxSha256; Sidecar = $script:FilePiSums }
                 )) {
                     $artifactDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $artifact.Dir
                     New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
@@ -3623,6 +3646,16 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText.Contains('04-etc\lynx\' + $script:FileLynxLinuxX64) | Should -BeTrue
             $contentText.Contains('04-etc\cmatrix\' + $script:FileCMatrixLinuxX64) | Should -BeTrue
             $contentText.Contains('04-etc\bwrap\' + $script:FileBwrapLinuxX64) | Should -BeTrue
+            $contentText.Contains('04-etc\pi\' + $script:FilePiWindows) | Should -BeTrue
+            $contentText.Contains('04-etc\pi\' + $script:FilePiLinux) | Should -BeTrue
+            $contentText.Contains($script:FilePiSums) | Should -BeTrue
+            $piDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirPi
+            $piText = [IO.File]::ReadAllText((Join-Path $piDir $script:FileReadme))
+            $piText | Should -Match 'Package:\s+pi \(offline coding agent\)'
+            $piText.Contains($script:PiWindowsSha256) | Should -BeTrue
+            foreach ($helperName in @($script:FilePiHelperPs1, $script:FilePiHelperCmd, $script:FilePiHelperSh, $script:FilePiModelsExample)) {
+                Test-Path -LiteralPath (Join-Path $piDir $helperName) | Should -BeTrue -Because "the run writes $helperName"
+            }
             $jqText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirJq) $script:FileReadme))
             $jqText | Should -Match 'Package:\s+jq'
             $jqText.Contains($script:JqWindowsSha256) | Should -BeTrue
@@ -4246,6 +4279,469 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lines | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
             $lines | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
             $lines | Should -Match ([regex]::Escape($script:LlamaFileQwen4Revision.Substring(0, 7)))
+        }
+    }
+
+    Context 'pi coding agent' {
+        BeforeAll {
+            # Load the generated Windows helper's functions and script constants
+            # the same way the suite loads the main script (no execution).
+            $helperText = Get-PiLocalPs1Text
+            $helperTokens = $null
+            $helperErrors = $null
+            $helperAst = [System.Management.Automation.Language.Parser]::ParseInput($helperText, [ref]$helperTokens, [ref]$helperErrors)
+            if ($helperErrors) { throw "Generated pi-local.ps1 has parse errors: $($helperErrors -join '; ')" }
+            foreach ($node in $helperAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { . ([scriptblock]::Create($node.Extent.Text)) }
+            foreach ($node in $helperAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -match '^\$script:' }, $false)) { . ([scriptblock]::Create($node.Extent.Text)) }
+            $script:PiHelperAst = $helperAst
+        }
+
+        It 'pins the Windows ZIP and Linux tar.gz with versioned local names and the SHA256SUMS sidecar' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\pi' })
+            $rows | Should -HaveCount 2
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Match '^[0-9a-f]{64}$'
+                $row.SidecarUrl | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.10.0/SHA256SUMS'
+                $row.SidecarName | Should -Be 'SHA256SUMS-pi-1.10.0.txt'
+                $row.Check.Contains('content\04-etc\pi\' + $row.FileName + ' by hand') | Should -BeTrue
+                $row.Check | Should -Match 'GitHub asset digest'
+            }
+            $win = $rows | Where-Object { $_.FileName -eq 'pi-1.10.0-windows-x64.zip' }
+            $win.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-windows-x64.zip'
+            $win.Hash | Should -Be 'ebfb395df6253aebf410f1efb27c8bc763d126b525f6a6b0adef6b952e5761cb'
+            $linux = $rows | Where-Object { $_.FileName -eq 'pi-1.10.0-linux-x64.tar.gz' }
+            $linux.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-linux-x64.tar.gz'
+            $linux.Hash | Should -Be '9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82'
+        }
+
+        It 'labels the pi trust anchor as an unsigned release checksum file' {
+            $meta = Get-TopicReadmeMeta -Topic 'pi'
+            $meta.Version | Should -Be '1.10.0'
+            $meta.Source | Should -Be 'https://github.com/earendil-works/pi/releases/tag/v1.10.0'
+            $meta.Trust | Should -Match 'unsigned'
+            $meta.Trust | Should -Not -Match 'publisher-signed'
+        }
+
+        It 'builds the pi sheet with both platforms, portability, offline, and integrity sections' {
+            $text = Get-PiReadmeText -RunStartedUtc '2026-12-19 00:00 UTC' -WrittenUtc '2026-12-19 00:00 UTC'
+            foreach ($section in @('QUICK START - WINDOWS', 'QUICK START - LINUX', 'RUNNING FROM ANOTHER LOCATION', 'MANUAL SETUP', 'OFFLINE BEHAVIOR', 'MODEL CHOICE AND SPEED', 'INTEGRITY', 'LICENSE', 'NOTES')) {
+                $text | Should -Match ('(?m)^' + [regex]::Escape($section))
+            }
+            foreach ($value in @($script:FilePiWindows, $script:FilePiLinux, $script:FilePiSums, $script:PiWindowsSha256, $script:PiLinuxSha256, $script:PiReleasesUrl, $script:FileLlamaFileBonsai, $script:FileLlamaFileQwen4Exe, 'pi-local.ps1', 'pi-local.cmd', 'pi-local.sh', 'models.example.json', 'PI_OFFLINE', '-DataDir', '--data-dir', '-StartLlamafile', '--start-llamafile')) {
+                $text.Contains($value) | Should -BeTrue -Because "the sheet names $value"
+            }
+            $text | Should -Not -Match '\{[A-Z0-9]+\}|__PI_[A-Z0-9_]+__|PIFULLRUN'
+            $text | Should -Not -Match '\.\.\\\.\.\\pi'
+        }
+
+        It 'names pi in the plan table, the root readme, the content readme, and the llamafile sheet' {
+            $script:planLines = @()
+            Mock Write-Host { $script:planLines += [string]$Object }
+            Write-PlanTable
+            $plan = $script:planLines -join "`n"
+            $plan | Should -Match ('pi ' + [regex]::Escape($script:PiVersion) + ': coding agent')
+            $root = Get-RootReadmeText -WrittenUtc 'x' -RunStartedUtc 'y'
+            $root | Should -Match 'CODING AGENT \(PI, OFFLINE\)'
+            $root | Should -Match 'pi\\ \(offline coding agent'
+            (Get-ContentReadmeTemplate -WrittenUtc 'x' -RunStartedUtc 'y') | Should -Match 'nodejs\\,\s+pi\\, python\\,'
+            (Get-LlamaFileReadmeText -RunStartedUtc 'x' -WrittenUtc 'y') | Should -Match '(?m)^CODING AGENT\r?$'
+        }
+
+        It 'writes the four helper files with the right line endings, no BOM, and pinned values' {
+            Reset-State
+            $dir = Join-Path $TestDrive 'pi-topic'
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            Write-PiHelperFiles -TopicDir $dir | Should -BeTrue
+            $script:Failures.Count | Should -Be 0
+            foreach ($name in @('pi-local.ps1', 'pi-local.cmd', 'pi-local.sh', 'models.example.json')) {
+                $bytes = [IO.File]::ReadAllBytes((Join-Path $dir $name))
+                (($bytes[0..2] | ForEach-Object { $_.ToString('X2') }) -join ' ') | Should -Not -Be 'EF BB BF'
+                @($bytes | Where-Object { $_ -gt 127 }).Count | Should -Be 0 -Because "$name is ASCII"
+            }
+            $ps1 = [IO.File]::ReadAllText((Join-Path $dir 'pi-local.ps1'))
+            ($ps1 -replace "`r`n", '').Contains("`n") | Should -BeFalse
+            $ps1.Contains($script:PiWindowsSha256) | Should -BeTrue
+            $ps1.Contains("'" + $script:FilePiWindows + "'") | Should -BeTrue
+            $ps1 | Should -Not -Match '__PI_[A-Z0-9_]+__'
+            $parseErrors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $dir 'pi-local.ps1'), [ref]$null, [ref]$parseErrors)
+            $parseErrors.Count | Should -Be 0
+            $cmd = [IO.File]::ReadAllText((Join-Path $dir 'pi-local.cmd'))
+            ($cmd -replace "`r`n", '').Contains("`n") | Should -BeFalse
+            $cmd | Should -Match '-File "%~dp0pi-local\.ps1" %\*'
+            $sh = [IO.File]::ReadAllText((Join-Path $dir 'pi-local.sh'))
+            $sh.Contains("`r") | Should -BeFalse
+            $sh | Should -Match '^#!/usr/bin/env bash\n'
+            $sh.Contains($script:PiLinuxSha256) | Should -BeTrue
+            $sh.Contains("PI_TAR='" + $script:FilePiLinux + "'") | Should -BeTrue
+            $sh | Should -Not -Match '__PI_[A-Z0-9_]+__'
+            $models = [IO.File]::ReadAllText((Join-Path $dir 'models.example.json')) | ConvertFrom-Json
+            $models.providers.local.api | Should -Be 'openai-completions'
+            $models.providers.local.apiKey | Should -Be 'none'
+            $models.providers.local.baseUrl | Should -Be 'http://127.0.0.1:8080/v1'
+        }
+
+        It 'passes a bash syntax check for the Linux helper when Git Bash is available' {
+            $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            $bash = ''
+            if ($git) { $bash = Join-Path (Split-Path -Parent (Split-Path -Parent $git.Source)) 'bin\bash.exe' }
+            if (-not $bash -or -not (Test-Path -LiteralPath $bash)) { Set-ItResult -Skipped -Because 'Git Bash was not found'; return }
+            $file = Join-Path $TestDrive 'pi-local-syntax.sh'
+            [IO.File]::WriteAllText($file, (Get-PiLocalShText).Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+            $output = & $bash -n $file 2>&1
+            $LASTEXITCODE | Should -Be 0 -Because ($output | Out-String)
+        }
+
+        It 'writes nothing under -WhatIf' {
+            Reset-State
+            $dir = Join-Path $TestDrive 'pi-whatif'
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            Write-PiHelperFiles -TopicDir $dir -WhatIf | Should -BeTrue
+            @(Get-ChildItem -LiteralPath $dir).Count | Should -Be 0
+        }
+
+        It 'records one failure with manual steps when the topic folder cannot be written' {
+            Reset-State
+            Write-PiHelperFiles -TopicDir (Join-Path $TestDrive 'missing\pi') | Should -BeFalse
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[0].Name | Should -Be 'pi helpers'
+            ($script:Failures[0].Manual -join ' ') | Should -Match 'MANUAL SETUP'
+        }
+
+        It 'normalizes base URLs' {
+            ConvertTo-ApiBaseUrl '127.0.0.1:8080' | Should -Be 'http://127.0.0.1:8080/v1'
+            ConvertTo-ApiBaseUrl 'http://10.0.0.5:11434/' | Should -Be 'http://10.0.0.5:11434/v1'
+            ConvertTo-ApiBaseUrl 'http://h:1/v1/' | Should -Be 'http://h:1/v1'
+            ConvertTo-ApiBaseUrl 'https://api.example.invalid/openai/v1' | Should -Be 'https://api.example.invalid/openai/v1'
+        }
+
+        It 'accepts an endpoint only when /models lists a model id' {
+            Mock Get-JsonOrNull { [pscustomobject]@{ object = 'list'; data = @([pscustomobject]@{ id = 'bonsai-8b'; meta = [pscustomobject]@{ n_ctx = 16384 } }) } }
+            $ep = Test-OpenAiEndpoint -Base 'http://127.0.0.1:8080/v1'
+            $ep.Models | Should -Be @('bonsai-8b')
+            $ep.BaseUrl | Should -Be 'http://127.0.0.1:8080/v1'
+            Should -Invoke Get-JsonOrNull -Times 1 -Exactly -ParameterFilter { $Url -eq 'http://127.0.0.1:8080/v1/models' }
+            Mock Get-JsonOrNull { [pscustomobject]@{ object = 'list'; data = @() } }
+            Test-OpenAiEndpoint -Base 'http://x/v1' | Should -BeNullOrEmpty
+            Mock Get-JsonOrNull { [pscustomobject]@{ error = 'not found' } }
+            Test-OpenAiEndpoint -Base 'http://x/v1' | Should -BeNullOrEmpty
+            Mock Get-JsonOrNull { $null }
+            Test-OpenAiEndpoint -Base 'http://x/v1' | Should -BeNullOrEmpty
+        }
+
+        It 'probes the fixed ports first, then listening ports, once each' {
+            Mock Get-ListeningPorts { @(8080, 30410) }
+            Mock Test-OpenAiEndpoint { if ($Base -eq 'http://127.0.0.1:30410/v1') { [pscustomobject]@{ BaseUrl = $Base; Models = @('m'); Data = @() } } }
+            $ep = Find-LocalEndpoint -Candidates @(8080, 8081)
+            $ep.BaseUrl | Should -Be 'http://127.0.0.1:30410/v1'
+            Should -Invoke Test-OpenAiEndpoint -Times 1 -Exactly -ParameterFilter { $Base -eq 'http://127.0.0.1:8080/v1' }
+            Should -Invoke Test-OpenAiEndpoint -Times 3 -Exactly
+        }
+
+        It 'returns nothing when no port answers' {
+            Mock Get-ListeningPorts { @() }
+            Mock Test-OpenAiEndpoint { $null }
+            Find-LocalEndpoint -Candidates @(8080) | Should -BeNullOrEmpty
+        }
+
+        It 'reads the context size from model meta, then /props, else 0' {
+            $ep = [pscustomobject]@{ BaseUrl = 'http://127.0.0.1:8080/v1'; Models = @('a'); Data = @([pscustomobject]@{ id = 'a'; meta = [pscustomobject]@{ n_ctx = 12288 } }) }
+            Mock Get-JsonOrNull { throw 'props must not be read when meta has n_ctx' }
+            Get-EndpointContext -Endpoint $ep -ModelId 'a' | Should -Be 12288
+            $ep2 = [pscustomobject]@{ BaseUrl = 'http://127.0.0.1:8080/v1'; Models = @('b'); Data = @([pscustomobject]@{ id = 'b' }) }
+            Mock Get-JsonOrNull { [pscustomobject]@{ default_generation_settings = [pscustomobject]@{ n_ctx = 32768 } } } -ParameterFilter { $Url -eq 'http://127.0.0.1:8080/props' }
+            Get-EndpointContext -Endpoint $ep2 -ModelId 'b' | Should -Be 32768
+            $ep3 = [pscustomobject]@{ BaseUrl = 'http://127.0.0.1:9999/v1'; Models = @('c'); Data = @([pscustomobject]@{ id = 'c' }) }
+            Mock Get-JsonOrNull { $null } -ParameterFilter { $Url -eq 'http://127.0.0.1:9999/props' }
+            Get-EndpointContext -Endpoint $ep3 -ModelId 'c' | Should -Be 0
+        }
+
+        It 'writes models.json with an environment key reference and clamped output tokens' {
+            $doc = New-PiModelsJson -Base 'http://127.0.0.1:8081/v1' -ModelIds @('bonsai-8b', 'other') -Context 16384 | ConvertFrom-Json
+            $doc.providers.local.apiKey | Should -Be '$PI_LOCAL_API_KEY'
+            $doc.providers.local.api | Should -Be 'openai-completions'
+            $doc.providers.local.baseUrl | Should -Be 'http://127.0.0.1:8081/v1'
+            @($doc.providers.local.models.id) | Should -Be @('bonsai-8b', 'other')
+            $doc.providers.local.models[0].contextWindow | Should -Be 16384
+            $doc.providers.local.models[0].maxTokens | Should -Be 4096
+            (New-PiModelsJson -Base 'b' -ModelIds @('m') -Context 1000 | ConvertFrom-Json).providers.local.models[0].maxTokens | Should -Be 512
+            (New-PiModelsJson -Base 'b' -ModelIds @('m') -Context 262144 | ConvertFrom-Json).providers.local.models[0].maxTokens | Should -Be 8192
+        }
+
+        It 'derives short model aliases from bundles, GGUF files, and bundle@member specs' {
+            Get-ModelAlias 'Bonsai-8B.llamafile' | Should -Be 'bonsai-8b'
+            Get-ModelAlias 'Qwen4-35B-A3B-UD-Q4_K_M.llamafile@Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf' | Should -Be 'qwen4-35b-a3b-ud-q4_k_m'
+            Get-ModelAlias 'D:\llm\gemma-4-E4B-it-Q5_K_M.gguf' | Should -Be 'gemma-4-e4b-it-q5_k_m'
+        }
+
+        It 'resolves model specs against the llamafile folder and keeps the @member' {
+            $lf = Join-Path $TestDrive 'llamafile'
+            New-Item -ItemType Directory -Path $lf -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $lf 'bundle.llamafile') -Value 'x' -NoNewline
+            Resolve-ModelSpec -Spec 'bundle.llamafile@inner.gguf' -LlamafileDir $lf | Should -Be ((Join-Path $lf 'bundle.llamafile') + '@inner.gguf')
+            { Resolve-ModelSpec -Spec 'missing.llamafile' -LlamafileDir $lf } | Should -Throw -ExpectedMessage '*Model file not found*'
+        }
+
+        It 'falls back to a temp data folder with a warning when pi-data is not writable' {
+            $tempRoot = Join-Path $TestDrive 'tmp'
+            New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+            $savedTemp = $env:TEMP
+            try {
+                $env:TEMP = $tempRoot
+                Mock Test-WritableDir { '' } -ParameterFilter { $Path -like '*\pi-data' }
+                Mock Test-WritableDir { New-Item -ItemType Directory -Path $Path -Force | Out-Null; $Path } -ParameterFilter { $Path -notlike '*\pi-data' }
+                # Plain function: capture the warning stream by redirection.
+                $all = @(Resolve-DataDir -Requested '' -ScriptDir (Join-Path $TestDrive 'readonly-stick') 3>&1)
+                $warned = @($all | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+                @($all | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] }) | Should -Be @((Join-Path $tempRoot 'pi-local-data'))
+                ($warned | Out-String) | Should -Match 'read-only'
+            } finally {
+                $env:TEMP = $savedTemp
+            }
+        }
+
+        It 'anchors a relative -DataDir to the PowerShell location, not the process directory' {
+            $base = Join-Path $TestDrive 'rel-base'
+            New-Item -ItemType Directory -Path $base -Force | Out-Null
+            Push-Location -LiteralPath $base
+            try {
+                $result = Resolve-DataDir -Requested '.\mydata' -ScriptDir (Join-Path $TestDrive 'unused')
+            } finally { Pop-Location }
+            $result | Should -Be (Join-Path $base 'mydata')
+            Test-Path -LiteralPath (Join-Path $base 'mydata') | Should -BeTrue
+        }
+
+        It 'enables TLS 1.2 for https base URLs in the Windows helper' {
+            (Get-PiLocalPs1Text) | Should -Match '\[Net\.ServicePointManager\]::SecurityProtocol -bor \[Net\.SecurityProtocolType\]::Tls12'
+        }
+
+        It 'refuses to extract a pi ZIP whose hash does not match the pin' {
+            $stick = Join-Path $TestDrive 'stick'
+            $data = Join-Path $TestDrive 'stick-data'
+            New-Item -ItemType Directory -Path $stick, $data -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $stick $script:FilePiWindows) -Value 'not the release zip' -NoNewline
+            Mock Expand-Archive { throw 'MUTATION: extracted an unverified archive' }
+            { Resolve-PiExe -Requested '' -ScriptDir $stick -Data $data } | Should -Throw -ExpectedMessage '*SHA-256*'
+            Should -Invoke Expand-Archive -Times 0 -Exactly
+        }
+
+        It 'uses an already extracted pi.exe without touching the ZIP' {
+            $data = Join-Path $TestDrive 'have-data'
+            $programDir = Join-Path $data ('pi-' + $script:PiVersion + '-windows-x64')
+            New-Item -ItemType Directory -Path $programDir -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $programDir 'pi.exe') -Value 'exe' -NoNewline
+            Mock Get-FileHash { throw 'MUTATION: hashed the ZIP again' }
+            Resolve-PiExe -Requested '' -ScriptDir (Join-Path $TestDrive 'no-zip-here') -Data $data | Should -Be (Join-Path $programDir 'pi.exe')
+        }
+
+        It 'picks the next port when 8080 is taken' {
+            Mock Test-PortFree { $Port -ne 8080 }
+            Find-FreePort -Start 8080 -Count 5 | Should -Be 8081
+            Mock Test-PortFree { $false }
+            Find-FreePort -Start 8080 -Count 3 | Should -Be 0
+        }
+
+        It 'parses -Ports from comma or space separated strings, as pi-local.cmd passes them' {
+            $ports = ConvertTo-PortList @('8090,8091'); $ports | Should -Be @(8090, 8091)
+            $ports = ConvertTo-PortList @('8090 8091', '3000'); $ports | Should -Be @(8090, 8091, 3000)
+            $ports = ConvertTo-PortList @('8090', '8091'); $ports | Should -Be @(8090, 8091)
+            { ConvertTo-PortList @('80x') } | Should -Throw -ExpectedMessage "*'80x' is not a port number*"
+            { ConvertTo-PortList @('70000') } | Should -Throw
+        }
+
+        It 'never sends the API key during the port scan' {
+            $invoke = $script:PiHelperAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PiLocal' }, $true)
+            $calls = @($invoke.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Find-LocalEndpoint' }, $true))
+            $calls | Should -HaveCount 1
+            $calls[0].Extent.Text | Should -Match "-Key ''$"
+            $sh = Get-PiLocalShText
+            $sh | Should -Match "key_saved=\`$api_key; api_key=''"
+            # The found server answered without a key, so the key is never restored for it.
+            $sh | Should -Not -Match 'api_key=\$key_saved'
+            $body = $invoke.Body.Extent.Text
+            $body | Should -Match "-ApiKey is used only with -BaseUrl or -StartLlamafile"
+            $body | Should -Match 'if \(\$BaseUrl -or \$StartLlamafile\) \{ \$propsKey = \$ApiKey \}'
+            $body | Should -Match '-TimeoutSec \$StartTimeoutSec -Key \$ApiKey'
+            $body | Should -Match 'Get-EndpointContext -Endpoint \$endpoint -ModelId \$modelId -Key \$propsKey'
+        }
+
+        It 'stops a starting llamafile when the wait is interrupted' {
+            $script:killed = $false
+            $fakeProc = [pscustomobject]@{ HasExited = $false; Id = 4242; Handle = 1; ExitCode = $null }
+            $fakeProc | Add-Member -MemberType ScriptMethod -Name Kill -Value { $script:killed = $true }
+            $fakeProc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $true }
+            Mock Find-FreePort { 8080 }
+            Mock Start-Process { $fakeProc }
+            Mock Test-OpenAiEndpoint { throw 'interrupted' }
+            { Start-LlamafileServer -EngineExe 'C:\x\llamafile.exe' -ModelSpec 'C:\x\m.llamafile' -Context 2048 -Extra @() -LogDir $TestDrive -TimeoutSec 30 6>$null } | Should -Throw -ExpectedMessage 'interrupted'
+            $script:killed | Should -BeTrue
+            $script:killed = $false
+            Mock Test-OpenAiEndpoint { [pscustomobject]@{ BaseUrl = $Base; Models = @('m'); Data = @() } }
+            (Start-LlamafileServer -EngineExe 'C:\x\llamafile.exe' -ModelSpec 'C:\x\m.llamafile' -Context 2048 -Extra @() -LogDir $TestDrive -TimeoutSec 30 -Key 'k1' 6>$null).Endpoint.BaseUrl | Should -Be 'http://127.0.0.1:8080/v1'
+            $script:killed | Should -BeFalse
+            # A server started with --api-key answers the readiness probe only with the key.
+            Should -Invoke Test-OpenAiEndpoint -Times 1 -Exactly -ParameterFilter { $Key -eq 'k1' }
+        }
+
+        It 'keeps loopback traffic off any proxy and restores NO_PROXY after pi' {
+            $invoke = $script:PiHelperAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PiLocal' }, $true)
+            $body = $invoke.Body.Extent.Text
+            $body | Should -Match "'PI_LOCAL_API_KEY', 'NO_PROXY', 'no_proxy'\)\) \{ \`$saved\[\`$name\]"
+            $body | Should -Match "\`$bypass = '127.0.0.1,localhost,::1'"
+            $body.Contains("if ((Test-LocalHost `$serverHost) -and ((`$bypass -split ',') -notcontains `$serverHost))") | Should -BeTrue
+            # The -NoLaunch command prints the same bypass list the live run uses.
+            $body | Should -Match "NO_PROXY='\{2\}'.*\`$noProxyValue\)"
+            $sh = Get-PiLocalShText
+            $sh | Should -Match 'export NO_PROXY="127\.0\.0\.1,localhost,::1\$\{NO_PROXY:\+,\$NO_PROXY\}"'
+            $sh | Should -Match 'export no_proxy="127\.0\.0\.1,localhost,::1\$\{no_proxy:\+,\$no_proxy\}"'
+            # Fails once, before any probe, when neither HTTP client exists.
+            $sh | Should -Match "(?m)^command -v curl >/dev/null 2>&1 \|\| command -v wget >/dev/null 2>&1 \|\| die"
+        }
+
+        It 'treats loopback and local-network hosts as proxy-free and others as proxied' {
+            foreach ($h in @('localhost', '127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.1.20', '169.254.1.1', '[::1]', 'fe80::1', 'fd00::5', 'gpu-box', 'gpu-box.local', 'srv.lan', 'llm.internal')) {
+                Test-LocalHost $h | Should -BeTrue -Because "$h is local"
+            }
+            foreach ($h in @('8.8.8.8', '172.32.0.1', '198.51.100.7', 'api.example.com', '2001:db8::1')) {
+                Test-LocalHost $h | Should -BeFalse -Because "$h is not local"
+            }
+            $saved = @{ HTTP_PROXY = $env:HTTP_PROXY; HTTPS_PROXY = $env:HTTPS_PROXY; NO_PROXY = $env:NO_PROXY }
+            try {
+                $env:HTTP_PROXY = 'http://proxy.example:3128'; $env:HTTPS_PROXY = 'http://proxy.example:3129'; $env:NO_PROXY = '.corp.example'
+                Get-ProxyFor 'http://192.168.1.20:8080/v1/models' | Should -BeNullOrEmpty
+                Get-ProxyFor 'http://127.0.0.1:8080/v1/models' | Should -BeNullOrEmpty
+                Get-ProxyFor 'https://llm.corp.example/v1/models' | Should -BeNullOrEmpty
+                (Get-ProxyFor 'https://api.example.com/v1/models').Address.Port | Should -Be 3129
+                (Get-ProxyFor 'http://api.example.com/v1/models').Address.Port | Should -Be 3128
+                $env:HTTP_PROXY = $null; $env:HTTPS_PROXY = $null
+                Get-ProxyFor 'https://api.example.com/v1/models' | Should -BeNullOrEmpty
+            } finally {
+                foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+            }
+        }
+
+        It 'classifies hosts the same way in the Linux helper' {
+            $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            $bash = ''
+            if ($git) { $bash = Join-Path (Split-Path -Parent (Split-Path -Parent $git.Source)) 'bin\bash.exe' }
+            if (-not $bash -or -not (Test-Path -LiteralPath $bash)) { Set-ItResult -Skipped -Because 'Git Bash was not found'; return }
+            $sh = (Get-PiLocalShText).Replace("`r`n", "`n")
+            $fn = [regex]::Match($sh, '(?ms)^is_local_host\(\) \{.*?^\}').Value
+            $fn | Should -Not -BeNullOrEmpty
+            $probe = $fn + "`n" + 'for h in localhost 127.0.0.1 10.1.2.3 172.16.0.1 192.168.1.20 169.254.1.1 "[::1]" gpu-box gpu-box.local 8.8.8.8 172.32.0.1 api.example.com "[2001:db8::1]" 10.example.com; do if is_local_host "$h"; then printf "%s=1 " "$h"; else printf "%s=0 " "$h"; fi; done' + "`n"
+            $file = Join-Path $TestDrive 'local-host.sh'
+            [IO.File]::WriteAllText($file, $probe, [Text.UTF8Encoding]::new($false))
+            $output = (& $bash $file 2>&1 | Out-String).Trim()
+            $output | Should -Be 'localhost=1 127.0.0.1=1 10.1.2.3=1 172.16.0.1=1 192.168.1.20=1 169.254.1.1=1 [::1]=1 gpu-box=1 gpu-box.local=1 8.8.8.8=0 172.32.0.1=0 api.example.com=0 [2001:db8::1]=0 10.example.com=0'
+            $sh | Should -Match 'if is_local_host "\$server_host"; then'
+            # Host parsing: ports stripped, bare [IPv6] kept whole.
+            $parse = [regex]::Match($sh, '(?ms)^    server_host=\$\{base_url#\*://\}.*?^    esac').Value
+            $parse | Should -Not -BeNullOrEmpty
+            $hostProbe = 'for base_url in http://192.168.1.20:8080/v1 http://gpu-box/v1 "http://[fe80::1]/v1" "http://[fe80::1]:8080/v1"; do' + "`n" + $parse + "`n" + 'printf "%s " "$server_host"; done' + "`n"
+            $hostFile = Join-Path $TestDrive 'host-parse.sh'
+            [IO.File]::WriteAllText($hostFile, $hostProbe, [Text.UTF8Encoding]::new($false))
+            (& $bash $hostFile 2>&1 | Out-String).Trim() | Should -Be '192.168.1.20 gpu-box [fe80::1] [fe80::1]'
+            $sh | Should -Match "NO_PROXY='%s' no_proxy='%s'"
+        }
+
+        It 'quotes llamafile arguments that contain spaces' {
+            $script:startArgs = $null
+            $fakeProc = [pscustomobject]@{ HasExited = $false; Id = 4243; Handle = 1; ExitCode = $null }
+            $fakeProc | Add-Member -MemberType ScriptMethod -Name Kill -Value { }
+            $fakeProc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $true }
+            Mock Find-FreePort { 8080 }
+            Mock Start-Process { $script:startArgs = $ArgumentList; $fakeProc }
+            Mock Test-OpenAiEndpoint { [pscustomobject]@{ BaseUrl = $Base; Models = @('m'); Data = @() } }
+            $null = Start-LlamafileServer -EngineExe 'C:\x\llamafile.exe' -ModelSpec 'C:\My Models\My Model.gguf' -Context 2048 -Extra @('--chat-template-file', 'C:\Program Files\t.jinja', '-ngl', '999') -LogDir $TestDrive -TimeoutSec 30 6>$null
+            $script:startArgs | Should -Contain '"C:\My Models\My Model.gguf"'
+            $script:startArgs | Should -Contain '"my model"'
+            $script:startArgs | Should -Contain '"C:\Program Files\t.jinja"'
+            $script:startArgs | Should -Contain '-ngl'
+            $script:startArgs | Should -Contain '8080'
+        }
+
+        It 'stops a Linux-started llamafile that never answered even with --keep-server' {
+            $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            $bash = ''
+            if ($git) { $bash = Join-Path (Split-Path -Parent (Split-Path -Parent $git.Source)) 'bin\bash.exe' }
+            if (-not $bash -or -not (Test-Path -LiteralPath $bash)) { Set-ItResult -Skipped -Because 'Git Bash was not found'; return }
+            $sh = (Get-PiLocalShText).Replace("`r`n", "`n")
+            $fn = [regex]::Match($sh, '(?ms)^cleanup\(\) \{.*?^\}').Value
+            $fn | Should -Not -BeNullOrEmpty
+            $probe = $fn + "`n" + @'
+kill() { printf 'killed '; }
+wait() { :; }
+keep_server=1; server_pid=99; server_ready=0; cleanup
+keep_server=1; server_pid=99; server_ready=1; cleanup
+'@
+            $file = Join-Path $TestDrive 'cleanup.sh'
+            [IO.File]::WriteAllText($file, $probe, [Text.UTF8Encoding]::new($false))
+            $output = (& $bash $file 2>&1 | Out-String).Trim()
+            $output | Should -Match '^killed Stopped the llamafile server\.'
+            $output | Should -Match 'llamafile server left running: kill 99$'
+            $sh | Should -Match '(?m)^    done\n    server_ready=1$'
+        }
+
+        It 'keeps the API key off the Linux command line and accepts comma-separated --ports' {
+            $sh = Get-PiLocalShText
+            $sh | Should -Match 'curl -fsS --max-time "\$timeout" -H @-'
+            $sh | Should -Match 'WGETRC="\$rc" wget'
+            $sh | Should -Not -Match 'Authorization: Bearer \$api_key"'
+            $sh | Should -Match 'ports=\$\{2//\[,;\]/ \}'
+        }
+
+        It 'replaces a program folder that lost pi.exe instead of nesting the new copy in it' {
+            $stick = Join-Path $TestDrive 'lost-stick'
+            $data = Join-Path $TestDrive 'lost-data'
+            $programDir = Join-Path $data ('pi-' + $script:PiVersion + '-windows-x64')
+            New-Item -ItemType Directory -Path $stick, $programDir -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $programDir 'leftover.txt') -Value 'x' -NoNewline
+            Set-Content -LiteralPath (Join-Path $stick $script:FilePiWindows) -Value 'zip' -NoNewline
+            Mock Get-FileHash { [pscustomobject]@{ Hash = $script:PiWindowsSha256.ToUpperInvariant() } }
+            Mock Expand-Archive { New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null; Set-Content -LiteralPath (Join-Path $DestinationPath 'pi.exe') -Value 'exe' -NoNewline }
+            $exe = Resolve-PiExe -Requested '' -ScriptDir $stick -Data $data 6>$null
+            $exe | Should -Be (Join-Path $programDir 'pi.exe')
+            Test-Path -LiteralPath $exe | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $programDir 'leftover.txt') | Should -BeFalse
+            @(Get-ChildItem -LiteralPath $programDir -Directory).Count | Should -Be 0
+        }
+
+        It 'reads only model ids and the chosen model''s context in the Linux helper' {
+            $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            $bash = ''
+            if ($git) { $bash = Join-Path (Split-Path -Parent (Split-Path -Parent $git.Source)) 'bin\bash.exe' }
+            if (-not $bash -or -not (Test-Path -LiteralPath $bash)) { Set-ItResult -Skipped -Because 'Git Bash was not found'; return }
+            $sh = (Get-PiLocalShText).Replace("`r`n", "`n")
+            $functions = ([regex]::Matches($sh, '(?ms)^(model_ids|first_n_ctx|model_n_ctx)\(\) \{.*?^\}') | ForEach-Object Value) -join "`n"
+            $probe = $functions + "`n" + @'
+v='{"object":"list","data":[{"id":"Qwen/Qwen3-8B","object":"model","owned_by":"vllm","permission":[{"id":"modelperm-abc","object":"model_permission"}]}]}'
+l='{"object":"list","data":[{"id":"a","object":"model","meta":{"n_ctx_train":65536,"n_ctx":16384}},{"id":"b","object":"model","meta":{"n_ctx":4096}}]}'
+printf '%s|%s|%s|%s|%s\n' "$(model_ids "$v" | tr '\n' ' ')" "$(model_ids "$l" | tr '\n' ' ')" "$(model_n_ctx "$l" a)" "$(model_n_ctx "$l" b)" "$(model_n_ctx "$l" c)"
+'@
+            $file = Join-Path $TestDrive 'model-ids.sh'
+            [IO.File]::WriteAllText($file, $probe, [Text.UTF8Encoding]::new($false))
+            $output = (& $bash $file 2>&1 | Out-String).Trim()
+            $output | Should -Be 'Qwen/Qwen3-8B|a b|16384|4096|'
+        }
+
+        It 'keeps the Linux temp fallback private and checks the archive with any SHA-256 tool' {
+            $sh = Get-PiLocalShText
+            $sh | Should -Match 'pi-local-data-\$\(id -u\)'
+            $sh | Should -Match '\(umask 077 && mkdir "\$data_dir"\)'
+            $sh | Should -Match '\[ -O "\$data_dir" \]'
+            $sh | Should -Match 'shasum -a 256'
+            $sh | Should -Match 'openssl dgst -sha256'
+            $sh | Should -Not -Match 'without a hash check'
+        }
+
+        It 'keeps pi uncaptured and restores the environment after it runs' {
+            $invoke = $script:PiHelperAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PiLocal' }, $true)
+            $body = $invoke.Body.Extent.Text
+            # A captured pi (assignment, pipe, or return value) loses its terminal UI.
+            $body | Should -Match '(?m)^\s*& \$exe --model \$piModel @PiArgs\s*$'
+            $body | Should -Match "PI_OFFLINE = '1'"
+            $body | Should -Match 'SetEnvironmentVariable\(\$name, \$saved\[\$name\]'
         }
     }
 

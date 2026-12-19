@@ -230,7 +230,7 @@ $_AiKeysInternal = @{
     Names    = @(
         'DEEPSEEK_API_KEY'
         'ZAI_API_KEY'
-        'MINIMAX_API_KEY'
+        'MINIMAX_CODE_API_KEY'
         'KIMI_CODE_PLAN_API_KEY'
         'QWEN_TOKEN_PLAN_API_KEY'
         'GEMINI_API_KEY'
@@ -429,6 +429,33 @@ $_AiToolsInternal = @{
         @{ Label = 'grok';     Cmd = 'grok';     Args = @('update') },
         @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') }
     )
+
+    # npm packages that aiu updates only when already installed, wrapped in hook
+    # functions (named, so tests can mock them). They need not appear in the
+    # npm lists above. Pre runs only when the package has an update; it returns
+    # an object whose Proceed property allows the update (a vetoing hook records
+    # why with Add-DeferredNote). Post receives that object as -PreResult and
+    # runs after 'npm up -g' even when npm fails.
+    NpmUpgradeHooks        = @(
+        @{ Package = '@getpaseo/cli'; Pre = 'Invoke-PaseoPreUpgrade'; Post = 'Invoke-PaseoPostUpgrade' }
+    )
+
+    # Paseo (paseo.sh) agent daemon. Install-PaseoCli is the default path (npm CLI
+    # daemon started at sign-in); Install-PaseoApp swaps it for the desktop app.
+    # NpmPackage is deliberately absent from NpmPackages: Install-AiTools would
+    # otherwise reinstall the CLI after Install-PaseoApp removed it.
+    Paseo                  = @{
+        NpmPackage            = '@getpaseo/cli'
+        WingetPackage         = 'Paseo.Paseo'
+        MinimumNodeVersion    = '22.16.0'
+        StartupShortcutName   = 'Paseo daemon.lnk'
+        # Apps & Features key of the desktop app: the winget manifest's ProductCode,
+        # which electron-builder derives from appId (sh.paseo.desktop), so it is
+        # stable across versions and the same for per-user and all-users installs.
+        AppProductCode        = 'ca8eee31-e786-591a-8405-a3710823b93a'
+        # Fallback match on the entry's DisplayName (NSIS: "Paseo <version>").
+        AppDisplayNamePattern = '^Paseo(\s+v?\d[\w.+-]*)?$'
+    }
 }
 
 # Internal configuration for Install-Fonts.
@@ -615,7 +642,7 @@ $_CcrInternal = @{
         }
         minimax = @{
             base        = 'https://api.minimax.io/anthropic/v1/messages'
-            key         = '$MINIMAX_API_KEY'
+            key         = '$MINIMAX_CODE_API_KEY'
             # Bare ids on purpose: the Anthropic transformer forwards these strings verbatim, and
             # MiniMax's API silently falls back to legacy MiniMax-M3 for any id it does not know
             # (the [1m] suffix is a Claude Code-side marker and is not understood server-side).
@@ -11488,10 +11515,10 @@ function claudemm {
     Launches Claude Code through the MiniMax endpoint.
 
 .DESCRIPTION
-    Reads the MiniMax API key from the MINIMAX_API_KEY environment variable
+    Reads the MiniMax API key from the MINIMAX_CODE_API_KEY environment variable
     (current session first, then User scope), runs one-time claudemm MCP setup,
     configures runtime environment, then invokes claude with the supplied arguments.
-    If MINIMAX_API_KEY is not set, the function aborts and prints setup guidance.
+    If MINIMAX_CODE_API_KEY is not set, the function aborts and prints setup guidance.
 
 .EXAMPLE
     claudemm
@@ -11500,7 +11527,7 @@ function claudemm {
     claudemm "Explain the current repository"
 
 .EXAMPLE
-    [Environment]::SetEnvironmentVariable('MINIMAX_API_KEY', '<your_key>', 'User')
+    [Environment]::SetEnvironmentVariable('MINIMAX_CODE_API_KEY', '<your_key>', 'User')
     # Restart PowerShell, then run:
     claudemm
 
@@ -11509,10 +11536,10 @@ function claudemm {
     Last Edit: 2026-05
 #>
     # Read key using GetAiApiKey helper (process first, then Credential Manager, then legacy User env)
-    $key = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY')
+    $key = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY')
 
     if (-not $key) {
-        Write-Host "MINIMAX_API_KEY is not set. Aborting." -ForegroundColor Red
+        Write-Host "MINIMAX_CODE_API_KEY is not set. Aborting." -ForegroundColor Red
         Write-Host ""
         Write-Host "Please set it securely using: Set-AiApiKeysCS" -ForegroundColor Yellow
         return
@@ -11987,7 +12014,7 @@ function Install-ClaudeCCRSetup {
     Z.AI token. Defaults to GetAiApiKey 'ZAI_API_KEY'.
 
 .PARAMETER MiniMaxKey
-    MiniMax API key. Defaults to GetAiApiKey 'MINIMAX_API_KEY'. Optional; if missing, MiniMax
+    MiniMax API key. Defaults to GetAiApiKey 'MINIMAX_CODE_API_KEY'. Optional; if missing, MiniMax
     is omitted from Providers and the longContext route falls back to DeepSeek.
 
 .PARAMETER DeepSeekKey
@@ -12021,7 +12048,7 @@ function Install-ClaudeCCRSetup {
     )
 
     if ([string]::IsNullOrWhiteSpace($ZaiToken))    { $ZaiToken    = $_ProfileHelpers.GetAiApiKey('ZAI_API_KEY') }
-    if ([string]::IsNullOrWhiteSpace($MiniMaxKey))  { $MiniMaxKey  = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY') }
+    if ([string]::IsNullOrWhiteSpace($MiniMaxKey))  { $MiniMaxKey  = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY') }
     if ([string]::IsNullOrWhiteSpace($DeepSeekKey)) { $DeepSeekKey = $_ProfileHelpers.GetAiApiKey('DEEPSEEK_API_KEY') }
     if ([string]::IsNullOrWhiteSpace($GeminiKey))   { $GeminiKey   = $_ProfileHelpers.GetAiApiKey('GEMINI_API_KEY') }
 
@@ -12054,7 +12081,7 @@ function Install-ClaudeCCRSetup {
         [void](Install-ClaudemmSetup -Token $MiniMaxKey -Force:$Force)
     }
     else {
-        Write-Host "cccr: MINIMAX_API_KEY not set -- MiniMax MCP setup skipped" -ForegroundColor Yellow
+        Write-Host "cccr: MINIMAX_CODE_API_KEY not set -- MiniMax MCP setup skipped" -ForegroundColor Yellow
     }
 
     # Skip config rewrite when both the sentinel and config.json exist and -Force was not passed.
@@ -12201,14 +12228,14 @@ function cccr {
         Write-Host "Please set it securely using: Set-AiApiKeysCS" -ForegroundColor Yellow
         return
     }
-    $miniMaxKey  = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY')
+    $miniMaxKey  = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY')
     $deepSeekKey = $_ProfileHelpers.GetAiApiKey('DEEPSEEK_API_KEY')
     $geminiKey   = $_ProfileHelpers.GetAiApiKey('GEMINI_API_KEY')
 
     # Snapshot every env var we may transiently mutate so the caller's session is untouched
     # once claude exits (or this function returns early).
     $originalEnvVars = $_ProfileHelpers.SaveProcessEnvVars(@(
-        'ZAI_API_KEY', 'MINIMAX_API_KEY', 'DEEPSEEK_API_KEY', 'GEMINI_API_KEY',
+        'ZAI_API_KEY', 'MINIMAX_CODE_API_KEY', 'DEEPSEEK_API_KEY', 'GEMINI_API_KEY',
         'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY',
         'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
         'ANTHROPIC_DEFAULT_OPUS_MODEL', 'API_TIMEOUT_MS', 'NO_PROXY',
@@ -12224,7 +12251,7 @@ function cccr {
         # the Windows Credential Manager; surface them as process env so $ZAI_API_KEY, etc.
         # resolve inside config.json. They are torn down in the finally block.
         $env:ZAI_API_KEY = $zaiToken
-        if ($miniMaxKey)  { $env:MINIMAX_API_KEY  = $miniMaxKey }
+        if ($miniMaxKey)  { $env:MINIMAX_CODE_API_KEY = $miniMaxKey }
         if ($deepSeekKey) { $env:DEEPSEEK_API_KEY = $deepSeekKey }
         if ($geminiKey)   { $env:GEMINI_API_KEY   = $geminiKey }
 
@@ -12317,7 +12344,7 @@ function Invoke-RemoteClaudeCodeMM {
 Runs Claude Code on a remote SSH endpoint via MiniMax with temporary remote state.
 
 .DESCRIPTION
-Reads the API key from MINIMAX_API_KEY if not provided, then runs the remote
+Reads the API key from MINIMAX_CODE_API_KEY if not provided, then runs the remote
 Claude launcher with MiniMax endpoint defaults. The remote invocation always
 uses --dangerously-skip-permissions; a root login additionally sets IS_SANDBOX=1
 so Claude Code accepts that flag under uid 0.
@@ -12330,7 +12357,7 @@ Optional SSH login name. Do not use this with a user@host RemoteHost value.
 
 .PARAMETER ApiKey
 MiniMax API key for the remote session.
-Optional -- falls back to MINIMAX_API_KEY env var.
+Optional -- falls back to MINIMAX_CODE_API_KEY env var.
 
 .PARAMETER Port
 SSH port to connect to. Defaults to 22.
@@ -12342,7 +12369,7 @@ Path to an OpenSSH or PuTTY PPK private key.
 Invoke-RemoteClaudeCodeMM remote-host -RemoteUser user
 
 .EXAMPLE
-Invoke-RemoteClaudeCodeMM -RemoteHost user@remote-host -ApiKey $env:MINIMAX_API_KEY
+Invoke-RemoteClaudeCodeMM -RemoteHost user@remote-host -ApiKey $env:MINIMAX_CODE_API_KEY
 
 .NOTES
 Author: jjw(@thejjw)
@@ -12364,11 +12391,11 @@ Last Edit: 2026-10
     )
 
     if ([string]::IsNullOrWhiteSpace($ApiKey)) {
-        $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY')
+        $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY')
     }
 
     if (-not $ApiKey) {
-        Write-Host "MINIMAX_API_KEY is not set. Aborting." -ForegroundColor Red
+        Write-Host "MINIMAX_CODE_API_KEY is not set. Aborting." -ForegroundColor Red
         Write-Host ""
         Write-Host "Please set it securely using: Set-AiApiKeysCS" -ForegroundColor Yellow
         return
@@ -13171,6 +13198,84 @@ function Add-UserPathEntry {
     }
 }
 
+function Enter-DeferredNoteScope {
+    <#
+.SYNOPSIS
+    Opens a deferred-note scope so notes print once, at the end of the outermost run.
+.DESCRIPTION
+    Install and upgrade functions call this on entry and Exit-DeferredNoteScope
+    in their finally block. Scopes nest: only the outermost scope starts with an
+    empty list and prints the collected notes on exit, so a note added by a
+    nested installer surfaces after the calling run's last line instead of
+    scrolling away mid-run.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    # Outermost scope: start clean, even if an earlier run died without exiting.
+    if (-not $global:_DeferredNotes -or $global:_DeferredNotes.Depth -le 0) {
+        $global:_DeferredNotes = @{ Depth = 0; Items = [System.Collections.Generic.List[object]]::new() }
+    }
+    $global:_DeferredNotes.Depth++
+}
+
+function Add-DeferredNote {
+    <#
+.SYNOPSIS
+    Records a note for the end of the current run, or prints it now outside a run.
+.PARAMETER Message
+    Note text. May span several lines.
+.PARAMETER ForegroundColor
+    Console color used when the note is printed.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Message,
+
+        [ConsoleColor]$ForegroundColor = 'Yellow'
+    )
+
+    if ($global:_DeferredNotes -and $global:_DeferredNotes.Depth -gt 0) {
+        $global:_DeferredNotes.Items.Add([pscustomobject]@{ Message = $Message; Color = $ForegroundColor })
+    }
+    else {
+        Write-Host $Message -ForegroundColor $ForegroundColor
+    }
+}
+
+function Exit-DeferredNoteScope {
+    <#
+.SYNOPSIS
+    Closes a deferred-note scope; the outermost scope prints and clears the notes.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    $state = $global:_DeferredNotes
+    if (-not $state -or $state.Depth -le 0) { return }
+    $state.Depth--
+    if ($state.Depth -gt 0) { return }
+
+    if ($state.Items.Count -gt 0) {
+        Write-Host ''
+        Write-Host "Notes ($($state.Items.Count)):" -ForegroundColor Cyan
+        foreach ($item in $state.Items) {
+            Write-Host " - $($item.Message)" -ForegroundColor $item.Color
+        }
+    }
+    $state.Items.Clear()
+}
+
 function Set-HerdrTelemetry {
     <#
 .SYNOPSIS
@@ -13224,10 +13329,18 @@ function Get-GlobalNpmInventory {
     [CmdletBinding()]
     param()
 
+    # Redirected npm diagnostics can otherwise terminate 5.1 callers using Stop.
+    $ErrorActionPreference = 'Continue'
     $json = @(& npm ls -g --depth=0 --json 2>$null)
-    $exitCode = $LASTEXITCODE
+    $exitCode = $global:LASTEXITCODE
     try {
         $data = ($json -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+        # The [pscustomobject] accelerator also matches wrapped strings and arrays.
+        if ($data -isnot [System.Management.Automation.PSCustomObject] -or
+            ($data.PSObject.Properties['dependencies'] -and $data.dependencies -isnot [System.Management.Automation.PSCustomObject]) -or
+            (-not $data.dependencies -and ($exitCode -ne 0 -or $data.error))) {
+            throw 'npm did not return a package inventory.'
+        }
     }
     catch {
         Write-Warning "Could not parse the global npm inventory. $($_.Exception.Message)"
@@ -13235,20 +13348,27 @@ function Get-GlobalNpmInventory {
     }
 
     $packages = @{}
+    $unhealthy = @()
     if ($data.dependencies) {
         foreach ($property in $data.dependencies.PSObject.Properties) {
             $package = $property.Value
-            $missing = $package.PSObject.Properties['missing'] -and $package.missing
-            $invalid = $package.PSObject.Properties['invalid'] -and $package.invalid
+            $missing = $package -and $package.PSObject.Properties['missing'] -and $package.missing
+            $invalid = $package -and $package.PSObject.Properties['invalid'] -and $package.invalid
             if ($package.version -and -not $missing -and -not $invalid) {
                 $packages[$property.Name] = [string]$package.version
+            }
+            else {
+                $unhealthy += $property.Name
             }
         }
     }
     if ($exitCode -ne 0) {
         Write-Warning "npm global inventory returned exit code $exitCode; healthy entries will still be used."
     }
-    return [pscustomobject]@{ Available = $true; Packages = $packages }
+    # Keep healthy entries, but a partial result after an I/O error cannot
+    # prove that an unlisted package is absent. ELSPROBLEMS lists broken entries.
+    $incomplete = ($exitCode -ne 0 -or $data.error) -and $data.error.code -ne 'ELSPROBLEMS'
+    return [pscustomobject]@{ Available = $true; Packages = $packages; Unhealthy = $unhealthy; Incomplete = $incomplete }
 }
 
 function Remove-NpmRetiredPackageDir {
@@ -13933,6 +14053,611 @@ function Install-GrokCli {
     }
 }
 
+function Invoke-PaseoCliJson {
+    <#
+.SYNOPSIS
+    Runs a paseo CLI command with --json and returns its exit code and parsed output.
+.DESCRIPTION
+    Returns an object with ExitCode, Data (the parsed JSON, or $null when the
+    output was empty or not JSON), Text (stdout) and ErrorText (stderr). It never throws on
+    a failing command, so callers decide how to treat each failure.
+.PARAMETER Shim
+    Path of the paseo command to run (normally the npm shim, paseo.cmd).
+.PARAMETER Arguments
+    Arguments before --json, for example 'daemon','status'.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Shim,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments
+    )
+
+    # On 5.1 even redirected native stderr can terminate a caller using Stop.
+    # A launch failure may leave LASTEXITCODE untouched.
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = -1
+    try {
+        $output = @(& $Shim @Arguments --json 2>&1)
+    }
+    catch {
+        return [pscustomobject]@{ ExitCode = -1; Data = $null; Text = ''; ErrorText = $_.Exception.Message }
+    }
+    $exitCode = $global:LASTEXITCODE
+    # Native stderr arrives as ErrorRecords. Keep diagnostics separate from JSON.
+    $stderr, $stdout = $output.Where({ $_ -is [System.Management.Automation.ErrorRecord] }, 'Split')
+    $text = ($stdout -join [Environment]::NewLine).Trim()
+    $errorText = ($stderr -join [Environment]::NewLine).Trim()
+    $data = $null
+    if ($text) {
+        # Preserve empty and singleton arrays on PowerShell 7 as 5.1 does.
+        $options = @{}
+        if ($PSVersionTable.PSVersion.Major -ge 7) { $options.NoEnumerate = $true }
+        try { $data = $text | ConvertFrom-Json @options -ErrorAction Stop } catch { $data = $null }
+    }
+    return [pscustomobject]@{ ExitCode = $exitCode; Data = $data; Text = $text; ErrorText = $errorText }
+}
+
+function Start-PaseoDaemon {
+    <#
+.SYNOPSIS
+    Starts the Paseo daemon from a paseo shim without handing it the caller's handles.
+.DESCRIPTION
+    'paseo daemon start' spawns a detached daemon that inherits the standard
+    handles of the process that launched it. Run with the call operator, that
+    includes this shell's own stdout: when the shell's output is a pipe (an
+    agent, CI, a logging wrapper), the reader waits until the daemon exits.
+    Start-Process launches through ShellExecute, which passes no handles.
+    Returns 0 once 'daemon status' reports the daemon running, the launcher's
+    exit code when it failed, or -1 when it did not launch or never came up.
+.PARAMETER Shim
+    Path of the paseo command to run (normally the npm shim, paseo.cmd).
+.PARAMETER TimeoutSeconds
+    How long to wait for the daemon to report running.
+.EXAMPLE
+    Start-PaseoDaemon -Shim "$env:APPDATA\npm\paseo.cmd"
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Shim,
+        [int]$TimeoutSeconds = 60
+    )
+
+    try {
+        $launcher = Start-Process -FilePath $Shim -ArgumentList 'daemon', 'start' -WindowStyle Hidden -PassThru -ErrorAction Stop
+    }
+    catch {
+        return -1
+    }
+    # Windows PowerShell only reports ExitCode if the handle was opened while running.
+    $null = $launcher.Handle
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    # 'daemon start' returns once the daemon listens; never wait on its descendants.
+    if ($launcher.WaitForExit($TimeoutSeconds * 1000) -and $launcher.ExitCode -ne 0) {
+        return $launcher.ExitCode
+    }
+    do {
+        $status = Invoke-PaseoCliJson -Shim $Shim -Arguments @('daemon', 'status')
+        if ($status.ExitCode -eq 0 -and $status.Data -is [System.Management.Automation.PSCustomObject] -and
+            $status.Data.localDaemon -eq 'running') {
+            return 0
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+    return -1
+}
+
+function Get-PaseoInstallState {
+    <#
+.SYNOPSIS
+    Reports how Paseo is installed: npm CLI, desktop app, daemon and startup entry.
+.DESCRIPTION
+    Returns NpmVersion and NpmShim (the global npm install of the CLI and its
+    paseo.cmd), AppInstalled (the desktop app, found through the per-user and
+    per-machine Apps & Features entries so it is seen however it was installed),
+    DaemonRunning and DaemonDesktopManaged (from 'paseo daemon status' through
+    the npm shim), and StartupShortcut / StartupShortcutExists (the shell:startup
+    entry written by Add-PaseoStartup). DaemonStateKnown is $false when the npm
+    CLI is installed but its daemon status could not be read (or was skipped).
+    NpmStateKnown is false for a broken entry or an inconclusive inventory,
+    including a leftover startup entry when npm is unavailable.
+.PARAMETER SkipDaemon
+    Skips the daemon status query, which starts Node and costs about a second.
+.EXAMPLE
+    PS C:\> Get-PaseoInstallState
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [switch]$SkipDaemon
+    )
+
+    $config = $_AiToolsInternal.Paseo
+
+    $npmVersion = $null
+    $npmShim = $null
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) $config.StartupShortcutName
+    $shortcutExists = Test-Path -LiteralPath $shortcut
+    # A sign-in shortcut can still launch the npm shim by absolute path
+    # even when npm has disappeared from this shell's PATH.
+    $npmStateKnown = -not $shortcutExists
+    if (Get-Command npm -ErrorAction SilentlyContinue) {
+        $inventory = Get-GlobalNpmInventory
+        $npmStateKnown = $inventory.Available -and $config.NpmPackage -notin $inventory.Unhealthy
+        if ($inventory.Available -and $inventory.Packages.ContainsKey($config.NpmPackage)) {
+            $npmVersion = $inventory.Packages[$config.NpmPackage]
+            # npm writes its command shims to the global prefix directory on Windows.
+            $global:LASTEXITCODE = -1
+            # Native warnings can terminate 5.1 callers under Stop.
+            $prefixLines = @(& { $ErrorActionPreference = 'Continue'; & npm prefix -g 2>$null })
+            $prefix = "$($prefixLines[0])".Trim()
+            if ($global:LASTEXITCODE -eq 0 -and $prefix) {
+                $candidate = Join-Path $prefix 'paseo.cmd'
+                if (Test-Path -LiteralPath $candidate) { $npmShim = $candidate }
+            }
+        }
+        elseif ($inventory.Incomplete) { $npmStateKnown = $false }
+    }
+
+    # Apps & Features covers winget, a manual download, and per-user or all-users installs.
+    $appInstalled = $false
+    foreach ($root in @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+    )) {
+        # Exact: the key named by the product code (with or without braces).
+        if ((Test-Path -LiteralPath (Join-Path $root $config.AppProductCode)) -or
+            (Test-Path -LiteralPath (Join-Path $root "{$($config.AppProductCode)}"))) {
+            $appInstalled = $true
+            break
+        }
+        $entry = Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and "$($_.DisplayName)" -match $config.AppDisplayNamePattern } |
+            Select-Object -First 1
+        if ($entry) { $appInstalled = $true; break }
+    }
+
+    # Without an npm install there is no npm daemon to know about. With one, the
+    # state is only known when 'daemon status' answered ("stopped" exits 0 too);
+    # callers must not swap or update the package over an unknown daemon.
+    $daemonRunning = $false
+    $daemonDesktopManaged = $false
+    $daemonStateKnown = $npmStateKnown -and -not $npmVersion
+    if ($npmShim -and -not $SkipDaemon) {
+        $status = Invoke-PaseoCliJson -Shim $npmShim -Arguments @('daemon', 'status')
+        # not_ready is transitional. Never infer ownership from a missing
+        # field or cast a string such as "false" to a PowerShell boolean.
+        # PowerShell also exposes a singleton array's element properties.
+        if ($status.ExitCode -eq 0 -and $status.Data -is [System.Management.Automation.PSCustomObject] -and
+            $status.Data.localDaemon -is [string] -and
+            $status.Data.localDaemon -in @('running', 'stopped') -and
+            $status.Data.desktopManaged -is [bool]) {
+            $daemonRunning = $status.Data.localDaemon -eq 'running'
+            $daemonDesktopManaged = $status.Data.desktopManaged
+            $daemonStateKnown = $true
+        }
+    }
+
+    return [pscustomobject]@{
+        NpmStateKnown         = $npmStateKnown
+        NpmVersion            = $npmVersion
+        NpmShim               = $npmShim
+        AppInstalled          = $appInstalled
+        DaemonRunning         = $daemonRunning
+        DaemonDesktopManaged  = $daemonDesktopManaged
+        DaemonStateKnown      = $daemonStateKnown
+        StartupShortcut       = $shortcut
+        StartupShortcutExists = $shortcutExists
+    }
+}
+
+function Add-PaseoStartup {
+    <#
+.SYNOPSIS
+    Starts the Paseo npm CLI daemon at sign-in through a shell:startup shortcut.
+.DESCRIPTION
+    Writes "Paseo daemon.lnk" to the user's Startup folder. The shortcut runs
+    'paseo daemon start' through 'conhost.exe --headless', so no console window
+    appears; the daemon itself always starts detached and hidden. The entry is
+    visible and can be disabled in Task Manager > Startup apps, or removed with
+    Remove-PaseoStartup. Only the npm CLI is supported: the desktop app has no
+    hidden mode, and a daemon started from its bundled CLI is not managed by the
+    app and can block app updates. 'paseo daemon start' needs no first-run setup.
+.EXAMPLE
+    PS C:\> Add-PaseoStartup
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+
+    $state = Get-PaseoInstallState -SkipDaemon
+    if (-not $state.NpmShim) {
+        Add-DeferredNote -Message 'Paseo npm CLI (paseo.cmd) not found. No startup entry added. Check the npm install, then retry Add-PaseoStartup.'
+        return
+    }
+
+    $target = Join-Path $env:SystemRoot 'System32\conhost.exe'
+    # conhost is a GUI-subsystem binary, so launching it opens no window, and
+    # --headless keeps the console it hosts for paseo.cmd hidden as well.
+    $arguments = "--headless `"$($state.NpmShim)`" daemon start"
+
+    $shell = New-Object -ComObject WScript.Shell -ErrorAction Stop
+    try {
+        if ($state.StartupShortcutExists) {
+            $existing = $shell.CreateShortcut($state.StartupShortcut)
+            if ($existing.TargetPath -ieq $target -and $existing.Arguments -ceq $arguments) {
+                Write-Host "Paseo startup entry already present: $($state.StartupShortcut)" -ForegroundColor DarkGray
+                return
+            }
+        }
+        if (-not $PSCmdlet.ShouldProcess($state.StartupShortcut, 'Create Paseo daemon startup shortcut')) { return }
+
+        $link = $shell.CreateShortcut($state.StartupShortcut)
+        $link.TargetPath = $target
+        $link.Arguments = $arguments
+        $link.WorkingDirectory = $env:USERPROFILE
+        $link.Description = 'Starts the Paseo daemon (npm CLI) at sign-in. Created by Add-PaseoStartup.'
+        $link.Save()
+        Write-Host "Paseo daemon will start at sign-in: $($state.StartupShortcut)" -ForegroundColor Green
+    }
+    finally {
+        if ([System.Runtime.InteropServices.Marshal]::IsComObject($shell)) {
+            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+        }
+    }
+}
+
+function Remove-PaseoStartup {
+    <#
+.SYNOPSIS
+    Removes the Paseo daemon startup shortcut written by Add-PaseoStartup.
+.DESCRIPTION
+    Deletes "Paseo daemon.lnk" from the user's Startup folder. A running daemon
+    keeps running; stop it with 'paseo daemon stop'.
+.EXAMPLE
+    PS C:\> Remove-PaseoStartup
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) $_AiToolsInternal.Paseo.StartupShortcutName
+    if (-not (Test-Path -LiteralPath $shortcut)) {
+        Write-Host 'No Paseo startup entry to remove.' -ForegroundColor DarkGray
+        return
+    }
+    if ($PSCmdlet.ShouldProcess($shortcut, 'Remove Paseo daemon startup shortcut')) {
+        Remove-Item -LiteralPath $shortcut -Force -ErrorAction Stop
+        Write-Host "Removed Paseo startup entry: $shortcut" -ForegroundColor Green
+    }
+}
+
+function Install-PaseoCli {
+    <#
+.SYNOPSIS
+    Installs the Paseo CLI and daemon from npm and starts the daemon at sign-in.
+.DESCRIPTION
+    Installs @getpaseo/cli globally with npm (Node.js 22.16 or newer), then
+    calls Add-PaseoStartup so the daemon starts at every sign-in. Skips with a
+    note when the Paseo desktop app is installed, because the app already
+    bundles the daemon and CLI and two installs would share one daemon. Calling
+    it again is a no-op once the CLI is installed, so a startup entry removed
+    with Remove-PaseoStartup stays removed; updates go through aiu.
+    Notes on first-run setup and on Install-PaseoApp print at the end of the
+    run (after Install-AiTools' last line when called from it).
+.PARAMETER NoStartup
+    Installs the CLI without adding the startup entry.
+.EXAMPLE
+    PS C:\> Install-PaseoCli
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [switch]$NoStartup
+    )
+
+    Enter-DeferredNoteScope
+    try {
+        $config = $_AiToolsInternal.Paseo
+        $state = Get-PaseoInstallState -SkipDaemon
+
+        if ($state.AppInstalled) {
+            Write-Host 'Paseo desktop app is installed; skipping the Paseo npm CLI.' -ForegroundColor Yellow
+            Add-DeferredNote -Message 'Paseo npm CLI skipped: the Paseo desktop app is installed and already bundles the daemon and CLI. To switch to the npm CLI, uninstall the app first, then run Install-PaseoCli.'
+            return
+        }
+        if (-not $state.NpmStateKnown) {
+            Add-DeferredNote -Message 'Paseo CLI installation skipped: cannot verify the existing package. Check npm ls -g --depth=0 and retry.'
+            return
+        }
+        if ($state.NpmVersion) {
+            Write-Host "Paseo CLI $($state.NpmVersion) is already installed (npm)." -ForegroundColor DarkGray
+            return
+        }
+
+        if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm -ErrorAction SilentlyContinue)) {
+            Write-Host 'Node.js/npm not found; cannot install the Paseo CLI.' -ForegroundColor Red
+            return
+        }
+        $nodeLines = @(& { $ErrorActionPreference = 'Continue'; & node --version 2>$null })
+        $nodeText = "$($nodeLines[0])".Trim().TrimStart('v')
+        $nodeVersion = $null
+        if (-not [version]::TryParse($nodeText, [ref]$nodeVersion) -or $nodeVersion -lt [version]$config.MinimumNodeVersion) {
+            Write-Host "Paseo CLI needs Node.js $($config.MinimumNodeVersion) or newer (found '$nodeText'); not installed." -ForegroundColor Red
+            return
+        }
+
+        if (-not $PSCmdlet.ShouldProcess($config.NpmPackage, 'npm install -g')) { return }
+        Write-Host "Installing Paseo CLI via 'npm install -g $($config.NpmPackage)'..." -ForegroundColor Yellow
+        # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
+        $global:LASTEXITCODE = -1
+        # Callers logging with 2>&1 can turn npm warnings into terminating errors on 5.1.
+        & { $ErrorActionPreference = 'Continue'; & npm install -g $config.NpmPackage }
+        if ($global:LASTEXITCODE) {
+            Write-Host "Failed to install the Paseo CLI (npm exit $global:LASTEXITCODE); no startup entry added." -ForegroundColor Red
+            return
+        }
+
+        # 'paseo daemon start' needs no first-run setup, so the entry is safe right away.
+        if (-not $NoStartup) {
+            try { Add-PaseoStartup }
+            catch { Add-DeferredNote -Message "Could not configure Paseo sign-in startup. Retry Add-PaseoStartup. $($_.Exception.Message)" }
+        }
+
+        Add-DeferredNote -Message "Paseo CLI installed. Run 'paseo' once to finish first-run setup (relay, voice, device pairing) and start the daemon now. Manage sign-in startup with Add-PaseoStartup and Remove-PaseoStartup."
+        Add-DeferredNote -Message 'Paseo desktop app: run Install-PaseoApp to switch to the full app. It replaces the npm CLI and its startup entry; agents and settings in ~/.paseo carry over.'
+    }
+    finally {
+        Exit-DeferredNoteScope
+    }
+}
+
+function Install-PaseoApp {
+    <#
+.SYNOPSIS
+    Installs the Paseo desktop app with winget, replacing the Paseo npm CLI.
+.DESCRIPTION
+    The app bundles the daemon and CLI, so it replaces an npm install: the
+    npm-started daemon is stopped, the app is installed (winget Paseo.Paseo),
+    and only after that succeeds are the npm CLI and its startup entry removed.
+    If winget fails, a daemon that was running is started again and nothing else
+    changes. ~/.paseo (agents, settings, pairing) is shared and kept.
+    The app starts its daemon when it opens and, by default, stops it when it
+    quits; the closing notes explain the setting that keeps it running.
+.PARAMETER UserScope
+    Runs winget with --scope user, without UAC elevation prompts. Requires a
+    non-elevated session.
+.EXAMPLE
+    PS C:\> Install-PaseoApp
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [switch]$UserScope
+    )
+
+    if ($UserScope -and (Test-IsAdministrator)) {
+        throw 'Cannot use -UserScope in an elevated PowerShell session. Run from a standard, non-elevated session.'
+    }
+
+    Enter-DeferredNoteScope
+    try {
+        $config = $_AiToolsInternal.Paseo
+        $state = Get-PaseoInstallState
+
+        if (-not $state.NpmStateKnown) {
+            Add-DeferredNote -Message 'Paseo app installation skipped: cannot verify the npm CLI. Check npm ls -g --depth=0 and retry.'
+            return
+        }
+        if ($state.AppInstalled -and -not $state.NpmVersion -and -not $state.StartupShortcutExists) {
+            Write-Host 'Paseo desktop app is already installed; nothing to do.' -ForegroundColor DarkGray
+            return
+        }
+
+        $action = if ($state.AppInstalled) { 'Clean up the npm CLI and its startup entry (the app is already installed)' }
+                  elseif ($state.NpmVersion) { "Install $($config.WingetPackage) and replace the npm CLI $($state.NpmVersion)" }
+                  else { "Install $($config.WingetPackage)" }
+        if ($state.NpmVersion -and -not $state.DaemonStateKnown) {
+            Write-Host "Could not read the npm Paseo daemon's status, so the npm CLI was not replaced. Check 'paseo daemon status', stop the daemon if it runs, then retry." -ForegroundColor Red
+            return
+        }
+        if (-not $PSCmdlet.ShouldProcess('Paseo', $action)) { return }
+
+        # An npm-started daemon runs from the npm package; stop it before swapping installs.
+        $stoppedDaemon = $false
+        if ($state.NpmShim -and $state.DaemonRunning -and -not $state.DaemonDesktopManaged) {
+            Write-Host 'Stopping the Paseo daemon started by the npm CLI...' -ForegroundColor Yellow
+            $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop')
+            if ($stop.ExitCode -ne 0) {
+                Write-Host "Could not stop the Paseo daemon (exit $($stop.ExitCode)); nothing changed. Stop it with 'paseo daemon stop' and retry." -ForegroundColor Red
+                return
+            }
+            $stoppedDaemon = $true
+        }
+
+        if (-not $state.AppInstalled) {
+            Write-Host "Installing the Paseo desktop app via winget ($($config.WingetPackage))..." -ForegroundColor Yellow
+            $exitCode = $null
+            try {
+                $exitCode = if ($UserScope) {
+                    Invoke-WingetPackage -Action install -PackageId $config.WingetPackage -UserScope
+                } else {
+                    Invoke-WingetPackage -Action install -PackageId $config.WingetPackage -Unattended
+                }
+            }
+            finally {
+                # Start-Process can throw before winget returns an exit code.
+                if ($stoppedDaemon -and $exitCode -ne 0) {
+                    $restart = Start-PaseoDaemon -Shim $state.NpmShim
+                    if ($restart -eq 0) {
+                        Write-Host 'Restarted the npm Paseo daemon.' -ForegroundColor DarkGray
+                    }
+                    else {
+                        Add-DeferredNote -Message "Could not restart the npm Paseo daemon (exit $restart). Run 'paseo daemon start'."
+                    }
+                }
+            }
+            if ($exitCode -ne 0) {
+                Write-Host "winget failed to install $($config.WingetPackage) (exit $exitCode); the npm CLI was left in place." -ForegroundColor Red
+                return
+            }
+        }
+
+        $removed = @()
+        if ($state.StartupShortcutExists) {
+            try {
+                Remove-PaseoStartup -Confirm:$false
+                $removed += 'the Paseo daemon startup entry'
+            }
+            catch {
+                Add-DeferredNote -Message "Could not remove the Paseo startup entry. Retry Remove-PaseoStartup. $($_.Exception.Message)"
+            }
+        }
+        if ($state.NpmVersion) {
+            # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
+            $global:LASTEXITCODE = -1
+            & { $ErrorActionPreference = 'Continue'; & npm uninstall -g $config.NpmPackage }
+            if ($global:LASTEXITCODE) {
+                Write-Warning "npm uninstall -g $($config.NpmPackage) failed (exit $global:LASTEXITCODE); remove it manually."
+            }
+            else {
+                $removed += "the npm CLI $($config.NpmPackage) $($state.NpmVersion)"
+            }
+        }
+
+        if ($removed.Count -gt 0) {
+            Add-DeferredNote -Message "Paseo desktop app replaced: removed $($removed -join ' and '). ~/.paseo (agents, settings, pairing) was kept."
+        }
+        Add-DeferredNote -Message 'Paseo app daemon: it starts when the app opens and stops when the app quits. To keep it running until reboot, enable Settings > Keep daemon running after quit in the app.'
+        Add-DeferredNote -Message "Paseo CLI in terminals: enable the CLI install in the app, then add $(Join-Path $env:USERPROFILE '.local\bin') to the user PATH (the app does not change PATH on Windows)."
+        Add-DeferredNote -Message "Back to the npm CLI: uninstall the app, then run Install-PaseoCli. Keeping both is not recommended: two 'paseo' commands compete on PATH, a daemon started by npm is not managed by the app (app updates do not replace it), and both must be updated together."
+    }
+    finally {
+        Exit-DeferredNoteScope
+    }
+}
+
+function Invoke-PaseoPreUpgrade {
+    <#
+.SYNOPSIS
+    aiu pre-upgrade hook for @getpaseo/cli: stops the npm daemon unless agents are busy.
+.DESCRIPTION
+    Returns an object with Proceed (allow the npm update) and Restart (start the
+    daemon again afterwards). The update is vetoed, with a note, only when it
+    would cut work off: an agent is mid-turn (status running or initializing),
+    the agent list cannot be read, or the daemon status itself is unknown. Idle
+    agents keep their saved conversation and continue on the next prompt. The
+    daemon is stopped with --keep-terminals so terminal tabs survive, as in
+    Paseo's own npm self-update, which reinstalls the package while the
+    terminal worker keeps running; a daemon too old for that is stopped plainly.
+    A daemon managed by the desktop app does not run from the npm package and
+    is left alone.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    $state = Get-PaseoInstallState
+    # aiu already saw the package installed. A missing shim on the second
+    # inventory read cannot establish that the daemon is stopped.
+    if (-not $state.NpmShim -or -not $state.DaemonStateKnown) {
+        Add-DeferredNote -Message "Paseo CLI not updated: could not read the daemon status, so it might be running. Check 'paseo daemon status' and rerun aiu."
+        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+    }
+    if (-not $state.DaemonRunning -or $state.DaemonDesktopManaged) {
+        return [pscustomobject]@{ Proceed = $true; Restart = $false; Shim = $state.NpmShim }
+    }
+
+    # -g: every workspace; -a: archived and background agents as well.
+    $list = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('ls', '-g', '-a')
+    $known = $list.ExitCode -eq 0 -and $list.Data -is [array]
+    foreach ($agent in $list.Data) {
+        # Paseo's full lifecycle set (protocol AGENT_LIFECYCLE_STATUSES). 'closed'
+        # is a persisted agent with no live runtime, which 'ls -a' lists; an
+        # unknown future status still defers the update.
+        if ($agent -isnot [System.Management.Automation.PSCustomObject] -or
+            $agent.status -isnot [string] -or $agent.status -notin @('initializing', 'idle', 'running', 'error', 'closed')) {
+            $known = $false
+            break
+        }
+    }
+    if (-not $known) {
+        Add-DeferredNote -Message "Paseo CLI not updated: could not list agents to check whether any are busy (exit $($list.ExitCode)). Check 'paseo ls' and rerun aiu."
+        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+    }
+    $busy = @($list.Data | Where-Object { $_.status -in @('running', 'initializing') })
+    if ($busy.Count -gt 0) {
+        $names = ($busy | ForEach-Object { if ($_.name -and $_.name -ne '-') { $_.name } else { $_.shortId } }) -join ', '
+        Add-DeferredNote -Message "Paseo CLI not updated: $($busy.Count) agent(s) busy ($names). Updating restarts the daemon and would interrupt them; rerun aiu once they finish."
+        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+    }
+
+    Write-Host '>>> paseo: stopping the daemon for the update (terminals are kept)...' -ForegroundColor Cyan
+    $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop', '--keep-terminals')
+    # A plain stop closes terminals. Only retry for an explicit refusal by
+    # an older daemon or a CLI that predates the flag, never on a timeout.
+    if ($stop.ExitCode -ne 0 -and
+        ($stop.ErrorText -match '"code"\s*:\s*"TERMINALS_KEEP_UNSUPPORTED"' -or
+         $stop.ErrorText -match "unknown option ['\x22]?--keep-terminals\b")) {
+        Write-Warning 'This Paseo version cannot keep terminals. Stopping the daemon will close them.'
+        $stop = Invoke-PaseoCliJson -Shim $state.NpmShim -Arguments @('daemon', 'stop')
+    }
+    if ($stop.ExitCode -ne 0) {
+        Add-DeferredNote -Message "Paseo CLI not updated: could not confirm the daemon stopped (exit $($stop.ExitCode)). Check 'paseo daemon status' before retrying aiu."
+        return [pscustomobject]@{ Proceed = $false; Restart = $false; Shim = $state.NpmShim }
+    }
+    return [pscustomobject]@{ Proceed = $true; Restart = $true; Shim = $state.NpmShim }
+}
+
+function Invoke-PaseoPostUpgrade {
+    <#
+.SYNOPSIS
+    aiu post-upgrade hook for @getpaseo/cli: starts the daemon the pre-hook stopped.
+.PARAMETER PreResult
+    The object Invoke-PaseoPreUpgrade returned.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        $PreResult
+    )
+
+    if (-not $PreResult.Restart) { return }
+    $start = Start-PaseoDaemon -Shim $PreResult.Shim
+    if ($start -eq 0) {
+        Write-Host '>>> paseo: daemon started again.' -ForegroundColor Green
+    }
+    else {
+        Add-DeferredNote -Message "Paseo daemon did not start after the update (exit $start). Run 'paseo daemon start' and check 'paseo daemon status'."
+    }
+}
+
 function Install-AiTools {
     <#
 .SYNOPSIS
@@ -13954,6 +14679,11 @@ function Install-AiTools {
 
     On first run this helper will ask once whether to proceed automatically with
     installations; if you decline, it will list missing items for manual review and exit.
+
+    Every run also calls Install-PaseoCli: the Paseo CLI daemon is installed from
+    npm and started at sign-in (shell:startup), unless the Paseo desktop app is
+    installed. Notes from nested installers (first-run setup, Install-PaseoApp)
+    print after the final wall-time line.
 
 .PARAMETER Auto
     When supplied, skip the initial confirmation and proceed automatically.
@@ -14012,7 +14742,7 @@ function Install-AiTools {
 
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-11
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -14135,6 +14865,7 @@ function Install-AiTools {
         Write-Host " - grok (Grok CLI)"
         Write-Host " - herdr-app (Herdr desktop app)"
     }
+    Write-Host " - paseo (Paseo CLI daemon via npm, started at sign-in; skipped when the Paseo desktop app is installed)"
 
     if ($REA) {
         Write-Host "REA reverse-engineering toolchain:" -ForegroundColor Cyan
@@ -14202,6 +14933,9 @@ function Install-AiTools {
     }
 
     Write-Host "Install-AiTools started at $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')." -ForegroundColor Cyan
+
+    # Nested installers queue their notes here; they print after the wall-time line.
+    Enter-DeferredNoteScope
 
     # try/finally so the wall-time report also prints on every early return,
     # on Ctrl+C, and on a terminating error.
@@ -14442,13 +15176,15 @@ function Install-AiTools {
 
         # Keep npm defaults grouped here so additional setup can be added later.
         function Set-NpmConfiguration {
+            # On 5.1 redirected npm warnings must not abort the remaining installers.
+            $ErrorActionPreference = 'Continue'
             & npm config set fund false
         }
 
         # Install global npm packages if npm available
         if (Get-Command npm -ErrorAction SilentlyContinue) {
             Write-InstallStage 'npm global packages'
-            $npmPrefix = [string](@(& npm prefix -g 2>$null) | Select-Object -Last 1)
+            $npmPrefix = [string](@(& { $ErrorActionPreference = 'Continue'; & npm prefix -g 2>$null }) | Select-Object -Last 1)
             if ($npmPrefix) {
                 $null = Add-UserPathEntry -Path $npmPrefix.Trim()
             }
@@ -14479,7 +15215,7 @@ function Install-AiTools {
             else {
                 $npmArgs = @('install', '-g') + $missingNpmPackages
                 Write-Host "Installing missing npm packages: $($missingNpmPackages -join ', ')" -ForegroundColor Cyan
-                & npm @npmArgs
+                & { $ErrorActionPreference = 'Continue'; & npm @npmArgs }
                 $npmInstallExitCode = $LASTEXITCODE
                 if ($npmInstallExitCode -ne 0) {
                     Write-Warning "npm install failed with exit code $npmInstallExitCode for: $($missingNpmPackages -join ', ')"
@@ -14514,6 +15250,7 @@ function Install-AiTools {
             Write-Host " - grok (Grok CLI)"
             Write-Host " - herdr-app (Herdr desktop app)"
         }
+        Write-Host " - paseo (Paseo CLI daemon via npm)"
         # Install Antigravity and Claude CLIs using their recommended installers
         Write-Host "Verifying CLIs and Configuring AI tool settings..." -ForegroundColor Cyan
 
@@ -14559,7 +15296,7 @@ try { irm '__URL__' | iex } catch {
                 & powershell -NoProfile -ExecutionPolicy ByPass -EncodedCommand $encoded
                 if ($LASTEXITCODE -eq 448) {
                     Write-Host "codex installer hit an untrusted mount point; falling back to 'npm install -g @openai/codex'..." -ForegroundColor Yellow
-                    & npm install -g '@openai/codex'
+                    & { $ErrorActionPreference = 'Continue'; & npm install -g '@openai/codex' }
                     if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to install @openai/codex with npm exit code $LASTEXITCODE." }
                 } elseif ($LASTEXITCODE -ne 0) {
                     Write-Host "Failed to install codex: installer exited with code $LASTEXITCODE" -ForegroundColor Red
@@ -14580,7 +15317,7 @@ try { irm '__URL__' | iex } catch {
         # and the native `opencode upgrade` command works as upstream intended.
         if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) {
             Write-Host "opencode CLI not found; installing via 'npm install -g @opencode/cli'..." -ForegroundColor Yellow
-            & npm install -g '@opencode/cli'
+            & { $ErrorActionPreference = 'Continue'; & npm install -g '@opencode/cli' }
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning "Failed to install @opencode/cli with npm exit code $LASTEXITCODE."
             }
@@ -14613,6 +15350,16 @@ try { irm '__URL__' | iex } catch {
             Install-HerdrApp
         }
 
+        # Paseo defaults to the npm CLI daemon; Install-PaseoCli skips (with a
+        # note) when the desktop app is installed, and its notes about first-run
+        # setup and Install-PaseoApp print after this run's wall-time line.
+        try {
+            Install-PaseoCli
+        }
+        catch {
+            Write-Warning "Paseo CLI installation failed: $($_.Exception.Message)"
+        }
+
         # Install the REA reverse-engineering toolchain (REA CLI + Ghidra) on request.
         if ($REA) {
             Write-InstallStage 'REA toolchain'
@@ -14640,6 +15387,7 @@ try { irm '__URL__' | iex } catch {
         $runClock.Stop()
         $outcome = if ($runCompleted) { 'completed' } else { 'stopped early' }
         Write-Host ('Install-AiTools {0} at {1}; wall time {2}.' -f $outcome, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), (Format-InstallElapsed)) -ForegroundColor Cyan
+        Exit-DeferredNoteScope
     }
 }
 
@@ -14924,7 +15672,7 @@ function Remove-AiApiKeysFromCS {
 # The opusplan model alias provides an automated hybrid approach:
 # In plan mode - Uses opus for complex reasoning and architecture decisions
 # In execution mode - Automatically switches to sonnet for code generation and implementation
-# This gives you the best of both worlds: Opusâ€™s superior reasoning for planning, and Sonnetâ€™s efficiency for execution.
+# This gives you the best of both worlds: Opus's superior reasoning for planning, and Sonnet's efficiency for execution.
 # The plan-mode Opus phase uses the same context window as the opus model setting.
 # When opus and sonnet resolve to models that run with the 1M context window by default (as the
 # current models do on the Anthropic API), both phases run with it.
@@ -15200,7 +15948,11 @@ function Invoke-AiUpgrade {
     checks and updates configured PowerShell modules (e.g. Pester) from PSGallery,
     and updates every npm-installed managed package -- from
     $_AiToolsInternal.NpmPackages and MoreAiNpmPackages -- through one global
-    npm command. Winget packages are upgraded only when -Winget is supplied.
+    npm command. Packages registered in $_AiToolsInternal.NpmUpgradeHooks
+    (e.g. @getpaseo/cli) are updated too while installed, between their pre-
+    and post-upgrade hooks. The Paseo hook defers updates while agents are busy
+    or a safe restart cannot be confirmed. Hooks explain deferrals in the notes printed
+    after the wall-time line. Winget packages are upgraded only when -Winget is supplied.
     Preserves and restores the terminal window title so npm commands cannot
     leave the tab title stuck. Reports stage timestamps and cumulative wall time.
     Normal skips count as completed runs. Use the alias 'aiu' for convenience.
@@ -15220,7 +15972,7 @@ function Invoke-AiUpgrade {
     aiu -Winget -UserScope
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-09
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -15260,6 +16012,9 @@ function Invoke-AiUpgrade {
     }
 
     Write-Host "Invoke-AiUpgrade started at $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')." -ForegroundColor Cyan
+
+    # Upgrade hooks queue their notes here; they print after the wall-time line.
+    Enter-DeferredNoteScope
 
     try {
     Write-UpgradeStage 'Native CLI upgrades'
@@ -15497,7 +16252,16 @@ function Invoke-AiUpgrade {
         return
     }
 
-    $managedNpm = @(@($_AiToolsInternal.NpmPackages) + @($_AiToolsInternal.MoreAiNpmPackages) | Sort-Object -Unique)
+    # Hooked packages (NpmUpgradeHooks) are managed only while installed, so
+    # they never show up in the not-installed report below.
+    $npmHooks = @($_AiToolsInternal.NpmUpgradeHooks | Where-Object { $_ })
+    $hookedNpm = @($npmHooks | ForEach-Object { $_.Package })
+    foreach ($name in $hookedNpm) {
+        if ($name -in $inventory.Unhealthy) {
+            Add-DeferredNote -Message "$name not updated: npm reported a broken package. Check npm ls -g --depth=0."
+        }
+    }
+    $managedNpm = @(@($_AiToolsInternal.NpmPackages) + @($_AiToolsInternal.MoreAiNpmPackages) + $hookedNpm | Where-Object { $_ } | Sort-Object -Unique)
     $npmPackages = @($managedNpm | Where-Object { $inventory.Packages.ContainsKey($_) })
     if ($npmPackages.Count -eq 0) {
         Write-Host '>>> npm: no managed npm packages are installed.' -ForegroundColor DarkGray
@@ -15510,28 +16274,39 @@ function Invoke-AiUpgrade {
     # because they are not installed.
     $candidateList = ($npmPackages | ForEach-Object { "$_ ($($inventory.Packages[$_]))" }) -join ', '
     Write-Host ">>> npm: checking $($npmPackages.Count) managed package(s): $candidateList" -ForegroundColor Cyan
-    $skippedNpm = @($managedNpm | Where-Object { -not $inventory.Packages.ContainsKey($_) })
+    $skippedNpm = @($managedNpm | Where-Object { -not $inventory.Packages.ContainsKey($_) -and $_ -notin $hookedNpm })
     if ($skippedNpm.Count -gt 0) {
         Write-Host ">>> npm: not installed, skipped: $($skippedNpm -join ', ')" -ForegroundColor DarkGray
     }
 
-    # npm outdated exits 1 when updates exist; that is not an error, so
-    # its exit code is deliberately ignored here.
-    $outdatedJson = @(& npm outdated -g --json @npmPackages 2>$null)
+    # Exit 1 can mean updates exist. An error object or a failed command
+    # without JSON cannot confirm which daemons need to be stopped.
+    $global:LASTEXITCODE = -1
+    $outdatedJson = @(& { $ErrorActionPreference = 'Continue'; & npm outdated -g --json @npmPackages 2>$null })
+    $outdatedExit = $global:LASTEXITCODE
     $outdatedText = ($outdatedJson -join [Environment]::NewLine).Trim()
     $outdatedData = $null
+    if ($outdatedExit -notin @(0, 1) -or (-not $outdatedText -and $outdatedExit -ne 0)) {
+        Add-DeferredNote -Message "npm updates skipped: npm outdated failed (exit $outdatedExit)."
+        $runCompleted = $true
+        return
+    }
     if ($outdatedText) {
         try {
             $outdatedData = $outdatedText | ConvertFrom-Json -ErrorAction Stop
+            if ($outdatedData -isnot [System.Management.Automation.PSCustomObject] -or $outdatedData.error) {
+                Add-DeferredNote -Message "npm updates skipped: unexpected npm outdated response (exit $outdatedExit)."
+                $runCompleted = $true
+                return
+            }
         }
         catch {
-            Write-Warning "Could not determine which managed npm packages are outdated; updating all installed candidates. $($_.Exception.Message)"
+            Write-Warning "Could not determine which managed npm packages are outdated. $($_.Exception.Message)"
         }
     }
-    # Empty stdout means nothing is outdated. Non-empty stdout that
-    # failed to parse falls back to updating every candidate.
     $outdatedPackages = @()
     $nestedOnlyPackages = @()
+    $unconfirmed = @()
     if ($outdatedData) {
         # With package arguments, npm outdated reports every copy of a name in
         # the global tree, including nested ones (e.g. gloomberb's own
@@ -15540,7 +16315,7 @@ function Invoke-AiUpgrade {
         # package: a nested copy must not trigger 'npm up -g <name>', which
         # reinstalls <name> even when the managed copy is already at latest.
         $globalNpmRoot = ''
-        $rootOutput = @(& npm root -g 2>$null)
+        $rootOutput = @(& { $ErrorActionPreference = 'Continue'; & npm root -g 2>$null })
         if ($rootOutput.Count -gt 0) { $globalNpmRoot = "$($rootOutput[0])".Trim() }
 
         # Returns the outdated entry for the top-level global copy of $Name, or
@@ -15567,7 +16342,22 @@ function Invoke-AiUpgrade {
         foreach ($name in $npmPackages) {
             $property = $outdatedData.PSObject.Properties[$name]
             if (-not $property) { continue }
-            if (Select-GlobalOutdatedEntry -Entry $property.Value -Name $name) {
+            if ($name -in $hookedNpm -and -not $property.Value) {
+                $unconfirmed += $name
+                continue
+            }
+            $entry = Select-GlobalOutdatedEntry -Entry $property.Value -Name $name
+            if ($entry) {
+                # A package key alone (e.g. an empty object) must not stop a daemon.
+                if ($name -in $hookedNpm) {
+                    $target = $entry.latest
+                    if (-not $target) { $target = $entry.wanted }
+                    if ($target -isnot [string] -or $target -notmatch '^\d+\.\d+\.\d+([-+].+)?$' -or
+                        $target -eq $inventory.Packages[$name]) {
+                        $unconfirmed += $name
+                        continue
+                    }
+                }
                 $outdatedPackages += $name
             }
             else {
@@ -15576,7 +16366,16 @@ function Invoke-AiUpgrade {
         }
     }
     elseif ($outdatedText) {
-        $outdatedPackages = $npmPackages
+        # Preserve the usual fallback for packages without disruptive hooks.
+        $outdatedPackages = @($npmPackages | Where-Object { $_ -notin $hookedNpm })
+        $unconfirmed = @($npmPackages | Where-Object { $_ -in $hookedNpm })
+    }
+    if ($unconfirmed.Count) {
+        Add-DeferredNote -Message "$($unconfirmed -join ', ') not updated: could not verify an available update from npm outdated."
+        if (-not $outdatedPackages.Count) {
+            $runCompleted = $true
+            return
+        }
     }
 
     if ($nestedOnlyPackages.Count -gt 0) {
@@ -15603,14 +16402,47 @@ function Invoke-AiUpgrade {
         Write-Host ("      {0}  {1} -> {2}" -f $name.PadRight($nameWidth), $current, $latest) -ForegroundColor Cyan
     }
 
+    # Pre-upgrade hooks run only for hooked packages about to update. A hook
+    # that vetoes (or fails) drops its package; the hook records why.
+    $postHooks = @()
+    try {
+    foreach ($hook in $npmHooks) {
+        if ($hook.Package -notin $outdatedPackages) { continue }
+        $preResult = $null
+        try {
+            $preResult = & $hook.Pre
+            # A string such as "false" and multi-item arrays are truthy.
+            if ($preResult -is [array] -or $preResult.Proceed -isnot [bool]) {
+                throw 'Expected one result with a Boolean Proceed property.'
+            }
+        }
+        catch {
+            $preResult = $null
+            Add-DeferredNote -Message "$($hook.Package) not updated: its pre-upgrade hook failed. $($_.Exception.Message)"
+        }
+        if ($preResult -and $preResult.Proceed) {
+            $postHooks += [pscustomobject]@{ Hook = $hook; PreResult = $preResult }
+        }
+        else {
+            $outdatedPackages = @($outdatedPackages | Where-Object { $_ -ne $hook.Package })
+            Write-Host ">>> npm: $($hook.Package) deferred by its upgrade hook (see the notes at the end)." -ForegroundColor Yellow
+        }
+    }
+    if ($outdatedPackages.Count -eq 0) {
+        Write-Host '>>> npm: no updates left to apply.' -ForegroundColor DarkGray
+        $runCompleted = $true
+        return
+    }
+
     $npmArgs = @('up', '-g') + $outdatedPackages
     Write-Host ">>> npm: npm $($npmArgs -join ' ')" -ForegroundColor Cyan
     # Stream npm's output while collecting it, so a long 'npm up -g' is never
     # silent, and so its allowScripts warning can be reported: npm 12+ blocks
     # dependency install scripts by default, so an update can exit 0 while
     # leaving native/binary packages unbuilt.
-    $npmOutput = @(& npm @npmArgs 2>&1 | ForEach-Object { Write-Host "$_"; $_ })
-    $npmExitCode = $LASTEXITCODE
+    $global:LASTEXITCODE = -1
+    $npmOutput = @(& { $ErrorActionPreference = 'Continue'; & npm @npmArgs 2>&1 } | ForEach-Object { Write-Host "$_"; $_ })
+    $npmExitCode = $global:LASTEXITCODE
     $skippedScriptPackages = @(
         $npmOutput |
             Where-Object { "$_" -match 'install-scripts' } |
@@ -15632,6 +16464,18 @@ function Invoke-AiUpgrade {
     }
     # 'npm up -g' can retire a package folder it then fails to delete.
     Remove-NpmRetiredPackageDir
+    }
+    finally {
+        # Post hooks run even when npm failed, e.g. to restart a stopped daemon.
+        foreach ($entry in $postHooks) {
+            try {
+                & $entry.Hook.Post -PreResult $entry.PreResult
+            }
+            catch {
+                Add-DeferredNote -Message "$($entry.Hook.Package): post-upgrade hook failed. $($_.Exception.Message)"
+            }
+        }
+    }
     $runCompleted = $true
     }
     finally {
@@ -15651,6 +16495,7 @@ function Invoke-AiUpgrade {
         }
         $outcome = if ($runCompleted) { 'completed' } else { 'stopped early' }
         Write-Host ('Invoke-AiUpgrade {0} at {1}; wall time {2}.' -f $outcome, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), (Format-UpgradeElapsed)) -ForegroundColor Cyan
+        Exit-DeferredNoteScope
     }
 }
 function Install-ClaudeCode {
@@ -15739,7 +16584,7 @@ Set-Alias -Name aiu -Value Invoke-AiUpgrade
 # Provides provider-specific Get-*Usage functions and Get-AllAiUsage to discover
 # and run the currently loaded usage functions. Call the provider functions after
 # the vault credentials load further down (Load-AiApiKeysFromCS) so
-# $env:MINIMAX_API_KEY, $env:ZAI_API_KEY, $env:DEEPSEEK_API_KEY, and
+# $env:MINIMAX_CODE_API_KEY, $env:ZAI_API_KEY, $env:DEEPSEEK_API_KEY, and
 # $env:KIMI_CODE_PLAN_API_KEY and $env:OPENCODE_GO_API_KEY are populated.
 
 # --- Get-MinimaxUsage ------------------------------------------------------
@@ -15753,13 +16598,13 @@ function Get-MinimaxUsage {
     Queries MiniMax's token-plan endpoint and reports per-model remaining quotas and burn rate.
 .DESCRIPTION
     Calls https://www.minimax.io/v1/token_plan/remains with the API key in
-    $env:MINIMAX_API_KEY, computes time-until-reset and burn rate
+    $env:MINIMAX_CODE_API_KEY, computes time-until-reset and burn rate
     (used / elapsed) for both the current interval and the current week per
     model, and flags concerns when remaining percent drops below threshold
     or burn outpaces linear consumption. Stores the parsed response in
     $Global:minimaxLastQuery and returns it.
 .PARAMETER ApiKey
-    MiniMax API key. Defaults to $env:MINIMAX_API_KEY.
+    MiniMax API key. Defaults to $env:MINIMAX_CODE_API_KEY.
 .PARAMETER LowPercent
     Remaining-percent threshold below which a model is reported as LOW.
 .PARAMETER CriticalPercent
@@ -15782,7 +16627,7 @@ function Get-MinimaxUsage {
 #>
     [CmdletBinding()]
     param(
-        [string]$ApiKey = $env:MINIMAX_API_KEY,
+        [string]$ApiKey = $env:MINIMAX_CODE_API_KEY,
         [int]$LowPercent = 30,
         [int]$CriticalPercent = 10,
         [int]$ResetWarnHours = 1,
@@ -15792,8 +16637,8 @@ function Get-MinimaxUsage {
 
     $_ProfileHelpers.WriteUsageTimestamp($MyInvocation.MyCommand.Name)
 
-    if (-not $ApiKey) { $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_API_KEY') }
-    if (-not $ApiKey) { Write-Error 'MINIMAX_API_KEY not set (env var or -ApiKey).'; return }
+    if (-not $ApiKey) { $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY') }
+    if (-not $ApiKey) { Write-Error 'MINIMAX_CODE_API_KEY not set (env var or -ApiKey).'; return }
 
     $headers = @{
         'Content-Type'  = 'application/json'

@@ -5,6 +5,23 @@ BeforeAll {
     $script:userPathBeforeInstallAiToolsTests = [Environment]::GetEnvironmentVariable('PATH', 'User')
     # Healthy by default for every Describe; tests mock it to simulate a winget that cannot start.
     function Test-WingetRunnable { param([string]$WingetPath, [int]$TimeoutMs, [scriptblock]$RepairAction) $true }
+
+    # Install-AiTools always installs the Paseo CLI; Describes mock this stub.
+    function Install-PaseoCli {}
+    function Install-ClaudeCode {}
+    function Install-OpenCodeSettings {}
+
+    # Install-AiTools opens a deferred-note scope; load the real helpers once for every Describe.
+    $notesAst = [System.Management.Automation.Language.Parser]::ParseFile(
+        (Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'), [ref]$null, [ref]$null)
+    foreach ($functionName in @('Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope')) {
+        $functionAst = $notesAst.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
+        }, $true)
+        if (-not $functionAst) { throw "Could not load $functionName from the profile." }
+        . ([scriptblock]::Create($functionAst.Extent.Text))
+    }
 }
 
 AfterAll {
@@ -449,6 +466,41 @@ Describe 'Install-AiTools npm packages' {
         }
     }
 
+    It 'always installs the Paseo CLI and prints its notes after the wall-time line' {
+        $script:inventoryResponses.Enqueue([pscustomobject]@{
+            ExitCode = 0
+            Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+        })
+        $script:printed = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Host { $script:printed.Add("$Object") }
+        Mock Install-PaseoCli { Add-DeferredNote -Message 'paseo note' }
+
+        Install-AiTools -Auto
+
+        Should -Invoke Install-PaseoCli -Times 1 -Exactly
+        $wallTime = [array]::FindLastIndex($script:printed.ToArray(), [Predicate[string]] { param($line) $line -like 'Install-AiTools completed*' })
+        $wallTime | Should -BeGreaterThan -1
+        $script:printed[-1] | Should -Be ' - paseo note'
+        ($script:printed.Count - 1) | Should -BeGreaterThan $wallTime
+    }
+
+    It 'reaches Paseo despite redirected npm setup warnings under Stop' {
+        $shim = Join-Path $TestDrive 'fake-npm.cmd'
+        [IO.File]::WriteAllLines($shim, [string[]]@(
+            '@echo off', 'echo npm warning %1 1>&2',
+            'if "%1"=="ls" echo {"dependencies":{}}', 'exit /b 0'
+        ), [Text.Encoding]::ASCII)
+        Set-Alias -Name npm -Value $shim -Scope Local
+        Mock Get-Command {
+            if ($Name -in @('winget', 'git', 'npm')) { return [pscustomobject]@{ Name = $Name } }
+        }
+        Mock Install-PaseoCli {}
+
+        Install-AiTools -Auto -ErrorAction Stop 2>&1 | Out-Null
+
+        Should -Invoke Install-PaseoCli -Times 1 -Exactly
+    }
+
     It 'repairs command shim paths before using winget and npm' {
         $script:inventoryResponses.Enqueue([pscustomobject]@{
             ExitCode = 0
@@ -764,7 +816,7 @@ Describe 'Install-AiTools REA toolchain' {
 
         . ([scriptblock]::Create((Get-ProfileFunctionText 'Get-JdkInstallation')))
         . ([scriptblock]::Create((Get-ProfileFunctionText 'Install-ReaToolchain')))
-        . ([scriptblock]::Create((Get-ProfileFunctionText 'Set-UserEnvironmentValue')))
+        function Set-UserEnvironmentValue { param($Name, $Value) }
         . ([scriptblock]::Create($configAst.Extent.Text))
 
         $script:originalReaConfig = $_AiToolsInternal
@@ -812,9 +864,7 @@ Describe 'Install-AiTools REA toolchain' {
     AfterAll {
         foreach ($name in $script:reaEnvNames) {
             $backup = $script:reaEnvBackup[$name]
-            if ([Environment]::GetEnvironmentVariable($name, 'User') -ne $backup.User) {
-                [Environment]::SetEnvironmentVariable($name, $backup.User, 'User')
-            }
+            [Environment]::GetEnvironmentVariable($name, 'User') | Should -BeExactly $backup.User
             if ([Environment]::GetEnvironmentVariable($name, 'Process') -ne $backup.Process) {
                 [Environment]::SetEnvironmentVariable($name, $backup.Process, 'Process')
             }
@@ -1107,20 +1157,21 @@ Describe 'Set-UserEnvironmentValue' {
                 $node.Name -eq 'Set-UserEnvironmentValue'
         }, $true)
         if (-not $setterAst) { throw 'Could not load Set-UserEnvironmentValue from the profile.' }
-        . ([scriptblock]::Create($setterAst.Extent.Text))
-
-        $script:envTestName = 'OMP_PROFILE_ENV_TEST'
+        # Inspect the static .NET calls without executing registry writes.
+        $script:setterCalls = $setterAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                $node.Member.Value -eq 'SetEnvironmentVariable'
+        }, $true)
     }
 
-    AfterAll {
-        [Environment]::SetEnvironmentVariable($script:envTestName, $null, 'User')
-        [Environment]::SetEnvironmentVariable($script:envTestName, $null, 'Process')
-    }
-
-    It 'writes the value to the user scope and to the current process' {
-        Set-UserEnvironmentValue -Name $script:envTestName -Value 'probe'
-
-        [Environment]::GetEnvironmentVariable($script:envTestName, 'User') | Should -Be 'probe'
-        [Environment]::GetEnvironmentVariable($script:envTestName, 'Process') | Should -Be 'probe'
+    It 'targets the user scope and the current process' {
+        $script:setterCalls.Count | Should -Be 2
+        foreach ($call in $script:setterCalls) {
+            $call.Expression.Extent.Text | Should -Be '[Environment]'
+            $call.Arguments[0].Extent.Text | Should -Be '$Name'
+            $call.Arguments[1].Extent.Text | Should -Be '$Value'
+        }
+        @($script:setterCalls | ForEach-Object { $_.Arguments[2].Value }) | Should -Be @('User', 'Process')
     }
 }

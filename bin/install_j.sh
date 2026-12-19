@@ -69,7 +69,7 @@ _jjw_aikeys_spec() {
   printf '%s\n' \
     'DEEPSEEK_API_KEY||' \
     'ZAI_API_KEY||' \
-    'MINIMAX_API_KEY||' \
+    'MINIMAX_CODE_API_KEY||' \
     'KIMI_CODE_PLAN_API_KEY||' \
     'QWEN_TOKEN_PLAN_API_KEY|BAILIAN_TOKEN_PLAN_API_KEY|Qwen and Bailian aliases' \
     'GEMINI_API_KEY||' \
@@ -1607,7 +1607,7 @@ fi
 # ---------------------------------------------------------------------------
 # >>> jjw-secrets profile installer >>>
 JJW_SECRETS_MARKER="# >>> jjw-secrets >>>"
-JJW_SECRETS_VERSION_MARKER="# jjw-secrets version 3"
+JJW_SECRETS_VERSION_MARKER="# jjw-secrets version 4"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> jjw-secrets >>>" "# <<< jjw-secrets <<<"
@@ -2309,7 +2309,7 @@ fi
 # claudemm alias + MCP server setup - embed into shell profile if not present
 # ---------------------------------------------------------------------------
 CLAUDEMM_MARKER="# >>> claudemm >>>"
-CLAUDEMM_VERSION_MARKER="# claudemm credential loader version 3"
+CLAUDEMM_VERSION_MARKER="# claudemm credential loader version 4"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudemm >>>" "# <<< claudemm <<<"
@@ -2326,13 +2326,13 @@ else
   cat >> "$PROFILE" << 'EOF'
 
 # >>> claudemm >>>
-# claudemm credential loader version 3
+# claudemm credential loader version 4
 # Custom Claude Code functions with MiniMax endpoint
 # claudemm - Launch the MiniMax profile.
 claudemm() {
   local key
-  _jjw_prepare_secret "${MINIMAX_API_KEY:-}" || return 1
-  key="$(_jjw_secret mm "${MINIMAX_API_KEY:-}")" || return 1
+  _jjw_prepare_secret "${MINIMAX_CODE_API_KEY:-}" || return 1
+  key="$(_jjw_secret mm "${MINIMAX_CODE_API_KEY:-}")" || return 1
   MINIMAX_API_KEY="$key" \
   ANTHROPIC_BASE_URL="https://api.minimax.io/anthropic" \
   ANTHROPIC_AUTH_TOKEN="$key" \
@@ -2357,14 +2357,14 @@ EOF
     if ! command -v claude &>/dev/null; then
       echo "claudemm: functions added to $PROFILE"
       echo "WARNING: claude CLI not found, skipping MCP server configuration"
-    elif [[ -z "${MINIMAX_API_KEY:-}" ]]; then
+    elif [[ -z "${MINIMAX_CODE_API_KEY:-}" ]]; then
       echo "claudemm: functions added to $PROFILE"
-      echo "WARNING: MINIMAX_API_KEY was not stored, skipping MiniMax MCP server configuration"
+      echo "WARNING: MINIMAX_CODE_API_KEY was not stored, skipping MiniMax MCP server configuration"
     else
       CLAUDEMM_ENV=(
-        MINIMAX_API_KEY="$MINIMAX_API_KEY"
+        MINIMAX_API_KEY="$MINIMAX_CODE_API_KEY"
         ANTHROPIC_BASE_URL="https://api.minimax.io/anthropic"
-        ANTHROPIC_AUTH_TOKEN="$MINIMAX_API_KEY"
+        ANTHROPIC_AUTH_TOKEN="$MINIMAX_CODE_API_KEY"
         ANTHROPIC_MODEL="MiniMax-M4[1m]"
         ANTHROPIC_DEFAULT_HAIKU_MODEL="MiniMax-M3.1-Flash[1m]"
         ANTHROPIC_DEFAULT_SONNET_MODEL="MiniMax-M3.1-Flash[1m]"
@@ -2398,7 +2398,7 @@ fi
 # claudemm-remote (claudemmr) - remote Claude Code via MiniMax
 # ---------------------------------------------------------------------------
 CLAUDEMMR_MARKER="# >>> claudemm-remote >>>"
-CLAUDEMMR_VERSION_MARKER="# claudemm-remote credential loader version 3"
+CLAUDEMMR_VERSION_MARKER="# claudemm-remote credential loader version 4"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudemm-remote >>>" "# <<< claudemm-remote <<<"
@@ -2413,7 +2413,7 @@ else
   # Quoted heredoc -- write function variables verbatim to the profile.
   cat >> "$PROFILE" << 'CLAUEMMR_EOF'
 # >>> claudemm-remote >>>
-# claudemm-remote credential loader version 3
+# claudemm-remote credential loader version 4
 
 # claudemmr - One-shot remote Claude Code via MiniMax.
 #   Usage: claudemmr <user@host> [port]
@@ -2423,8 +2423,8 @@ claudemmr() {
   [[ -z "$host" ]] && { echo "claudemmr: host is required" >&2; echo "  Usage: claudemmr <user@host> [port]" >&2; return 1; }
 
   local key
-  _jjw_prepare_secret "${MINIMAX_API_KEY:-}" || return 1
-  key="$(_jjw_secret mm "${MINIMAX_API_KEY:-}")" || return 1
+  _jjw_prepare_secret "${MINIMAX_CODE_API_KEY:-}" || return 1
+  key="$(_jjw_secret mm "${MINIMAX_CODE_API_KEY:-}")" || return 1
 
   # Mirror claudemm: M4 for the main and Opus slots, M3.1 Flash for Sonnet, Haiku and
   # subagents. Arg 13 (ANTHROPIC_MODEL) must be set or the remote session falls back to

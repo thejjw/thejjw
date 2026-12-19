@@ -10,7 +10,7 @@ Describe 'Invoke-AiUpgrade managed packages' {
         )
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-        foreach ($functionName in @('Test-IsAdministrator', 'Get-GlobalNpmInventory', 'Invoke-WingetPackage', 'Remove-NpmRetiredPackageDir', 'Invoke-AiUpgrade')) {
+        foreach ($functionName in @('Test-IsAdministrator', 'Get-GlobalNpmInventory', 'Invoke-WingetPackage', 'Remove-NpmRetiredPackageDir', 'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope', 'Invoke-AiUpgrade')) {
             $functionAst = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -20,6 +20,7 @@ Describe 'Invoke-AiUpgrade managed packages' {
             . ([scriptblock]::Create($functionAst.Extent.Text))
         }
 
+        $script:cleanup = ${function:Remove-NpmRetiredPackageDir}
         function npm {
             param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList)
         }
@@ -84,6 +85,8 @@ Describe 'Invoke-AiUpgrade managed packages' {
 
         Mock Write-Host {}
         Mock Write-Warning {}
+        # Only the cleanup tests below supply a disposable root explicitly.
+        Mock Remove-NpmRetiredPackageDir {}
         Mock Test-IsAdministrator { return $false }
         Mock Get-Command {
             if ($Name -in @('npm', 'winget')) { return [pscustomobject]@{ Name = $Name } }
@@ -513,11 +516,11 @@ Describe 'Invoke-AiUpgrade managed packages' {
         Mock Get-Module {
             if ($script:moduleInstalled) {
                 return [pscustomobject]@{
-                    Name = 'Pester'; Version = [version]'6.2.0'; ModuleBase = 'C:\Modules\Pester\6.2.0'
+                    Name = 'Pester'; Version = [version]'6.2.0'; ModuleBase = (Join-Path $TestDrive 'Pester\6.2.0')
                 }
             }
             return [pscustomobject]@{
-                Name = 'Pester'; Version = [version]'6.0.1'; ModuleBase = 'C:\Modules\Pester\6.0.1'
+                Name = 'Pester'; Version = [version]'6.0.1'; ModuleBase = (Join-Path $TestDrive 'Pester\6.0.1')
             }
         }
         Mock Find-Module {
@@ -624,7 +627,7 @@ Describe 'Invoke-AiUpgrade managed packages' {
 
             $lock = [System.IO.File]::Open((Join-Path $retiredInUse 'payload.bin'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
             try {
-                Remove-NpmRetiredPackageDir -NpmRoot $root
+                & $script:cleanup -NpmRoot $root
             }
             finally {
                 $lock.Dispose()
@@ -651,13 +654,178 @@ Describe 'Invoke-AiUpgrade managed packages' {
         New-Item -ItemType Directory -Path $root -Force | Out-Null
         Mock Get-ChildItem { throw 'enumeration exploded' }
         try {
-            { Remove-NpmRetiredPackageDir -NpmRoot $root } | Should -Not -Throw
+            { & $script:cleanup -NpmRoot $root } | Should -Not -Throw
         }
         finally {
             Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
         }
         Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
             $Object -like '*retired npm folder sweep skipped: *enumeration exploded*'
+        }
+    }
+    Context 'npm upgrade hooks' {
+        BeforeAll {
+            function Invoke-TestPreHook {}
+            function Invoke-TestPostHook { param($PreResult) }
+        }
+
+        BeforeEach {
+            $script:_AiToolsInternal.NpmUpgradeHooks = @(
+                @{ Package = '@hooked/cli'; Pre = 'Invoke-TestPreHook'; Post = 'Invoke-TestPostHook' }
+            )
+            $script:inventoryJson = '{"dependencies":{"@hooked/cli":{"version":"1.0.0"}}}'
+            $script:outdatedJson = '{"@hooked/cli":{"current":"1.0.0","wanted":"2.0.0","latest":"2.0.0"}}'
+            $script:hookOrder = [System.Collections.Generic.List[string]]::new()
+            Mock Invoke-TestPreHook { $script:hookOrder.Add('pre'); [pscustomobject]@{ Proceed = $true; Token = 7 } }
+            Mock Invoke-TestPostHook { $script:hookOrder.Add('post') }
+            Mock npm {
+                param($ArgumentList)
+                $callArgs = @($ArgumentList)
+                $script:npmCalls += [pscustomobject]@{ Args = $callArgs }
+                switch ($callArgs[0]) {
+                    'ls' { $global:LASTEXITCODE = 0; return $script:inventoryJson }
+                    'root' { $global:LASTEXITCODE = 0; return 'C:\npm\node_modules' }
+                    'outdated' { $global:LASTEXITCODE = if ($script:outdatedJson -eq '{}') { 0 } else { 1 }; return $script:outdatedJson }
+                    default { $script:hookOrder.Add('npm'); $global:LASTEXITCODE = $script:updateExitCode }
+                }
+            }
+        }
+
+        It 'updates an installed hooked package between its pre and post hooks' {
+            Invoke-AiUpgrade
+
+            $script:hookOrder | Should -Be @('pre', 'npm', 'post')
+            @($script:npmCalls | Where-Object { $_.Args[0] -eq 'up' })[0].Args | Should -Be @('up', '-g', '@hooked/cli')
+            Should -Invoke Invoke-TestPostHook -Times 1 -Exactly -ParameterFilter { $PreResult.Token -eq 7 }
+        }
+
+        It 'drops a package its pre hook vetoes and skips its post hook' {
+            Mock Invoke-TestPreHook { [pscustomobject]@{ Proceed = $false } }
+
+            Invoke-AiUpgrade
+
+            @($script:npmCalls | Where-Object { $_.Args[0] -eq 'up' }).Count | Should -Be 0
+            Should -Invoke Invoke-TestPostHook -Times 0 -Exactly
+        }
+
+        It 'keeps unrelated updates when a hook returns a string instead of a Boolean' {
+            $script:inventoryJson = '{"dependencies":{"@hooked/cli":{"version":"1.0.0"},"@mimo-ai/cli":{"version":"1.0.0"}}}'
+            $script:outdatedJson = '{"@hooked/cli":{"latest":"2.0.0"},"@mimo-ai/cli":{"latest":"2.0.0"}}'
+            Mock Invoke-TestPreHook { [pscustomobject]@{ Proceed = 'false' } }
+
+            Invoke-AiUpgrade
+
+            @($script:npmCalls | Where-Object { $_.Args[0] -eq 'up' })[0].Args | Should -Be @('up', '-g', '@mimo-ai/cli')
+            Should -Invoke Invoke-TestPostHook -Times 0 -Exactly
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*Boolean Proceed*' }
+        }
+
+        It 'treats a failing pre hook as a veto and reports it in the notes' {
+            Mock Invoke-TestPreHook { throw 'pre boom' }
+            $script:printed = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $script:printed.Add("$Object") }
+
+            Invoke-AiUpgrade
+
+            @($script:npmCalls | Where-Object { $_.Args[0] -eq 'up' }).Count | Should -Be 0
+            $script:printed[-1] | Should -Match 'pre-upgrade hook failed\. pre boom'
+        }
+
+        It 'survives native npm warnings under Stop and restarts after the update' {
+            # Exercise 5.1 native redirection without running a package manager.
+            $shim = Join-Path $TestDrive 'fake-npm.cmd'
+            [IO.File]::WriteAllLines($shim, [string[]]@(
+                '@echo off', 'echo npm warning %1 1>&2',
+                ('if "%1"=="ls" echo ' + $script:inventoryJson),
+                ('if "%1"=="outdated" echo ' + $script:outdatedJson),
+                'if "%1"=="root" echo C:\npm\node_modules', 'exit /b 0'
+            ), [Text.Encoding]::ASCII)
+            Set-Alias -Name npm -Value $shim -Scope Local
+
+            Invoke-AiUpgrade -ErrorAction Stop
+
+            $script:hookOrder | Should -Be @('pre', 'post')
+            Should -Invoke Write-Host -ParameterFilter { "$Object" -like '*npm warning up*' }
+        }
+
+        It 'runs the post hook even when npm fails' {
+            $script:updateExitCode = 9
+
+            Invoke-AiUpgrade
+
+            $script:hookOrder | Should -Be @('pre', 'npm', 'post')
+        }
+
+        It 'runs the post hook on a terminating npm failure' {
+            Mock npm { throw 'npm launch failed' } -ParameterFilter { $ArgumentList[0] -eq 'up' }
+
+            { Invoke-AiUpgrade } | Should -Throw '*npm launch failed*'
+
+            $script:hookOrder | Should -Be @('pre', 'post')
+            $global:_DeferredNotes.Depth | Should -Be 0
+        }
+
+        It 'never invokes disruptive hooks for <Reason>' -ForEach @(
+            @{ Reason = 'invalid JSON'; OutputText = 'unreadable' }
+            @{ Reason = 'missing versions'; OutputText = '{"@hooked/cli":{}}' }
+            @{ Reason = 'a scalar entry'; OutputText = '{"@hooked/cli":true}' }
+            @{ Reason = 'a null entry'; OutputText = '{"@hooked/cli":null}' }
+            @{ Reason = 'an array version'; OutputText = '{"@hooked/cli":{"latest":["2.0.0"]}}' }
+            @{ Reason = 'an unchanged version'; OutputText = '{"@hooked/cli":{"latest":"1.0.0"}}' }
+            @{ Reason = 'an error object'; OutputText = '{"error":{"code":"ENOTFOUND"}}' }
+            @{ Reason = 'empty output on failure'; OutputText = '' }
+        ) {
+            $script:outdatedJson = $OutputText
+
+            Invoke-AiUpgrade
+
+            Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
+            Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like '>>> npm:*already up to date*' }
+            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like ' - *npm outdated*' }
+        }
+
+        It 'does not run hooks on partial results after an unexpected npm failure' {
+            Mock npm { $global:LASTEXITCODE = 9; $script:outdatedJson } -ParameterFilter { $ArgumentList[0] -eq 'outdated' }
+
+            Invoke-AiUpgrade
+
+            Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
+            Should -Invoke Write-Host -ParameterFilter { $Object -like '*npm outdated failed*9*' }
+        }
+
+        It 'accepts a wanted prerelease without latest' {
+            $script:outdatedJson = '{"@hooked/cli":{"wanted":"1.0.1-beta.1"}}'
+
+            Invoke-AiUpgrade
+
+            $script:hookOrder | Should -Be @('pre', 'npm', 'post')
+        }
+
+        It 'leaves hooks alone for an up-to-date package' {
+            $script:outdatedJson = '{}'
+
+            Invoke-AiUpgrade
+
+            Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
+        }
+
+        It 'reports a broken hooked package without running its hooks' {
+            $script:inventoryJson = '{"dependencies":{"@hooked/cli":{"version":"1.0.0","invalid":true}}}'
+
+            Invoke-AiUpgrade
+
+            Should -Invoke Write-Host -ParameterFilter { $Object -like '*@hooked/cli not updated*broken package*' }
+            Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
+        }
+
+        It 'does not report an absent hooked package as skipped' {
+            $script:inventoryJson = '{"dependencies":{"@qwen-code/qwen-code":{"version":"1.0.0"}}}'
+            $script:outdatedJson = '{}'
+
+            Invoke-AiUpgrade
+
+            Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { "$Object" -like '*not installed, skipped:*@hooked/cli*' }
+            Should -Invoke Invoke-TestPreHook -Times 0 -Exactly
         }
     }
 }
