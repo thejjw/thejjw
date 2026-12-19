@@ -63,6 +63,29 @@ AfterAll {
     $global:_DeferredNotes = $script:originalNotes
 }
 
+Describe 'Invoke-PaseoCliJson' {
+    It 'keeps stderr out of JSON and reads the native exit code even under Stop' {
+        $shim = Join-Path $TestDrive 'fake paseo.cmd'
+        [IO.File]::WriteAllLines($shim, [string[]]@(
+            '@echo off', 'echo diagnostic 1>&2', 'echo [{"args":"%*"}]', 'exit /b 7'
+        ), [Text.Encoding]::ASCII)
+        $LASTEXITCODE = 99
+
+        $result = Invoke-PaseoCliJson -Shim $shim -Arguments @('ls', '-g', '-a') -ErrorAction Stop
+
+        $result.ExitCode | Should -Be 7
+        ($result.Data -is [array]) | Should -BeTrue
+        $result.Data[0].args | Should -Be 'ls -g -a --json'
+    }
+
+    It 'reports failure if the shim disappeared before launch' {
+        $result = Invoke-PaseoCliJson -Shim (Join-Path $TestDrive 'absent.cmd') -Arguments @('daemon', 'start')
+
+        $result.ExitCode | Should -Not -Be 0
+        $result.Data | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Get-PaseoInstallState' {
     BeforeEach {
         Mock Get-Command { [pscustomobject]@{ Name = $Name } }

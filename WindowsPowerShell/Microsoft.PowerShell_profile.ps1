@@ -14063,14 +14063,24 @@ function Invoke-PaseoCliJson {
         [string[]]$Arguments
     )
 
-    # Native exit codes land in the global scope; a local $LASTEXITCODE would shadow them.
-    $global:LASTEXITCODE = 0
-    $output = @(& $Shim @Arguments --json 2>$null)
+    # On 5.1 even redirected native stderr can terminate a caller using Stop.
+    # A launch failure may leave LASTEXITCODE untouched.
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = -1
+    try {
+        $output = @(& $Shim @Arguments --json 2>$null)
+    }
+    catch {
+        return [pscustomobject]@{ ExitCode = -1; Data = $null; Text = '' }
+    }
     $exitCode = $global:LASTEXITCODE
     $text = ($output -join [Environment]::NewLine).Trim()
     $data = $null
     if ($text) {
-        try { $data = $text | ConvertFrom-Json -ErrorAction Stop } catch { $data = $null }
+        # Preserve empty and singleton arrays on PowerShell 7 as 5.1 does.
+        $options = @{}
+        if ($PSVersionTable.PSVersion.Major -ge 7) { $options.NoEnumerate = $true }
+        try { $data = $text | ConvertFrom-Json @options -ErrorAction Stop } catch { $data = $null }
     }
     return [pscustomobject]@{ ExitCode = $exitCode; Data = $data; Text = $text }
 }
