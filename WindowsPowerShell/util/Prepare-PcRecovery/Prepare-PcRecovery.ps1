@@ -23,8 +23,9 @@
     content\04-etc\libarchive\ carries bsdtar, bsdcpio, bsdunzip, and bsdcat for
     Windows, built by the libarchive project's own CI.
     content\04-etc\curl\ carries static cURL for Windows (x64, ARM64) and
-    Linux (x64, arm64) as .tar.xz archives; content\04-etc\busybox\ carries a
-    static BusyBox for Linux x64 whose tar reads .tar.xz without a system xz.
+    Linux (x64, arm64) as .tar.xz archives; content\04-etc\busybox\ carries
+    static BusyBox .tar.gz bundles for Linux x64 and arm64. Their built-in
+    tar reads .tar.xz without a system xz.
     content\04-etc\edit\ carries Microsoft Edit for Windows x64 and Linux
     x86-64 from its official GitHub release; content\04-etc\tmux\ carries the
     official static Linux x86-64 tmux binary from tmux/tmux-builds.
@@ -208,12 +209,11 @@
     21H2 use 7za from content\04-etc\7zip\ (7zr unpacks the extra package,
     then 7za runs twice; both are 32-bit, so a 64-bit Windows PE without
     32-bit support cannot start them), Linux live images use tar with xz,
-    and the static BusyBox in content\04-etc\busybox\ covers a Linux x86_64
-    system without xz.
-    BusyBox row: the official prebuilt static x86_64 Linux binary from
-    busybox.net, where 1.35.0 (build dated 2022-01-17) is the newest x86_64
-    prebuilt and no arm64 build exists. busybox.net publishes no checksum,
-    so the hash is a first-download pin.
+    and Linux systems without xz can use the matching BusyBox build.
+    BusyBox rows: thejjw/busybox-static builds static musl binaries for
+    Linux x86_64 and aarch64 from signature-verified upstream source.
+    Keep both .tar.gz archives intact. Pins match the release SHA256SUMS
+    (shared unsigned sidecar) and GitHub asset digests.
     VNC rows: TigerVNC viewer + Linux X11 server; UltraVNC Windows server/
     viewer.
     Firefox ESR: resolves FIREFOX_ESR live from product-details.mozilla.org
@@ -363,15 +363,18 @@ $script:StaticCurlWinX64Sha256 = 'a152cd48890aedf4a4671186732a37b6720d8033f4304f
 $script:StaticCurlWinArm64Sha256 = '6b8726c7cc9d7d0c4c9fd501310fff41e3b8b0fd41359e0b32db88f24c644ae9'
 $script:StaticCurlLinuxX64Sha256 = 'baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6'
 $script:StaticCurlLinuxArm64Sha256 = '1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0'
-# BusyBox: the official prebuilt static x86_64 Linux binary. Its tar reads
-# .tar.xz without a system xz. busybox.net publishes no checksum, so the
-# hash is a first-download pin; no arm64 prebuilt exists.
+# BusyBox: pin the published archives, not the binaries inside them.
 $script:DirBusybox = 'busybox'
-$script:BusyboxVersion = '1.35.0'
-$script:BusyboxReleased = '2022-01-17'
-$script:BusyboxSourceUrl = 'https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/'
-$script:FileBusyboxLinuxX64 = 'busybox-1.35.0-x86_64-linux-musl'
-$script:BusyboxLinuxX64Sha256 = '6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348'
+$script:BusyboxVersion = '1.38.0'
+$script:BusyboxReleased = '2026-12-01'
+$script:BusyboxSourceUrl = 'https://github.com/thejjw/busybox-static/releases/tag/v' + $script:BusyboxVersion
+$script:BusyboxUrlBase = 'https://github.com/thejjw/busybox-static/releases/download/v' + $script:BusyboxVersion + '/'
+$script:BusyboxSumsUrl = $script:BusyboxUrlBase + 'SHA256SUMS'
+$script:FileBusyboxSums = 'SHA256SUMS-busybox-' + $script:BusyboxVersion
+$script:FileBusyboxLinuxX64 = 'busybox-' + $script:BusyboxVersion + '-x86_64-linux-musl.tar.gz'
+$script:FileBusyboxLinuxArm64 = 'busybox-' + $script:BusyboxVersion + '-aarch64-linux-musl.tar.gz'
+$script:BusyboxLinuxX64Sha256 = '9fa1ebd17c4080400d25c2aa53a7ae7ad88e12c97b35dd9ece7ba321654563f2'
+$script:BusyboxLinuxArm64Sha256 = '9ecc36970a720c54e92b69e770c375cbdc51b5247a6147efe6759ce3bac4857d'
 # Microsoft Edit: official terminal editor (MIT) for Windows and Linux. The
 # Linux x86-64 GNU tarball is dynamically linked (glibc, optional ICU), not
 # static; the Windows ZIP carries edit.exe plus edit.pdb debug symbols. The
@@ -839,10 +842,10 @@ function Get-TopicReadmeMeta([string]$Topic) {
             [pscustomobject]@{ Package = 'Node.js LTS'; Version = ($script:NodeVersion + ' (' + $script:NodeLtsName + ')'); Released = $script:NodeReleased; Source = $script:NodeUrlBase; Trust = 'pinned SHA-256 from SHASUMS256.txt; see INTEGRITY'; Note = '' }
         }
         'curl' {
-            [pscustomobject]@{ Package = 'static cURL for Windows and Linux'; Version = ('cURL ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag); Released = $script:StaticCurlReleased; Source = $script:StaticCurlReleasesUrl; Trust = 'GitHub asset digest for the archives, a platform digest and not a publisher-signed checksum; see INTEGRITY'; Note = 'Windows: tar.exe on Windows 11 22H2 and later, otherwise 7za from ..\7zip\. Linux: tar with xz, or the x86_64 BusyBox in ..\busybox\.' }
+            [pscustomobject]@{ Package = 'static cURL for Windows and Linux'; Version = ('cURL ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag); Released = $script:StaticCurlReleased; Source = $script:StaticCurlReleasesUrl; Trust = 'GitHub asset digest for the archives, a platform digest and not a publisher-signed checksum; see INTEGRITY'; Note = 'Windows: tar.exe on Windows 11 22H2 and later, otherwise 7za from ..\7zip\. Linux: tar with xz, or the matching BusyBox in ..\busybox\ (x86_64 or aarch64).' }
         }
         'busybox' {
-            [pscustomobject]@{ Package = 'BusyBox (static, Linux x64)'; Version = $script:BusyboxVersion; Released = $script:BusyboxReleased; Source = $script:BusyboxSourceUrl; Trust = 'first-download SHA-256 pin; busybox.net publishes no checksum; see INTEGRITY'; Note = 'tar and unxz included, so it opens the .tar.xz archives in ..\curl\ where the system has no xz. x86_64 only.' }
+            [pscustomobject]@{ Package = 'BusyBox (static, Linux x64 and arm64)'; Version = $script:BusyboxVersion; Released = $script:BusyboxReleased; Source = $script:BusyboxSourceUrl; Trust = 'Unsigned release SHA256SUMS from thejjw/busybox-static, checked against GitHub asset digests'; Note = 'Unpack the matching .tar.gz with tar and gzip. BusyBox tar then opens .tar.xz without system xz.' }
         }
         'edit' {
             [pscustomobject]@{ Package = 'Microsoft Edit'; Version = $script:EditVersion; Released = $script:EditReleased; Source = $script:EditReleasesUrl; Trust = 'GitHub asset digest (platform digest, not a publisher-signed checksum); see INTEGRITY'; Note = 'Windows x64 ZIP and Linux x86-64 GNU tarball; no publisher checksum file accompanies the release.' }
@@ -1039,7 +1042,7 @@ STRUCTURE
                         Windows), vcredist\ (Microsoft Visual C++
                         Redistributable x64 and x86), curl\ (static cURL for
                         Windows and Linux), busybox\ (static BusyBox for Linux
-                        x64; its tar reads .tar.xz without a system xz),
+                        x64 and arm64; its tar reads .tar.xz without system xz),
                         edit\ (Microsoft Edit for Windows and Linux), tmux\
                         (static tmux for Linux x64), btop\ (static btop for
                         Linux x64), eza\ (Windows and static Linux x64),
@@ -1123,8 +1126,9 @@ CURL (STATIC BUILDS) AND BUSYBOX
   built-in tar.exe (tar --version lists liblzma); Windows 10 and Windows 11
   21H2 use 7za from content\04-etc\7zip\ (32-bit tools: not on a 64-bit Windows PE
   without 32-bit support; see content\04-etc\curl\README.txt).
-  Linux uses tar with xz; where xz is missing, the static x86_64 BusyBox
-  in content\04-etc\busybox\ extracts the x64 archives. See also mtr\,
+  Linux uses tar with xz. If xz is missing, use tar and gzip to unpack
+  the matching static BusyBox (x86_64 or aarch64) in content\04-etc\busybox\,
+  then use BusyBox tar to extract curl. See also mtr\,
   testssl\ (Linux Bash), and nmap\ under content\04-etc\. Each README has the
   exact commands.
 
@@ -2096,62 +2100,50 @@ NOTES
 function Get-BusyboxReadmeText {
     param([string]$RunStartedUtc, [string]$WrittenUtc)
     $text = @'
-BUSYBOX (STATIC, LINUX X64)
-===========================
+BUSYBOX (STATIC, LINUX X64 AND ARM64)
+=====================================
 {HEADER}
 
-FILES
-  BBFILE   Static BusyBox BBVER for Linux x86_64 (musl), about 1.1 MB:
-           402 applets in one file; tar, unxz, xz, gzip, ash, and wget
-           are among them. No install and no libraries.
+GET STARTED
+  Run uname -m. Choose the .tar.gz for x86_64 (AMD64) or aarch64 (ARM64).
+  In an empty, writable Linux directory that allows execution, use system
+  tar and gzip. Replace BUSYBOX_ARCHIVE with the full path to that file:
+    tar -xzf BUSYBOX_ARCHIVE
+  Enter the directory just extracted. No installation is needed.
+  If the execute bit is missing, run chmod +x busybox.
+    ./busybox --list
+    ./busybox --help tar
 
-WHY IT IS HERE
-  It is the fallback for a Linux target without xz or tar: its tar reads
-  .tar.xz by itself, so the archives in ..\curl\ open on any x86_64 Linux
-  system. Live images normally ship tar and xz, and then nothing here is
-  needed. It is x86_64 only: busybox.net publishes no arm64 prebuilt, so
-  Linux arm64 keeps using the system's own xz.
-
-HOW TO EXTRACT A .tar.xz WITH IT (copy to a Linux filesystem first)
-    cp BBFILE /tmp/busybox
-    chmod +x /tmp/busybox
-    mkdir -p /tmp/curl
-    /tmp/busybox tar -xf ../curl/LINX64FILE -C /tmp/curl
-    /tmp/curl/curl --version
-  tar detects the xz layer by itself. On exFAT or FAT the executable bit
-  cannot be set, so copy the binary before running it. The same binary
-  decompresses a plain .xz file (the xz layer alone):
-    /tmp/busybox unxz -c file.tar.xz | /tmp/busybox tar -x
-  List what it holds, or call any applet by name:
-    /tmp/busybox --list
-    /tmp/busybox sh
-  Its wget speaks HTTPS through BusyBox's own TLS code, which does not
-  validate server certificates (BusyBox documents that only its optional
-  OpenSSL helper verifies). Use the static curl in ..\curl\ for downloads
-  that must be trusted, and check every download against a published hash.
+EXTRACT ARCHIVES
+  BusyBox tar reads .tar.xz without a system xz. To unpack curl, replace
+  CURL_ARCHIVE with the full path to the matching Linux .tar.xz in ../curl/
+  (next to the original busybox folder):
+    ./busybox tar -xf CURL_ARCHIVE
+    ./curl --version
+  Other examples (substitute the actual paths):
+    ./busybox tar -xf archive.tar.gz
+    ./busybox tar -xf archive.tar.bz2
+    ./busybox unzip archive.zip
+    ./busybox unxz -c file.xz > file
 
 INTEGRITY
-  busybox.net publishes no checksum for its prebuilt binaries, so the
-  pinned SHA-256 is a first-download pin:
-    BBFILE  BBHASH
-    sha256sum BBFILE
-  The binary is unsigned. Independent checks: the banner prints the
-  version and build date (run it without arguments), and the same file is
-  listed in the directory BBSOURCE.
+  Archive SHA-256 values from the release SHA256SUMS:
+    BBXHASH  BBXFILE
+    BBAHASH  BBAFILE
+  If BBSUMS is present, run the following in the download folder,
+  replacing CHECKSUM_FILE with that filename:
+    sha256sum -c CHECKSUM_FILE
+  The build verifies the upstream source signature, not a signature
+  on the finished archives. The release checksums are unsigned.
 
-NOTES
-  - x86_64 only; the i686 build on busybox.net is not carried.
-  - BBVER is the newest x86_64 prebuilt on busybox.net, built on BBREL.
-    This build still has security bugs that later releases fixed (for
-    example the awk use-after-free CVE-2022-30065 and CVE-2023-42365): use
-    it on archives you have verified, not as a shell on untrusted input.
-  - The applet list at https://busybox.net/downloads/BusyBox.html omits
-    unxz; --list on the binary is the authoritative list.
-  - GPLv2. Source: https://busybox.net/downloads/busybox-BBVER.tar.bz2
-  - After a version bump the old busybox-* file stays in this folder;
-    delete it by hand.
+REFERENCE
+  See README.md for limitations, BusyBox.txt for applet usage, and
+  build-info.txt and config for build details. LICENSE covers BusyBox
+  (GPLv2); LICENSE.musl covers musl. The release includes BusyBox source.
+  Do not rely on BusyBox's internal TLS for certificate verification.
+  Use curl for HTTPS downloads and check published hashes.
 '@
-    return Add-TopicReadmeHeader -Text $text.Replace('BBHASH', $script:BusyboxLinuxX64Sha256).Replace('BBSOURCE', $script:BusyboxSourceUrl).Replace('BBFILE', $script:FileBusyboxLinuxX64).Replace('BBREL', $script:BusyboxReleased).Replace('BBVER', $script:BusyboxVersion).Replace('LINX64FILE', $script:FileCurlLinuxX64) -Meta (Get-TopicReadmeMeta -Topic 'busybox') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+    return Add-TopicReadmeHeader -Text $text.Replace('BBXHASH', $script:BusyboxLinuxX64Sha256).Replace('BBAHASH', $script:BusyboxLinuxArm64Sha256).Replace('BBXFILE', $script:FileBusyboxLinuxX64).Replace('BBAFILE', $script:FileBusyboxLinuxArm64).Replace('BBSUMS', $script:FileBusyboxSums) -Meta (Get-TopicReadmeMeta -Topic 'busybox') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline Microsoft Edit sheet for content\04-etc\edit\. The Windows ZIP and
@@ -5691,15 +5683,28 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Windows x64'); Category = '04-etc\curl'; FileName = $script:FileCurlWinX64; Url = ($script:StaticCurlUrlBase + $script:FileCurlWinX64); AlternateUrl = ''; Hash = $script:StaticCurlWinX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.24.0 for Windows x64 (OpenSSL with an embedded CA bundle, scp/sftp, HTTP/2, HTTP/3): a .tar.xz archive holding curl.exe and trurl.exe, opened by tar.exe on Windows 11 22H2 and later, or by 7za.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 3,635,776 bytes; unsigned, NotSigned is expected).'); SizeNote = 'About 3.5 MB (curl.exe is about 8.7 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlWinX64 + $scHand) }
         [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Windows ARM64'); Category = '04-etc\curl'; FileName = $script:FileCurlWinArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlWinArm64); AlternateUrl = ''; Hash = $script:StaticCurlWinArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.24.0 for Windows ARM64, the same build as the x64 archive and native on Windows 11 ARM: a .tar.xz archive holding curl.exe and trurl.exe, opened by tar.exe on Windows 11 22H2 and later, or by 7za.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 3,570,736 bytes; unsigned, NotSigned is expected).'); SizeNote = 'About 3.4 MB (curl.exe is about 7.4 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlWinArm64 + $scHand) }
         [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Linux x64 (musl)'); Category = '04-etc\curl'; FileName = $script:FileCurlLinuxX64; Url = ($script:StaticCurlUrlBase + $script:FileCurlLinuxX64); AlternateUrl = ''; Hash = $script:StaticCurlLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.24.0 for Linux x86-64, fully static (musl): a .tar.xz archive holding curl and trurl, opened by tar with xz or by the x86_64 BusyBox in 04-etc\busybox\.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 4,263,948 bytes; unsigned).'); SizeNote = 'About 4.1 MB (curl is about 10.5 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlLinuxX64 + $scHand) }
-        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Linux arm64 (musl)'); Category = '04-etc\curl'; FileName = $script:FileCurlLinuxArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlLinuxArm64); AlternateUrl = ''; Hash = $script:StaticCurlLinuxArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.24.0 for Linux aarch64, fully static (musl): a .tar.xz archive holding curl and trurl, opened by tar with the xz the system provides (the BusyBox in 04-etc\busybox\ is x86_64 only).'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 4,364,088 bytes; unsigned).'); SizeNote = 'About 4.2 MB (curl is about 9.8 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlLinuxArm64 + $scHand) }
+        [pscustomobject]@{ Name = ('static cURL ' + $script:StaticCurlTag + ' Linux arm64 (musl)'); Category = '04-etc\curl'; FileName = $script:FileCurlLinuxArm64; Url = ($script:StaticCurlUrlBase + $script:FileCurlLinuxArm64); AlternateUrl = ''; Hash = $script:StaticCurlLinuxArm64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static cURL 8.24.0 for Linux aarch64, fully static (musl): a .tar.xz archive holding curl and trurl, opened by tar with xz or by the aarch64 BusyBox in 04-etc\busybox\.'; Released = ('Version ' + $script:StaticCurlVersion + ', build ' + $script:StaticCurlTag + ', ' + $script:StaticCurlReleased + ' (GitHub release; 4,364,088 bytes; unsigned).'); SizeNote = 'About 4.2 MB (curl is about 9.8 MB).'; Check = ($scCheck + $script:StaticCurlUrlBase + $script:FileCurlLinuxArm64 + $scHand) }
         [pscustomobject]@{ Name = 'MTR 0.96 Linux x64 (musl)'; Category = '04-etc\mtr'; FileName = 'mtr-0.96-x86_64-linux-musl.tar.gz'; Url = 'https://github.com/thejjw/mtr-static/releases/download/v0.96-1/mtr-0.96-x86_64-linux-musl.tar.gz'; AlternateUrl = ''; Hash = '0ef6dc4c6f7526dd07028d13815072082e63c6b1fa30570ce2b20ed2650e7be6'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static Linux x86-64 MTR CLI and packet helper built by thejjw from official MTR source. Extract and invoke run-mtr; the helper requires raw socket privileges.'; Released = 'Version 0.96 (thejjw build v0.96-1).'; SizeNote = '859,711 bytes.'; Check = 'Download the listed release asset into content\04-etc\mtr\ as mtr-0.96-x86_64-linux-musl.tar.gz; compare its SHA-256 with the GitHub release SHA256SUMS and rerun.' }
         [pscustomobject]@{ Name = 'MTR 0.96 Windows x64 CLI'; Category = '04-etc\mtr'; FileName = 'mtr-0.96-windows-x64.zip'; Url = 'https://github.com/thejjw/mtr-static/releases/download/v0.96-1-windows/mtr-0.96-windows-x64.zip'; AlternateUrl = ''; Hash = 'e261a0c323850c2d9b804151d26e063bb60a325fd36903b3deac1dcf774e4470'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable Windows x64 ICMP reporting CLI built by thejjw from official MTR source. Extract the entire ZIP and run run-mtr.cmd --report. Includes the Cygwin runtime and terminal library.'; Released = 'Version 0.96 (thejjw build v0.96-1-windows).'; SizeNote = '1,579,975 bytes.'; Check = 'Download the listed release asset into content\04-etc\mtr\ as mtr-0.96-windows-x64.zip; compare its SHA-256 with the GitHub release SHA256SUMS and rerun.' }
         [pscustomobject]@{ Name = 'testssl.sh 3.2.5 (Linux)'; Category = '04-etc\testssl'; FileName = 'testssl.sh-3.2.5.tar.gz'; Url = 'https://codeload.github.com/testssl/testssl.sh/tar.gz/4f17be931a9d60f3f987975aea8221f1a8eaf7aa'; AlternateUrl = ''; Hash = 'e1daa4b9136825d32e77a70cfc08faf95852a1862732e52b7bc1f6dd6d6f6c30'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Complete upstream Bash TLS diagnostics distribution for Linux. Extract the archive and run bash testssl.sh from the extracted directory. Keep the etc and bin directories with the script.'; Released = 'Version 3.2.5 (upstream release commit).'; SizeNote = '7,023,926 bytes.'; Check = 'First-download SHA-256 pin. Download the commit archive from the listed URL by hand into content\04-etc\testssl\ as testssl.sh-3.2.5.tar.gz; the next run verifies it.' }
         [pscustomobject]@{ Name = 'Nmap 7.993 Linux x64 (musl)'; Category = '04-etc\nmap'; FileName = 'nmap-7.993-x86_64-linux-musl.tar.gz'; Url = 'https://github.com/thejjw/nmap-static/releases/download/v7.993-1/nmap-7.993-x86_64-linux-musl.tar.gz'; AlternateUrl = ''; Hash = '8da0279a1ba071151fe0e65821573a67b6703b1fc9b734cb6886748a3805986f'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static Linux x86-64 Nmap, Ncat, and Nping built by thejjw from official Nmap source. Includes the matching Nmap data files.'; Released = 'Version 7.993 (thejjw build v7.993-1).'; SizeNote = '17,158,759 bytes.'; Check = 'Download the listed release asset into content\04-etc\nmap\ as nmap-7.993-x86_64-linux-musl.tar.gz; compare its SHA-256 with the GitHub release SHA256SUMS and rerun.' }
         [pscustomobject]@{ Name = 'Nmap 7.993 Windows installer'; Category = '04-etc\nmap'; FileName = 'nmap-7.993-setup.exe'; Url = 'https://nmap.org/dist/nmap-7.993-setup.exe'; AlternateUrl = ''; Hash = '22e5928d1738a1b94ffd3643014f52cb87d467dbec4cff9e5f721fe0b3782f1b'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Nmap Software LLC'; SignerIssuer = 'CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1'; About = 'Official Windows installer with Npcap and Zenmap. Staged for manual installation. Upstream requires separate permission to redistribute its Windows package containing Npcap.'; Released = 'Version 7.993 (official Nmap release).'; SizeNote = '37,920,816 bytes.'; Check = 'Download https://nmap.org/dist/nmap-7.993-setup.exe by hand into content\04-etc\nmap\ and compare its SHA-256 with https://nmap.org/dist/sigs/nmap-7.993-setup.exe.digest.txt; the next run verifies it.' }
-        # BusyBox: the official prebuilt static x86_64 Linux binary; its tar
-        # reads .tar.xz without a system xz (the fallback for ..\curl\).
-        [pscustomobject]@{ Name = ('BusyBox ' + $script:BusyboxVersion + ' Linux x64'); Category = '04-etc\busybox'; FileName = $script:FileBusyboxLinuxX64; Url = ($script:BusyboxSourceUrl + 'busybox'); AlternateUrl = ''; Hash = $script:BusyboxLinuxX64Sha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Static BusyBox for Linux x86_64 (musl): 402 applets in one file, tar and unxz included, so it opens the x64 .tar.xz archives in 04-etc\curl\ where the system has no xz; no install and no libraries.'; Released = ('Version ' + $script:BusyboxVersion + ', build dated ' + $script:BusyboxReleased + ' (the binary banner; 1,131,168 bytes; the newest x86_64 prebuilt busybox.net publishes).'); SizeNote = 'About 1.1 MB.'; Check = ('busybox.net publishes no checksum for its prebuilt binaries, so this is a first-download pin; the banner (run it without arguments) prints the version and build date. Download ' + $script:BusyboxSourceUrl + 'busybox into content\04-etc\' + $script:DirBusybox + '\ by hand as ' + $script:FileBusyboxLinuxX64 + '; the next run verifies it against the pinned hash and skips it.') }
+        foreach ($bb in @(
+            @{ Arch = 'x86_64'; File = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256; Size = '972,620 bytes.' }
+            @{ Arch = 'aarch64'; File = $script:FileBusyboxLinuxArm64; Hash = $script:BusyboxLinuxArm64Sha256; Size = '997,718 bytes.' }
+        )) {
+            $bbUrl = $script:BusyboxUrlBase + $bb.File
+            [pscustomobject]@{
+                Name = "BusyBox $script:BusyboxVersion Linux $($bb.Arch)"
+                Category = '04-etc\busybox'; FileName = $bb.File; Url = $bbUrl; AlternateUrl = ''
+                Hash = $bb.Hash; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''
+                SidecarUrl = $script:BusyboxSumsUrl; SidecarName = $script:FileBusyboxSums
+                About = "Static BusyBox for Linux $($bb.Arch) (musl). Unpack with tar and gzip, then use BusyBox tar to open curl .tar.xz archives without system xz."
+                Released = "Version $script:BusyboxVersion, $script:BusyboxReleased (thejjw/busybox-static, GitHub release UTC)."
+                SizeNote = $bb.Size
+                Check = "Compare the shared unsigned $script:BusyboxSumsUrl with the GitHub asset digest. Download $bbUrl into content\04-etc\busybox\ by hand as $($bb.File); the next run verifies the pinned hash."
+            }
+        }
         [pscustomobject]@{ Name = '7-Zip 26.06 Windows installer'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipInstaller; Url = ($script:SevenZipUrlBase + $script:FileSevenZipInstaller); AlternateUrl = ('https://www.7-zip.org/a/' + $script:FileSevenZipInstaller); Hash = '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'x64 Windows installer for the 7z/zip/iso extractor; installs to Program Files and elevates itself.'; Released = 'Version 26.06, November 2026 (1,659,704 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 1.6 MB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06) equals the winget 7zip.7zip InstallerSha256 and the 7-zip.org copy; unsigned, so NotSigned is expected. Download ' + $script:SevenZipUrlBase + $script:FileSevenZipInstaller + ' into content\04-etc\7zip\ by hand; the next run verifies it against the pinned hash and skips it.' },
         [pscustomobject]@{ Name = '7-Zip 26.06 portable extras'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipExtra; Url = ($script:SevenZipUrlBase + $script:FileSevenZipExtra); AlternateUrl = ''; Hash = '396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = ('Portable archive with a standalone 7za.exe (zip/gz/tar/xz/bz2) that needs no admin install; unpack with ' + $script:FileSevenZipBootstrap + '.'); Released = 'Version 26.06, November 2026 (1,758,340 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 1.7 MB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06); unsigned, so NotSigned is expected; GitHub-only (7-zip.org has no copy). Download ' + $script:SevenZipUrlBase + $script:FileSevenZipExtra + ' into content\04-etc\7zip\ by hand; the next run verifies it against the pinned hash and skips it.' },
         [pscustomobject]@{ Name = '7-Zip 26.06 bootstrap extractor'; Category = '04-etc\7zip'; FileName = $script:FileSevenZipBootstrap; Url = ($script:SevenZipUrlBase + '7zr.exe'); AlternateUrl = ''; Hash = 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = '7zr.exe: .7z-only extractor used to unpack the extra package without installing 7-Zip.'; Released = 'Version 26.06, November 2026 (600,064 bytes; unsigned, NotSigned is expected).'; SizeNote = 'About 600 KB.'; Check = 'GitHub asset digest (ip7z/7zip 26.06); unsigned, so NotSigned is expected; GitHub-only (the 7-zip.org 7zr.exe is a different build). Download ' + $script:SevenZipUrlBase + '7zr.exe' + ' into content\04-etc\7zip\ by hand and save it as ' + $script:FileSevenZipBootstrap + '; the next run verifies it against the pinned hash and skips it.' },
@@ -7691,7 +7696,7 @@ function Write-PlanTable {
     Write-Detail 'Go 1.27.5 and Node.js LTS 26.15.0: Windows ZIP plus Linux tar.gz under 04-etc.'
     Write-Detail "static cURL $($script:StaticCurlTag): Windows x64/ARM64 and Linux x64/arm64 .tar.xz archives under 04-etc; nothing is extracted here (Windows tar.exe or 7za, Linux tar with xz or BusyBox, open them)."
     Write-Detail 'Network diagnostics: MTR 0.96 (Linux and Windows x64), testssl.sh 3.2.5 (Linux Bash) and Nmap 7.993 (Linux x64 and Windows installer).'
-    Write-Detail "BusyBox $($script:BusyboxVersion): official static x86_64 Linux binary under 04-etc; its tar reads .tar.xz without a system xz."
+    Write-Detail "BusyBox $($script:BusyboxVersion): static Linux x86_64 and aarch64 .tar.gz archives from thejjw/busybox-static; unpack with tar and gzip to read .tar.xz without system xz."
     Write-Detail "Microsoft Edit $($script:EditVersion): Windows x64 ZIP and Linux x64 GNU tarball under 04-etc (no installer)."
     Write-Detail "tmux $($script:TmuxVersion): official static Linux x64 tarball from tmux/tmux-builds under 04-etc."
     Write-Detail "btop $($script:BtopVersion): official static Linux x64 tarball from aristocratos/btop under 04-etc (no GPU support in static build)."

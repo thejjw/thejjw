@@ -62,7 +62,10 @@ Describe 'Prepare-PcRecovery.ps1' {
                 FileLlamaFileGemma = 'gemma-4-E4B-it-Q5_K_M.llamafile'; FileLlamaFileGemmaGguf = 'gemma-4-E4B-it-Q5_K_M.gguf'; FileLlamaFileGemmaMmproj = '6d521435bed84c9aade3685f4bc3bce5898dec2b1f1d17f7452ebfaeedc375fb.gguf'
                 DirLibarchive = 'libarchive'; LibarchiveRepo = 'libarchive/libarchive'; LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'; FileLibarchiveBuild = '.build'; FileBsdtarExe = 'bsdtar.exe'
                 DirCurl = 'curl'; StaticCurlVersion = '8.24.0'; StaticCurlTag = '8.24.0'; StaticCurlReleased = '2026-12-09'; StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/8.24.0/'; StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/8.24.0'; StaticCurlCaBundleSha256 = 'e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12'; FileCurlWinX64 = 'curl-windows-x86_64-8.24.0.tar.xz'; FileCurlWinArm64 = 'curl-windows-aarch64-8.24.0.tar.xz'; FileCurlLinuxX64 = 'curl-linux-x86_64-musl-8.24.0.tar.xz'; FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-8.24.0.tar.xz'; StaticCurlWinX64Sha256 = 'a152cd48890aedf4a4671186732a37b6720d8033f4304f5c8c38986223e5cba4'; StaticCurlWinArm64Sha256 = '6b8726c7cc9d7d0c4c9fd501310fff41e3b8b0fd41359e0b32db88f24c644ae9'; StaticCurlLinuxX64Sha256 = 'baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6'; StaticCurlLinuxArm64Sha256 = '1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0'
-                DirBusybox = 'busybox'; BusyboxVersion = '1.35.0'; BusyboxReleased = '2022-01-17'; BusyboxSourceUrl = 'https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/'; FileBusyboxLinuxX64 = 'busybox-1.35.0-x86_64-linux-musl'; BusyboxLinuxX64Sha256 = '6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348'
+                DirBusybox = 'busybox'; BusyboxVersion = '1.38.0'; BusyboxReleased = '2026-12-01'; BusyboxSourceUrl = 'https://github.com/thejjw/busybox-static/releases/tag/v1.38.0'
+                BusyboxUrlBase = 'https://github.com/thejjw/busybox-static/releases/download/v1.38.0/'; BusyboxSumsUrl = 'https://github.com/thejjw/busybox-static/releases/download/v1.38.0/SHA256SUMS'; FileBusyboxSums = 'SHA256SUMS-busybox-1.38.0'
+                FileBusyboxLinuxX64 = 'busybox-1.38.0-x86_64-linux-musl.tar.gz'; BusyboxLinuxX64Sha256 = '9fa1ebd17c4080400d25c2aa53a7ae7ad88e12c97b35dd9ece7ba321654563f2'
+                FileBusyboxLinuxArm64 = 'busybox-1.38.0-aarch64-linux-musl.tar.gz'; BusyboxLinuxArm64Sha256 = '9ecc36970a720c54e92b69e770c375cbdc51b5247a6147efe6759ce3bac4857d'
             }
             $expected['DirEdit'] = 'edit'
             $expected['EditVersion'] = '2.0.0'
@@ -1294,44 +1297,40 @@ Describe 'Prepare-PcRecovery.ps1' {
     }
 
     Context 'busybox tools' {
-        It 'pins the official static x86_64 BusyBox as a first-download pin' {
+        It 'pins both musl archives with one release checksum file' {
             $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\busybox' })
-            $rows.Count | Should -Be 1
-            $row = $rows[0]
-            $row.HashKind | Should -Be 'Pinned'
-            $row.FileName | Should -Be $script:FileBusyboxLinuxX64
-            $row.Url | Should -Be ($script:BusyboxSourceUrl + 'busybox')
-            $row.Hash | Should -Be $script:BusyboxLinuxX64Sha256
-            $row.AlternateUrl | Should -BeNullOrEmpty
-            $row.SidecarUrl | Should -BeNullOrEmpty
-            $row.SidecarName | Should -BeNullOrEmpty
-            $row.Check | Should -Match 'publishes no checksum'
-            $row.Check | Should -Match 'first-download pin'
-            $row.Check.Contains($row.Url) | Should -BeTrue
-            $row.Check.Contains($row.FileName) | Should -BeTrue
-            $row.Check.Contains('content\04-etc\busybox\ by hand') | Should -BeTrue
+            $rows.Count | Should -Be 2
+            foreach ($asset in @(
+                @{ File = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256 }
+                @{ File = $script:FileBusyboxLinuxArm64; Hash = $script:BusyboxLinuxArm64Sha256 }
+            )) {
+                $row = $rows | Where-Object FileName -eq $asset.File
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Url | Should -Be ($script:BusyboxUrlBase + $asset.File)
+                $row.Hash | Should -Be $asset.Hash
+                $row.SidecarUrl | Should -Be ($script:BusyboxUrlBase + 'SHA256SUMS')
+                $row.SidecarName | Should -Be $script:FileBusyboxSums
+                $row.Check.Contains($row.Url) | Should -BeTrue
+                $row.Check.Contains('content\04-etc\busybox\ by hand') | Should -BeTrue
+            }
         }
 
-        It 'builds the BusyBox sheet with the hash and the no-xz extraction guide' {
+        It 'builds the BusyBox sheet with both hashes and the no-xz extraction guide' {
             $text = Get-BusyboxReadmeText -RunStartedUtc '2026-11-30 00:00 UTC' -WrittenUtc '2026-11-30 00:00 UTC'
             $text.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
             $text.Contains($script:BusyboxLinuxX64Sha256) | Should -BeTrue
             $text.Contains($script:BusyboxSourceUrl) | Should -BeTrue
             $text.Contains($script:BusyboxVersion) | Should -BeTrue
             $text.Contains($script:BusyboxReleased) | Should -BeTrue
-            $text | Should -Match 'chmod \+x /tmp/busybox'
-            $text.Contains('/tmp/busybox tar -xf ../curl/' + $script:FileCurlLinuxX64 + ' -C /tmp/curl') | Should -BeTrue
+            $text.Contains($script:FileBusyboxLinuxArm64) | Should -BeTrue
+            $text.Contains($script:BusyboxLinuxArm64Sha256) | Should -BeTrue
+            $text.Contains($script:FileBusyboxSums) | Should -BeTrue
+            $guide = [regex]::Match($text, '(?s)GET STARTED.*?INTEGRITY').Value
+            $guide | Should -Match '(?s)uname -m.*x86_64.*aarch64.*tar -xzf BUSYBOX_ARCHIVE.*\./busybox tar -xf CURL_ARCHIVE'
+            $guide | Should -Not -Match '\d+\.\d+\.\d+|x86_64 only'
             $text | Should -Match 'unxz -c'
-            $text | Should -Match 'publishes no checksum'
-            $text | Should -Match 'first-download pin'
-            $text | Should -Match 'x86_64 only'
-            # The security note says the build still has those bugs.
-            $text.Contains('This build still has security bugs that later releases fixed') | Should -BeTrue
-            # The sheet no longer suggests wget for downloads: BusyBox's own TLS does not
-            # validate server certificates.
-            $text | Should -Match 'does not\s+validate server certificates'
+            $text | Should -Match 'Do not rely on BusyBox.*TLS'
             $text | Should -Not -Match 'busybox wget'
-            $text | Should -Not -Match 'BBFILE|BBVER|BBREL|BBHASH|BBSOURCE|LINX64FILE'
         }
 
         It 'names BusyBox in the plan table' {
@@ -2910,9 +2909,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-12-04'
             (Get-TopicReadmeMeta -Topic 'libarchive').Version | Should -Be 'not verified this run'
             (Get-TopicReadmeMeta -Topic 'curl').Released | Should -Be '2026-12-09'
-            (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be '2022-01-17'
-            (Get-TopicReadmeMeta -Topic 'curl').Note | Should -Match 'x86_64 BusyBox'
-            (Get-TopicReadmeMeta -Topic 'busybox').Note | Should -Match 'x86_64 only'
+            (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be $script:BusyboxReleased
+            (Get-TopicReadmeMeta -Topic 'curl').Note | Should -Match 'BusyBox.*x86_64 or aarch64'
+            (Get-TopicReadmeMeta -Topic 'busybox').Trust | Should -Match 'Unsigned release SHA256SUMS'
             (Get-TopicReadmeMeta -Topic 'edit').Released | Should -Be '2026-04-28'
             (Get-TopicReadmeMeta -Topic 'tmux').Released | Should -Be '2026-12-10'
             (Get-TopicReadmeMeta -Topic 'btop').Released | Should -Be '2026-10-25'
@@ -3346,7 +3345,8 @@ Describe 'Prepare-PcRecovery.ps1' {
                     @{ Dir = $script:DirCurl; Name = $script:FileCurlWinArm64; Hash = $script:StaticCurlWinArm64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirCurl; Name = $script:FileCurlLinuxX64; Hash = $script:StaticCurlLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirCurl; Name = $script:FileCurlLinuxArm64; Hash = $script:StaticCurlLinuxArm64Sha256; Sidecar = '' },
-                    @{ Dir = $script:DirBusybox; Name = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256; Sidecar = '' },
+                    @{ Dir = $script:DirBusybox; Name = $script:FileBusyboxLinuxX64; Hash = $script:BusyboxLinuxX64Sha256; Sidecar = $script:FileBusyboxSums },
+                    @{ Dir = $script:DirBusybox; Name = $script:FileBusyboxLinuxArm64; Hash = $script:BusyboxLinuxArm64Sha256; Sidecar = $script:FileBusyboxSums },
                     @{ Dir = $script:DirEdit; Name = $script:FileEditWindows; Hash = $script:EditWindowsSha256; Sidecar = '' },
                     @{ Dir = $script:DirEdit; Name = $script:FileEditLinuxX64; Hash = $script:EditLinuxX64Sha256; Sidecar = '' },
                     @{ Dir = $script:DirTmux; Name = $script:FileTmuxLinuxX64; Hash = $script:TmuxLinuxX64Sha256; Sidecar = '' },
@@ -3455,7 +3455,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'TERMINAL TOOLS \(CMATRIX, BUBBLEWRAP\)'
             $rootText | Should -Match 'not on a 64-bit Windows PE'
             $rootText | Should -Not -Match 'a Windows PE use 7za'
-            $rootText | Should -Match 'static x86_64 BusyBox'
+            $rootText | Should -Match 'static BusyBox \(x86_64 or aarch64\)'
             $rootText | Should -Match '7za from content\\04-etc\\7zip\\'
             $rootText | Should -Match 'see content\\04-etc\\curl\\README\.txt'
             $rootText | Should -Match 'CHECKSUMS'
@@ -3604,11 +3604,14 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
+            $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxArm64) | Should -BeTrue
+            $contentText.Contains($script:FileBusyboxSums) | Should -BeTrue
             $curlText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirCurl) $script:FileReadme))
             $curlText | Should -Match 'Package:\s+static cURL for Windows and Linux'
             $curlText.Contains($script:FileCurlWinX64) | Should -BeTrue
             $busyboxText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirBusybox) $script:FileReadme))
-            $busyboxText | Should -Match 'Package:\s+BusyBox \(static, Linux x64\)'
+            $busyboxText | Should -Match 'Package:\s+BusyBox \(static, Linux x64 and arm64\)'
+            $busyboxText.Contains($script:FileBusyboxLinuxArm64) | Should -BeTrue
             $busyboxText.Contains($script:FileBusyboxLinuxX64) | Should -BeTrue
             $contentText.Contains('04-etc\edit\' + $script:FileEditWindows) | Should -BeTrue
             $contentText.Contains('04-etc\edit\' + $script:FileEditLinuxX64) | Should -BeTrue
