@@ -13428,7 +13428,8 @@ function Install-AiSkills {
     }
 
     # Writes the ownership marker recording which remote and branch the
-    # cached clone holds.
+    # cached clone holds, plus the validated HEAD commit when known. A marker
+    # without a commit still proves ownership but never serves offline.
     function Write-CacheMarker {
         param(
             [Parameter(Mandatory = $true)]
@@ -13436,10 +13437,12 @@ function Install-AiSkills {
             [Parameter(Mandatory = $true)]
             [string]$TargetRepoUrl,
             [Parameter(Mandatory = $true)]
-            [string]$TargetBranch
+            [string]$TargetBranch,
+            [string]$Commit
         )
 
         $text = "Install-AiSkills cache clone`nrepoUrl=$TargetRepoUrl`nbranch=$TargetBranch`n"
+        if ($Commit) { $text += "commit=$Commit`n" }
         [IO.File]::WriteAllText((Join-Path $RepoDir $cacheMarkerRelPath), $text, [Text.UTF8Encoding]::new($false))
     }
 
@@ -13457,14 +13460,28 @@ function Install-AiSkills {
         }
         if (Test-Path -LiteralPath $marker -PathType Leaf) {
             $lines = [IO.File]::ReadAllLines($marker)
-            if ($lines.Count -eq 3 -and $lines[0] -ceq 'Install-AiSkills cache clone' -and
-                $lines[1] -cmatch '^repoUrl=.+' -and $lines[2] -cmatch '^branch=.+') {
-                return @{ RepoUrl = $lines[1].Substring(8); Branch = $lines[2].Substring(7) }
+            # Legacy three-line markers (no commit) remain valid ownership.
+            if (($lines.Count -in @(3, 4)) -and $lines[0] -ceq 'Install-AiSkills cache clone' -and
+                $lines[1] -cmatch '^repoUrl=.+' -and $lines[2] -cmatch '^branch=.+' -and
+                ($lines.Count -eq 3 -or $lines[3] -cmatch '^commit=[0-9a-f]{40}$')) {
+                $commit = if ($lines.Count -eq 4) { $lines[3].Substring(7) } else { $null }
+                return @{ RepoUrl = $lines[1].Substring(8); Branch = $lines[2].Substring(7); Commit = $commit }
             }
         }
         if (@(Get-ChildItem -LiteralPath $RepoDir -Force -ErrorAction Stop).Count -gt 0) {
             throw "Refusing to modify '$RepoDir': missing or invalid Install-AiSkills cache marker ($cacheMarkerRelPath). Choose another -CacheDir."
         }
+    }
+
+    # Returns the lowercase HEAD commit SHA of a repository, or $null.
+    function Get-RepoHeadCommit {
+        param([Parameter(Mandatory = $true)][string]$RepoDir)
+
+        $head = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'rev-parse', '--verify', 'HEAD')
+        if ($head.ExitCode -eq 0 -and $head.Output.Count -gt 0 -and $head.Output[0].Trim() -match '^[0-9a-fA-F]{40}$') {
+            return $head.Output[0].Trim().ToLowerInvariant()
+        }
+        return $null
     }
 
     # Normalizes sparse-checkout paths to sorted unique forward-slash entries.
@@ -13526,6 +13543,29 @@ function Install-AiSkills {
         return ($status.ExitCode -eq 0 -and $status.Output.Count -eq 0)
     }
 
+    # Decides whether an owned cache may serve TargetBranch without the remote:
+    # the marker must name that branch and the commit it validated, and HEAD
+    # must still be that commit (an interrupted branch switch never matches).
+    function Test-OfflineCacheUsable {
+        param(
+            [Parameter(Mandatory = $true)]
+            [string]$RepoDir,
+            [Parameter(Mandatory = $true)]
+            [string]$TargetBranch,
+            [Parameter(Mandatory = $true)]
+            [string[]]$DesiredPaths
+        )
+
+        $current = Read-CacheMarker -RepoDir $RepoDir
+        if (-not $current -or $current.Branch -cne $TargetBranch -or -not $current.Commit) { return $false }
+        $head = Get-RepoHeadCommit -RepoDir $RepoDir
+        if ($head -cne $current.Commit) {
+            Write-Warning "Cached clone '$RepoDir' HEAD does not match its validated commit; not using it offline."
+            return $false
+        }
+        return ((Set-RepoSparsePaths -RepoDir $RepoDir -DesiredPaths $DesiredPaths) -and (Repair-CachedWorkTree -RepoDir $RepoDir))
+    }
+
     # Clones or updates a shallow, blobless, narrowed sparse repository at tip.
     # Reuses an owned cached clone without fetching when HEAD matches remote
     # tip. Fresh clones are made in a sibling staging directory and swapped in
@@ -13580,24 +13620,22 @@ function Install-AiSkills {
         }
 
         if ($reusable) {
-            $local = Invoke-GitCommand -Arguments @('-C', $repoDir, 'rev-parse', 'HEAD')
-            $localSha = if ($local.ExitCode -eq 0 -and $local.Output.Count -gt 0) { $local.Output[0].Trim().ToLowerInvariant() } else { $null }
+            $localSha = Get-RepoHeadCommit -RepoDir $repoDir
             $remoteSha = Get-RemoteTipCommit -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
 
             if (-not $remoteSha) {
                 # Remote unreachable: keep the existing cache (only if it holds
                 # the requested branch) instead of attempting a clone that
                 # would fail the same way.
-                if (($marker.Branch -ceq $TargetBranch) -and
-                    (Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
+                if (Test-OfflineCacheUsable -RepoDir $repoDir -TargetBranch $TargetBranch -DesiredPaths $desiredPaths) {
                     Write-Warning "Could not reach $TargetRepoUrl for '$Name'; using the existing cached clone."
                     return $repoDir
                 }
             }
             elseif ($localSha -ceq $remoteSha) {
                 if ((Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
-                    if ($marker.Branch -cne $TargetBranch) {
-                        Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
+                    if ($marker.Branch -cne $TargetBranch -or $marker.Commit -cne $localSha) {
+                        Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch -Commit $localSha
                     }
                     Write-Host "[cache] Reused '$Name' at $($remoteSha.Substring(0, 7))."
                     return $repoDir
@@ -13606,6 +13644,9 @@ function Install-AiSkills {
             }
             else {
                 Write-Verbose "Updating cached shallow repo '$Name' ($TargetBranch) from $TargetRepoUrl"
+                # The marker keeps the previous commit until the update is
+                # validated; an interrupted fetch/reset leaves HEAD differing
+                # from it, so Test-OfflineCacheUsable refuses that state.
                 $fetch = Invoke-GitCommand -ShowOutput -Arguments @('-C', $repoDir, 'fetch', '--depth', '1', '--no-tags', 'origin', $TargetBranch)
                 $updateOk = ($fetch.ExitCode -eq 0)
                 if ($updateOk) {
@@ -13620,7 +13661,11 @@ function Install-AiSkills {
                     $updateOk = ($clean.ExitCode -eq 0) -and (Repair-CachedWorkTree -RepoDir $repoDir)
                 }
                 if ($updateOk) {
-                    Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
+                    $newHead = Get-RepoHeadCommit -RepoDir $repoDir
+                    $updateOk = [bool]$newHead
+                }
+                if ($updateOk) {
+                    Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch -Commit $newHead
                     return $repoDir
                 }
                 Write-Warning "Cached clone for '$Name' failed to update; re-cloning into a staging directory."
@@ -13644,7 +13689,11 @@ function Install-AiSkills {
             if (-not (Set-RepoSparsePaths -RepoDir $staging -DesiredPaths $desiredPaths)) {
                 throw "git sparse-checkout failed for source '$Name'"
             }
-            Write-CacheMarker -RepoDir $staging -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
+            $stagedHead = Get-RepoHeadCommit -RepoDir $staging
+            if (-not $stagedHead) {
+                throw "git rev-parse HEAD failed for source '$Name'"
+            }
+            Write-CacheMarker -RepoDir $staging -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch -Commit $stagedHead
         }
         catch {
             $cloneError = $_
@@ -13652,9 +13701,7 @@ function Install-AiSkills {
             if (Test-Path -LiteralPath $staging) {
                 Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
             }
-            if ($reusable -and
-                ($marker.Branch -ceq $TargetBranch) -and
-                (Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
+            if ($reusable -and (Test-OfflineCacheUsable -RepoDir $repoDir -TargetBranch $TargetBranch -DesiredPaths $desiredPaths)) {
                 Write-Warning "Could not refresh '$Name' from ${TargetRepoUrl}: $($cloneError.Exception.Message); using the existing cached clone."
                 return $repoDir
             }

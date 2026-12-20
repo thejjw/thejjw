@@ -907,6 +907,25 @@ Describe 'Install-AiSkills' {
         Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate\SKILL.md') | Should -Be '# herdr-orchestrate v2'
     }
 
+    It 'fails offline for a different branch and keeps the existing cache' {
+        $repo = New-FixtureCopy
+        $null = & git -C $repo branch other 2>&1
+        Install-AiSkills -RepoUrl $repo -Branch main
+        $clone = Join-Path (Get-TestCacheRoot) 'thejjw'
+        $markerPath = Join-Path $clone '.git\aiskills-cache-owner'
+        $headBefore = @(& git -C $clone rev-parse HEAD)[0]
+        $markerBefore = [IO.File]::ReadAllText($markerPath)
+        Move-Item -LiteralPath $repo -Destination "$repo-offline"
+
+        { Install-AiSkills -RepoUrl $repo -Branch other } | Should -Throw '*git clone failed*'
+
+        @(& git -C $clone rev-parse HEAD)[0] | Should -Be $headBefore
+        [IO.File]::ReadAllText($markerPath) | Should -BeExactly $markerBefore
+        $markerBefore | Should -Match "(?m)^branch=main$"
+        Test-Path -LiteralPath (Join-Path $clone 'ai-skills\deep-research\SKILL.md') | Should -BeTrue
+        @(Get-ChildItem -LiteralPath (Get-TestCacheRoot) | Where-Object { $_.Name -like 'thejjw.*' }).Count | Should -Be 0
+    }
+
     It 'retries an IOException wrapped in MethodInvocationException' {
         $retryAst = $runInstallerAst.Find({
             param($node)
@@ -1016,5 +1035,33 @@ Describe 'Install-AiSkills' {
         ([IO.File]::GetAttributes($installed) -band [IO.FileAttributes]::ReparsePoint) | Should -Be 0
         # PowerShell piping appends a newline to the link target blob.
         [IO.File]::ReadAllText($installed).TrimEnd() | Should -BeExactly '../../outside-secret'
+    }
+
+    It 'refuses an offline cache whose HEAD no longer matches its marker' {
+        $repo = New-FixtureCopy
+        $null = & git -C $repo checkout -q -b feature 2>&1
+        Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\deep-research\SKILL.md' -Value '# deep-research feature'
+        $null = & git -C $repo checkout -q main 2>&1
+        Install-AiSkills -RepoUrl $repo -Branch main
+        $clone = Join-Path (Get-TestCacheRoot) 'thejjw'
+        (Get-Content -LiteralPath (Join-Path $clone '.git\aiskills-cache-owner')) -join "`n" |
+            Should -Match ("(?m)^commit=" + @(& git -C $clone rev-parse HEAD)[0] + '$')
+
+        # Simulate a branch switch interrupted after reset but before the marker write.
+        $null = & git -C $clone fetch -q --depth 1 origin feature 2>&1
+        $null = & git -C $clone reset -q --hard FETCH_HEAD 2>&1
+        Get-Content -LiteralPath (Join-Path $clone 'ai-skills\deep-research\SKILL.md') | Should -Be '# deep-research feature'
+        Move-Item -LiteralPath $repo -Destination "$repo-offline"
+        Remove-Item -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\deep-research') -Recurse -Force
+        Remove-Item -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research') -Recurse -Force
+
+        $warnings = @()
+        $caught = $null
+        try { Install-AiSkills -RepoUrl $repo -Branch main -WarningVariable warnings } catch { $caught = $_ }
+        $caught | Should -Match 'git clone failed'
+
+        ($warnings -join "`n") | Should -Match 'does not match its validated commit'
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\deep-research') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research') | Should -BeFalse
     }
 }
