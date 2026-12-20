@@ -29,8 +29,8 @@ for `claude` and `codex`, its unconfigured default reasoning effort) in
 `harnesses/*.md`, so sessions mostly ignore saved local choices; the harness
 notes list what still applies. If a pinned model is unavailable or renamed
 on a machine, follow the fallback notes in `harnesses/<harness>.md` (launch
-directly with the fallback command, or update the harness file and rerun the
-installer).
+directly with the fallback command where the notes give one, or update the
+harness file and rerun the installer).
 
     hc run --bg --json --name <n> --cwd <dir> <harness>-<role> "<task>"
 
@@ -117,9 +117,9 @@ lands, or a launch misbehaves:
   anything it contradicts.
 - Check flags with `<harness> --help`, agy slugs with `agy models`, and
   Codex slugs and default effort with `codex debug models`. For effort
-  defaults, check `agy --model <base> -p /model` (or Antigravity's models
-  docs, plus `agy changelog` for the fallback rule) and Claude's model
-  configuration reference. Note new startup prompts or popups in the
-  harness file.
+  defaults, run `agy --model <base> -p /effort` (the live default can differ
+  from the models docs; `agy changelog` has the fallback rule) and check
+  Claude's model configuration reference. Note new startup prompts or popups
+  in the harness file.
 - Rerun the installer on each machine; it updates only the templates it manages.
 - Record what you verified and when in the harness file's notes.

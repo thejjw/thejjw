@@ -16,7 +16,7 @@ OpenAI Codex CLI, interactive.
   policies). The catalog lists no floating alias for Astra. Check current
   slugs and `default_reasoning_level` with `codex debug models` (verified
   2026-12, codex-cli 0.179.0). `-c`/`--config` triggers a non-blocking
-  startup warning (`f2`: `-c/--config is deprecated for model_reasoning_effort`)
+  startup warning (`-c/--config is deprecated for model_reasoning_effort`)
   while still overriding saved `config.toml` values, so re-verify on upgrades.
 - Fallback if Astra is unavailable or fails: use the latest Sol model with its
   unconfigured default reasoning level from `codex debug models` (currently
@@ -29,5 +29,5 @@ OpenAI Codex CLI, interactive.
 - Seasonal popups (e.g. "2026 Codex Recap"): if the input box is empty,
   `esc` dismisses them. If the pasted first message is already sitting in
   the input box (`first_message.sent: true, started: false`), focus is in
-  the composer so `esc` does not dismiss the popup; `hc keys <n> enter`
+  the composer, so `esc` does not dismiss the popup; `hc keys <n> enter`
   submits the task and clears it (tested 2026-12, Windows).

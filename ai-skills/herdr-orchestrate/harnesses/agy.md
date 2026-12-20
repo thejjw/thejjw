@@ -23,8 +23,8 @@ Google Antigravity CLI, interactive.
 - First run in a new folder: "Do you trust the contents of this project?" with
   "Yes, I trust this folder" preselected; it blocks the first message.
 - Release announcements (e.g. "Introducing Gemini Helium") may appear on
-  startup; template `first_message` still started cleanly, and `esc`
-  dismisses them if needed (tested 2026-12, Windows).
+  startup; a template launch still sent and started the task, and `esc`
+  dismisses the announcement if needed (tested 2026-12, Windows).
 - The status bar may say "Plan mode"; it still edits and commits.
 - Direct launch without a template: use `-i`/`--prompt-interactive` (or start
   plain and `hc send`), not a positional prompt.
