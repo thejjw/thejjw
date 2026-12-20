@@ -23,7 +23,13 @@ cannot know.
 `verify` and `critic` (read-only, web search allowed), `test-writer` (tests
 only). The codex, claude and agy commands turn approval prompts off by
 design, so agents can work unattended on the task the user gave; use the
-templates for that work. Read-only is an instruction, not a sandbox.
+templates for that work. Read-only is an instruction, not a sandbox. The
+`agy`, `claude` and `codex` templates also pin their preferred model and
+unconfigured default reasoning effort in `harnesses/*.md` so sessions do not
+inherit unrelated local defaults. If a pinned model is unavailable or renamed
+on a machine, follow the fallback order in `harnesses/<harness>.md` (launch
+directly with the fallback command, or update the harness file and rerun the
+installer).
 
     hc run --bg --json --name <n> --cwd <dir> <harness>-<role> "<task>"
 
@@ -106,7 +112,9 @@ lands, or a launch misbehaves:
 
 - Re-read `hc --skill`; drop anything here that Herdr now covers and fix
   anything it contradicts.
-- Check the flags in `harnesses/*.md` against `<harness> --help`, and note
-  new startup prompts or popups in the harness file's notes.
+- Check the flags, pinned model slugs and default reasoning levels in
+  `harnesses/*.md` against `<harness> --help` (plus `agy models` and
+  `codex debug models`), and note new startup prompts or popups in the harness
+  file's notes.
 - Rerun the installer on each machine; it updates only the templates it manages.
 - Record what you verified and when in the harness file's notes.
