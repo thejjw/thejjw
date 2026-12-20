@@ -41,7 +41,7 @@ picks it up for new terminals without a restart.
 
 ## 3. Startup prompts
 
-Check `first_message` in the `hc run` result. If `sent` is false, or `started`
+Check `first_message` in `hc run --json` (or `hc get <n>`). If `sent` is false, or `started`
 stays false, `hc read <n>` and handle what is on screen:
 
 - Folder trust or working-directory prompts, in any harness, for the `--cwd`
@@ -61,10 +61,13 @@ the template body (the template file below its header, in
 `~/.config/herdr-core/templates` elsewhere), a blank line, then the task, as
 one `hc send <n> "<text>"`. Read the screen first; it may have arrived.
 
-If a harness cannot start from a template on a machine, start it directly
-with the `command` from its harness file plus the task as an argument. Print
-modes such as `codex exec` are a last resort: they cannot be watched or
-steered.
+If a harness cannot start from a template on a machine, start its `command`
+directly with no task argument (`hc run --bg --name <n> --cwd <dir>
+<command>`), wait for readiness (`hc wait <n>`), handle any startup prompt,
+and `hc send <n>` the role instructions and task (not every harness takes a
+positional prompt: `opencode` treats a positional argument as a directory
+and `agy` uses `-i`). Print modes such as `codex exec` are a last resort:
+they cannot be watched or steered.
 
 ## 4. Several agents changing one repo
 
