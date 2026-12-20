@@ -931,6 +931,56 @@ Describe 'Install-AiSkills' {
         @(Get-ChildItem -LiteralPath (Get-TestCacheRoot) | Where-Object { $_.Name -like 'thejjw.*' }).Count | Should -Be 0
     }
 
+    It 'refuses a junction at the cache <Label>' -TestCases @(
+        @{ Label = 'repository directory'; LinkRelPath = 'thejjw' }
+        @{ Label = '.git directory'; LinkRelPath = 'thejjw\.git' }
+    ) {
+        param($Label, $LinkRelPath)
+        $target = Join-Path $TestDrive ('junction-target-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $target -Force
+        Set-Content -LiteralPath (Join-Path $target 'keep.txt') -Value 'keep'
+        $cacheDir = Join-Path $TestDrive ('jcache-' + [guid]::NewGuid().ToString('N'))
+        $link = Join-Path $cacheDir $LinkRelPath
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $link) -Force
+        $null = New-Item -ItemType Junction -Path $link -Target $target
+        try {
+            { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -CacheDir $cacheDir } | Should -Throw '*linked cache path*'
+        }
+        finally {
+            # Deletes only the link, never the target's contents.
+            [IO.Directory]::Delete($link)
+        }
+
+        @(Get-ChildItem -LiteralPath $target -Force).Name | Should -Be 'keep.txt'
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills') | Should -BeFalse
+    }
+
+    It 'tolerates real git stderr under ErrorActionPreference Stop' {
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+        Move-Item -LiteralPath $repo -Destination "$repo-offline"
+        $_AiSkillsInternal.ExternalSources = @(
+            @{
+                Name    = 'missing-remote'
+                RepoUrl = (Join-Path $TestDrive 'no-such-repo')
+                Branch  = 'main'
+                Skills  = @('anything')
+            }
+        )
+
+        $script:stopWarnings = @()
+        & {
+            $ErrorActionPreference = 'Stop'
+            Install-AiSkills -RepoUrl $repo -Branch main -Force -WarningVariable w
+            $script:stopWarnings = @($w)
+        }
+
+        $text = $script:stopWarnings -join "`n"
+        $text | Should -Match 'existing cached clone'
+        $text | Should -Match "missing-remote' unavailable"
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+    }
+
     It 'retries an IOException wrapped in MethodInvocationException' {
         $retryAst = $runInstallerAst.Find({
             param($node)
