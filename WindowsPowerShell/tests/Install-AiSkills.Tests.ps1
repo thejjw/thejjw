@@ -516,7 +516,11 @@ Describe 'Install-AiSkills' {
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
 
-    It 'refuses an OpenCode config nested deeper than ConvertTo-Json can write and leaves it untouched' {
+    It 'refuses an OpenCode config nested deeper than ConvertTo-Json can write and leaves it untouched (<Format>)' -TestCases @(
+        @{ Format = 'V1' }
+        @{ Format = 'V2' }
+    ) {
+        param($Format)
         $configDir = Join-Path $env:USERPROFILE '.config\opencode'
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
@@ -527,6 +531,7 @@ Describe 'Install-AiSkills' {
         $deep = [pscustomobject]@{ leaf = 'deepest-value' }
         for ($i = 0; $i -lt 105; $i++) { $deep = [pscustomobject]@{ n = $deep } }
         $script:deepConfig = [pscustomobject]@{ deep = $deep }
+        if ($Format -eq 'V2') { $script:deepConfig | Add-Member -NotePropertyName permissions -NotePropertyValue @() }
         $script:convertFromJsonCommand = Get-Command ConvertFrom-Json -CommandType Cmdlet
         Mock ConvertFrom-Json {
             param($InputObject)
@@ -2028,7 +2033,38 @@ Describe 'Install-AiSkills' {
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
 
+    It 'appends only the last denied skill to mixed V2 JSONC and backs up the comments' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.jsonc'
+        $jsonc = @'
+{
+  // Other skills inherit the legacy allow.
+  "permission": "allow",
+  "permissions": [
+    {"action":"skill","resource":"deep-*","effect":"allow"},
+    {"action":"s?ill","resource":"deep-research","effect":"deny"}
+  ]
+}
+'@
+        [IO.File]::WriteAllText($configPath, $jsonc, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $after = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
+        $after.permission | Should -BeExactly 'allow'
+        $after.permissions.Count | Should -Be 3
+        $after.permissions[2].resource | Should -BeExactly 'deep-research'
+        $after.permissions[2].effect | Should -BeExactly 'allow'
+        $backups = @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.jsonc.backup-*')
+        $backups.Count | Should -Be 1
+        [IO.File]::ReadAllText($backups[0].FullName) | Should -BeExactly $jsonc
+    }
+
     It 'refuses a malformed V2 permissions value (<Label>) and leaves the config untouched' -TestCases @(
+        @{ Label = 'null'; Text = '{"permissions":null}' }
+        @{ Label = 'wrong array key case'; Text = '{"Permissions":[]}' }
+        @{ Label = 'wrong field case'; Text = '{"permissions":[{"Action":"skill","resource":"*","effect":"deny"}]}' }
         @{ Label = 'string'; Text = '{"permissions":"deny"}' }
         @{ Label = 'object'; Text = '{"permissions":{"action":"skill","resource":"*","effect":"deny"}}' }
         @{ Label = 'scalar element'; Text = '{"permissions":["deny"]}' }

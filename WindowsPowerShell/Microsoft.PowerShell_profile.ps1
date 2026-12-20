@@ -14341,15 +14341,19 @@ function Install-AiSkills {
         # there and leave permission untouched, so every other skill keeps
         # its exact effective rules.
         $permissionsProp = $config.PSObject.Properties['permissions']
-        if ($permissionsProp -and $null -ne $permissionsProp.Value) {
+        if ($permissionsProp) {
             $v2Rules = $permissionsProp.Value
-            $valid = ($v2Rules -is [System.Collections.IList]) -and ($v2Rules -isnot [string])
+            # PowerShell property lookup ignores case, JSON keys do not.
+            $valid = ($permissionsProp.Name -ceq 'permissions') -and ($v2Rules -is [System.Collections.IList])
             if ($valid) {
                 foreach ($rule in $v2Rules) {
                     if ($rule -isnot [pscustomobject]) { $valid = $false; break }
                     foreach ($field in 'action', 'resource', 'effect') {
                         $fieldProp = $rule.PSObject.Properties[$field]
-                        if (-not $fieldProp -or $fieldProp.Value -isnot [string]) { $valid = $false }
+                        if (-not $fieldProp -or $fieldProp.Name -cne $field -or $fieldProp.Value -isnot [string]) {
+                            $valid = $false
+                            break
+                        }
                     }
                     if (-not $valid) { break }
                 }
