@@ -906,4 +906,38 @@ Describe 'Install-AiSkills' {
         $config.permission.skill.PSObject.Properties['codebase-docs'] | Should -BeNullOrEmpty
         Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate\SKILL.md') | Should -Be '# herdr-orchestrate v2'
     }
+
+    It 'ignores an inherited GIT_DIR and GIT_WORK_TREE' {
+        $repo = New-FixtureCopy
+        $other = New-FixtureCopy
+        $otherHead = @(& git -C $other rev-parse HEAD)[0]
+        $otherConfig = [IO.File]::ReadAllText((Join-Path $other '.git\config'))
+        $savedDir = $env:GIT_DIR
+        $savedTree = $env:GIT_WORK_TREE
+        $env:GIT_DIR = Join-Path $other '.git'
+        $env:GIT_WORK_TREE = $other
+        try {
+            Install-AiSkills -RepoUrl $repo -Branch main
+            # The fixture helper's own git calls must not see the variables.
+            $env:GIT_DIR = $savedDir
+            $env:GIT_WORK_TREE = $savedTree
+            Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\deep-research\payload.txt' -Value 'second'
+            $env:GIT_DIR = Join-Path $other '.git'
+            $env:GIT_WORK_TREE = $other
+            Install-AiSkills -RepoUrl $repo -Branch main
+            $env:GIT_DIR | Should -Be (Join-Path $other '.git')
+            $env:GIT_WORK_TREE | Should -Be $other
+        }
+        finally {
+            $env:GIT_DIR = $savedDir
+            $env:GIT_WORK_TREE = $savedTree
+        }
+
+        @(& git -C $other rev-parse HEAD)[0] | Should -Be $otherHead
+        [IO.File]::ReadAllText((Join-Path $other '.git\config')) | Should -BeExactly $otherConfig
+        Test-Path -LiteralPath (Join-Path $other '.git\aiskills-cache-owner') | Should -BeFalse
+        @(& git -C $other status --porcelain) | Should -BeNullOrEmpty
+        Test-Path -LiteralPath (Join-Path (Get-TestCacheRoot) 'thejjw\.git\aiskills-cache-owner') | Should -BeTrue
+        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\payload.txt') | Should -Be 'second'
+    }
 }

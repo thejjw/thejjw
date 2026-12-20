@@ -13224,6 +13224,19 @@ function Install-AiSkills {
     # Lives inside .git so `git clean -fdx` and `git status` never see it.
     $cacheMarkerRelPath = '.git\aiskills-cache-owner'
     $receiptName = '.aiskills-receipt.json'
+    # Repository-local Git variables cleared around each git call; Names is
+    # resolved from `git rev-parse --local-env-vars` on first use.
+    $gitEnvState = @{
+        Names    = $null
+        Fallback = @(
+            'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+            'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE',
+            'GIT_PREFIX', 'GIT_SUPER_PREFIX', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS',
+            'GIT_CONFIG_COUNT', 'GIT_GRAFT_FILE', 'GIT_IMPLICIT_WORK_TREE',
+            'GIT_INTERNAL_SUPER_PREFIX', 'GIT_NO_REPLACE_OBJECTS', 'GIT_REPLACE_REF_BASE',
+            'GIT_SHALLOW_FILE'
+        )
+    }
 
     $openCodeClaudeSkills = @($_AiSkillsInternal.OpenCodeClaudeSkills)
     $antigravitySharedSkills = @($_AiSkillsInternal.AntigravitySharedSkills)
@@ -13325,6 +13338,9 @@ function Install-AiSkills {
     # a terminating NativeCommandError under a caller's -ErrorAction Stop
     # (Windows PowerShell 5.1); callers must inspect ExitCode instead.
     # -ShowOutput streams stdout to the host instead of capturing it.
+    # Repository-local Git environment variables (GIT_DIR, GIT_WORK_TREE, ...)
+    # inherited from the caller are cleared for the child process and restored
+    # afterwards, so they can never redirect cache operations to another repo.
     function Invoke-GitCommand {
         param(
             [Parameter(Mandatory = $true)]
@@ -13333,15 +13349,45 @@ function Install-AiSkills {
         )
 
         $ErrorActionPreference = 'Continue'
-        $lines = @()
-        if ($ShowOutput) {
-            & git @Arguments | Out-Host
+        if ($null -eq $gitEnvState.Names) {
+            # Resolve once per run; the static list covers a failing query.
+            $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($n in $gitEnvState.Fallback) { $null = $names.Add($n) }
+            $saved = @{}
+            foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+            try {
+                foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
+                foreach ($n in @(& git rev-parse --local-env-vars 2>$null)) {
+                    if ("$n" -match '^GIT_[A-Z_]+$') { $null = $names.Add("$n") }
+                }
+            }
+            finally {
+                foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n], 'Process') }
+            }
+            $gitEnvState.Names = @($names)
         }
-        else {
-            $lines = @(& git @Arguments 2>$null)
+
+        $savedEnv = @{}
+        foreach ($n in $gitEnvState.Names) {
+            $savedEnv[$n] = [Environment]::GetEnvironmentVariable($n, 'Process')
+        }
+        try {
+            foreach ($n in $gitEnvState.Names) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
+            $gitArgs = $Arguments
+            $lines = @()
+            if ($ShowOutput) {
+                & git @gitArgs | Out-Host
+            }
+            else {
+                $lines = @(& git @gitArgs 2>$null)
+            }
+            $exitCode = $LASTEXITCODE
+        }
+        finally {
+            foreach ($n in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($n, $savedEnv[$n], 'Process') }
         }
         return [pscustomobject]@{
-            ExitCode = $LASTEXITCODE
+            ExitCode = $exitCode
             Output   = @($lines | ForEach-Object { [string]$_ })
         }
     }
