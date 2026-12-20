@@ -3524,37 +3524,42 @@ function Get-AAA {
     Tip: you can add the function declaration to $PROFILE then call it on future shell sessions with ease
     (note that script execution policy should allow local script execution at least, i.e. RemoteSigned)
 #>
+    [CmdletBinding()]
     param (
-        $Repeat = 1
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$Repeat = 1
     )
 
     # Fetch word lists once per session; subsequent calls reuse the cached $Global:getAAA
-    try {
-        if ($null -eq $Global:getAAA) {
-            $Global:getAAA = @{
-                ganm = (Invoke-WebRequest2 https://raw.githubusercontent.com/thejjw/thejjw/main/animals -UseBasicParsing -ErrorAction Stop | Select-Object -ExpandProperty Content).Trim() -split "`n"
-                gadj = (Invoke-WebRequest2 https://raw.githubusercontent.com/thejjw/thejjw/main/adjectives -UseBasicParsing -ErrorAction Stop | Select-Object -ExpandProperty Content).Trim() -split "`n"
+    if ($null -eq $Global:getAAA) {
+        try {
+            # Split on CRLF or LF and drop blanks so no word carries a stray "`r".
+            $words = @{}
+            foreach ($list in @('animals', 'adjectives')) {
+                $content = Invoke-WebRequest2 "https://raw.githubusercontent.com/thejjw/thejjw/main/$list" -UseBasicParsing -ErrorAction Stop |
+                    Select-Object -ExpandProperty Content
+                $words[$list] = @(([string]$content -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) |
+                    Select-Object -Unique)
             }
+        } catch {
+            Write-Error "Failed to retrieve words for Get-AAA: $_"
+            return
         }
-    } catch {
-        Write-Error "Failed to retrieve words for Get-AAA: $_"
-        return
+        # Each name needs two distinct adjectives and one animal.
+        if ($words['adjectives'].Count -lt 2 -or $words['animals'].Count -lt 1) {
+            Write-Error 'Get-AAA word lists are incomplete (need at least two adjectives and one animal).'
+            return
+        }
+        # Cache only validated lists so a bad fetch is retried on the next call.
+        $Global:getAAA = @{ ganm = $words['animals']; gadj = $words['adjectives'] }
     }
-    
-    # HashSet guarantees two distinct adjectives per iteration without a retry loop
+
     $result = [System.Collections.Generic.List[string]]::new()
     for ($i = 0; $i -lt $Repeat; $i++) {
-        $adjs = New-Object System.Collections.Generic.HashSet[string]
-        while ($adjs.Count -ne 2) {
-            $adjs.Add($Global:getAAA.gadj.Get((Get-Random) % $Global:getAAA.gadj.Count)) | Out-Null
-        }
-        
-        $adjsarr = [System.Collections.Generic.List[string]]::new()
-        foreach ($adj in $adjs) {
-            $adjsarr.Add(([string]$adj).Trim())
-        }
-        $adjsarr.Add($Global:getAAA.ganm.Get((Get-Random) % $Global:getAAA.ganm.Count))
-        $result.Add(($adjsarr -join "-"))
+        # Two distinct adjectives, then one animal
+        $adjs = @(Get-Random -InputObject $Global:getAAA.gadj -Count 2)
+        $animal = Get-Random -InputObject $Global:getAAA.ganm
+        $result.Add(($adjs + $animal) -join '-')
     }
     return $result.ToArray()
 }
