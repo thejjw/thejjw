@@ -1,6 +1,21 @@
+BeforeDiscovery {
+    # Git for Windows' sh runs the POSIX installer for the parity tests.
+    function Find-Sh {
+        $cmd = Get-Command sh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { return $cmd.Source }
+        $git = Join-Path $env:ProgramFiles 'Git\bin\sh.exe'
+        if (Test-Path -LiteralPath $git) { return $git }
+        $null
+    }
+    $script:noSh = -not (Find-Sh)
+}
+
 BeforeAll {
     $script:installer = Join-Path $PSScriptRoot '..\..\ai-skills\herdr-orchestrate\scripts\Install-HerdrTemplates.ps1'
+    $script:shInstaller = Join-Path $PSScriptRoot '..\..\ai-skills\herdr-orchestrate\scripts\install-herdr-templates.sh'
     $script:realSources = Join-Path $PSScriptRoot '..\..\ai-skills\herdr-orchestrate'
+    $script:sh = Get-Command sh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+    if (-not $script:sh) { $script:sh = Join-Path $env:ProgramFiles 'Git\bin\sh.exe' }
 
     # Writes a small source tree: one installed harness (probe cmd), one missing.
     function New-Sources([string]$Root) {
@@ -16,6 +31,31 @@ BeforeAll {
         $params = @{ SourceRoot = $script:src; Destination = $script:dest; WarningAction = 'SilentlyContinue' }
         foreach ($k in $Extra.Keys) { $params[$k] = $Extra[$k] }
         @(& $script:installer @params)
+    }
+
+    # Runs install-herdr-templates.sh; returns its output lines, throws on failure.
+    function Invoke-ShInstaller([string]$Source, [string]$Destination, [string[]]$Extra = @()) {
+        $shArgs = @(($script:shInstaller -replace '\\', '/'), '--source', ($Source -replace '\\', '/'), '--dest', ($Destination -replace '\\', '/')) + $Extra
+        $out = @(& $script:sh @shArgs 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { throw "sh installer failed ($LASTEXITCODE): $($out -join "`n")" }
+        $out
+    }
+
+    # Source files that exercise the parsing rules: BOM, CRLF, duplicate and
+    # mixed-case keys, empty and padded values, indented and empty bodies,
+    # backslashes, printf directives and non-ASCII text.
+    function New-TrickySources([string]$Root) {
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $Root 'harnesses'), (Join-Path $Root 'roles')
+        $bom = New-Object Text.UTF8Encoding $true
+        $plain = New-Object Text.UTF8Encoding $false
+        $uml = [string][char]0x00FC
+        [IO.File]::WriteAllText((Join-Path $Root 'harnesses\tricky.md'), ("---`r`nharness: tricky`r`ncommand: run-it --dir 'C:\new\table' %s`r`nCommand: wrong`r`ncommand: second`r`npaste_gap_ms:`r`nstop: `t ctrl+c `t`r`n---`r`nnotes`r`n"), $bom)
+        [IO.File]::WriteAllText((Join-Path $Root 'harnesses\plain.md'), "---`nprobe: no-such-agent-xyz`ncommand: plain`n---`n", $plain)
+        [IO.File]::WriteAllText((Join-Path $Root 'roles\odd.md'), "---`ndescription: back\slash %d Gr${uml}e`nedits: no`n---`n`n  `n    indented first`n`tline\n`n`nlast line  `n `n`n", $plain)
+        [IO.File]::WriteAllText((Join-Path $Root 'roles\empty.md'), "---`ndescription: header only`nedits: no`n---`n`n", $plain)
+        [IO.File]::WriteAllText((Join-Path $Root 'roles\bare.md'), "No header here.`n", $bom)
+        [IO.File]::WriteAllText((Join-Path $Root 'roles\caps.md'), "---`nDescription: ignored`nEdits: no`n---`nCaps body.`n", $plain)
+        [IO.File]::WriteAllText((Join-Path $Root 'roles\_read-only.md'), "Shared rules.`r`n`r`n", $bom)
     }
 }
 
@@ -103,6 +143,56 @@ Describe 'Install-HerdrTemplates' {
     It 'changes nothing with -WhatIf' {
         $null = Invoke-Installer @{ WhatIf = $true }
         Test-Path $script:dest | Should -BeFalse
+    }
+
+    It 'treats header keys case-sensitively, keeps the first duplicate and trims only blank lines' {
+        New-TrickySources $script:src
+        $null = Invoke-Installer @{ IncludeMissing = $true }
+        $read = { param($n) [IO.File]::ReadAllText((Join-Path $script:dest "$n.md")) }
+        & $read 'tricky-odd' | Should -BeExactly ("---`ndescription: tricky odd: back\slash %d Gr$([char]0x00FC)e`ncommand: run-it --dir 'C:\new\table' %s`nstop: ctrl+c`nmanaged-by: herdr-orchestrate`n---`nShared rules.`n`n    indented first`n`tline\n`n`nlast line  `n")
+        & $read 'tricky-empty' | Should -BeExactly "---`ndescription: tricky empty: header only`ncommand: run-it --dir 'C:\new\table' %s`nstop: ctrl+c`nmanaged-by: herdr-orchestrate`n---`nShared rules.`n"
+        & $read 'plain-bare' | Should -BeExactly "---`ndescription: plain bare: `ncommand: plain`nmanaged-by: herdr-orchestrate`n---`nNo header here.`n"
+        & $read 'plain-caps' | Should -BeExactly "---`ndescription: plain caps: `ncommand: plain`nmanaged-by: herdr-orchestrate`n---`nCaps body.`n"
+    }
+
+    It 'rejects a source file whose header never closes' {
+        Set-Content -LiteralPath (Join-Path $script:src 'roles\broken.md') -Value "---`ndescription: x`nbody`n" -NoNewline
+        { Invoke-Installer } | Should -Throw '*Unclosed header*'
+    }
+
+    It 'produces the same bytes as install-herdr-templates.sh' -Skip:$script:noSh {
+        foreach ($source in @($script:src, $script:realSources)) {
+            if ($source -eq $script:src) { New-TrickySources $script:src }
+            $psDest = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+            $shDest = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+            $null = & $script:installer -SourceRoot $source -Destination $psDest -IncludeMissing -WarningAction SilentlyContinue
+            $null = Invoke-ShInstaller $source $shDest @('--include-missing')
+            $psFiles = @(Get-ChildItem -LiteralPath $psDest -File | Sort-Object Name)
+            $shFiles = @(Get-ChildItem -LiteralPath $shDest -File | Sort-Object Name)
+            $psFiles.Count | Should -BeGreaterThan 0
+            ($shFiles.Name -join ',') | Should -BeExactly ($psFiles.Name -join ',')
+            foreach ($f in $psFiles) {
+                $shBytes = [IO.File]::ReadAllBytes((Join-Path $shDest $f.Name))
+                [Convert]::ToBase64String($shBytes) | Should -BeExactly ([Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))) -Because $f.Name
+            }
+            # The sh script sees the PowerShell output as current, and vice versa.
+            Invoke-ShInstaller $source $psDest @('--include-missing') | Where-Object { $_ -notmatch '^Unchanged ' } | Should -BeNullOrEmpty
+            @(& $script:installer -SourceRoot $source -Destination $shDest -IncludeMissing -WarningAction SilentlyContinue | Where-Object Action -ne 'Unchanged') | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'removes the same stale templates as install-herdr-templates.sh' -Skip:$script:noSh {
+        $stale = "---`ncommand: x`nmanaged-by: herdr-orchestrate`n---`n"
+        foreach ($dir in @((Join-Path $TestDrive 'ps-stale'), (Join-Path $TestDrive 'sh-stale'))) {
+            $null = New-Item -ItemType Directory -Force -Path $dir
+            foreach ($n in 'here-gone', 'here-_read-only', 'nobody-dev', 'here-') { [IO.File]::WriteAllText((Join-Path $dir "$n.md"), $stale) }
+            [IO.File]::WriteAllText((Join-Path $dir 'here-x.md'), "---`ncommand: x`nmanaged-by: herdr-orchestrate`n")
+        }
+        $null = & $script:installer -SourceRoot $script:src -Destination (Join-Path $TestDrive 'ps-stale') -IncludeMissing -WarningAction SilentlyContinue
+        $null = Invoke-ShInstaller $script:src (Join-Path $TestDrive 'sh-stale') @('--include-missing')
+        $left = { param($d) (Get-ChildItem -LiteralPath (Join-Path $TestDrive $d) -File | Sort-Object Name).Name -join ',' }
+        & $left 'ps-stale' | Should -BeExactly 'gone-dev.md,gone-look.md,here-dev.md,here-look.md,here-x.md'
+        & $left 'sh-stale' | Should -BeExactly (& $left 'ps-stale')
     }
 
     It 'builds a template for every real harness and role' {

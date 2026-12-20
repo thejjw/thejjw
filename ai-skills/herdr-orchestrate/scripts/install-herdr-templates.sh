@@ -1,18 +1,25 @@
 #!/bin/sh
 # install-herdr-templates.sh - generate Herdr (hc) templates from the
 # herdr-orchestrate harness and role files. POSIX sh port of
-# Install-HerdrTemplates.ps1 for Linux and macOS; same rules:
+# Install-HerdrTemplates.ps1 for Linux and macOS; same rules, same bytes:
 #   - one template per harness and role: <harness>-<role>.md
 #   - read-only roles (edits: no) also get roles/_read-only.md
 #   - templates carry "managed-by: herdr-orchestrate"; only those are
 #     updated or removed, your own templates are left alone
 #   - harnesses whose program is not installed are skipped
+#   - header keys and values are case-sensitive, the first occurrence of a
+#     key wins, a UTF-8 BOM and CRLF line endings are ignored
 # Author: jjw(@thejjw)  Last Edit: 2026-12
 
 set -eu
+# Byte-wise awk and [a-z] patterns, whatever the user's locale.
+LC_ALL=C
+export LC_ALL
 
 MARKER=herdr-orchestrate
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# Header keys copied from a harness file into its templates (Herdr template settings).
+PASS_KEYS='ready submit stop paste_gap_ms'
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 source_root=$(dirname -- "$script_dir")
 dest=${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templates
 only_harness=
@@ -35,48 +42,114 @@ Prints one line per template: Added, Updated, Unchanged, Removed or Skipped.
 EOF
 }
 
+die() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+# need_value OPTION ARGS...: fail unless the option has a value.
+need_value() {
+    [ $# -ge 2 ] || { printf 'missing value for %s\n' "$1" >&2; usage >&2; exit 2; }
+}
+
 while [ $# -gt 0 ]; do
     case $1 in
-        --dest) dest=$2; shift 2 ;;
-        --harness) only_harness=$2; shift 2 ;;
-        --role) only_role=$2; shift 2 ;;
+        --dest) need_value "$@"; dest=$2; shift 2 ;;
+        --harness) need_value "$@"; only_harness=$2; shift 2 ;;
+        --role) need_value "$@"; only_role=$2; shift 2 ;;
         --include-missing) include_missing=1; shift ;;
         --force) force=1; shift ;;
         --dry-run) dry_run=1; shift ;;
-        --source) source_root=$2; shift 2 ;;
+        --source) need_value "$@"; source_root=$2; shift 2 ;;
         -h|--help) usage; exit 0 ;;
-        *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *) printf 'unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
     esac
 done
 
-# header_value FILE KEY: value of "key: value" inside the leading --- block.
-header_value() {
-    awk -v key="$2" '
-        NR == 1 { if ($0 ~ /^---[ \t\r]*$/) { inh = 1; next } else exit }
-        inh && /^---[ \t\r]*$/ { exit }
-        inh {
-            sub(/\r$/, "")
-            i = index($0, ":")
-            if (i > 1) {
-                k = substr($0, 1, i - 1); v = substr($0, i + 1)
-                gsub(/^[ \t]+|[ \t]+$/, "", k); gsub(/^[ \t]+|[ \t]+$/, "", v)
-                if (k == key) { print v; exit }
-            }
-        }' "$1"
+# report ACTION TEXT: one result line.
+report() {
+    printf '%-9s %s\n' "$1" "$2"
 }
 
-# body FILE: text after the header, without leading/trailing blank lines.
-body() {
-    awk '
-        { sub(/\r$/, "") }
-        NR == 1 && /^---[ \t]*$/ { inh = 1; next }
-        inh { if ($0 ~ /^---[ \t]*$/) inh = 0; next }
-        { lines[++n] = $0 }
-        END {
-            s = 1; while (s <= n && lines[s] ~ /^[ \t]*$/) s++
-            e = n; while (e >= s && lines[e] ~ /^[ \t]*$/) e--
-            for (i = s; i <= e; i++) print lines[i]
-        }' "$1"
+# The one parser for source and template files; Read-SourceFile in
+# Install-HerdrTemplates.ps1 follows the same rules. Files are named in ARGV
+# and read with getline, so empty files and paths with backslashes work.
+#   mode=value  FILE         print header KEY (nothing if missing or unclosed)
+#   mode=check  FILE...      report the first file whose header never closes; exit 1
+#   mode=render H R [RO]     print the template for harness file H, role file R
+#                            and the shared read-only rules RO
+AWK_PROG='
+# load(FILE, ID): header into hv[ID, key] (first wins), trimmed body into
+# body[ID], unclosed[ID] = 1 when a --- header never closes. CRLF and a UTF-8
+# BOM are ignored; only spaces and tabs count as blank.
+function load(file, id,    line, n, st, r, i, k, s, e) {
+    n = 0; st = 0
+    while ((r = (getline line < file)) > 0) {
+        n++
+        sub(/\r$/, "", line)
+        if (n == 1) {
+            sub(/^\357\273\277/, "", line)
+            if (line ~ /^---[ \t]*$/) { st = 1; continue }
+        }
+        if (st == 1) {
+            if (line ~ /^---[ \t]*$/) { st = 2; continue }
+            i = index(line, ":")
+            if (i > 1) {
+                k = substr(line, 1, i - 1)
+                gsub(/^[ \t]+|[ \t]+$/, "", k)
+                if (!((id, k) in hv)) {
+                    hv[id, k] = substr(line, i + 1)
+                    gsub(/^[ \t]+|[ \t]+$/, "", hv[id, k])
+                }
+            }
+            continue
+        }
+        bl[id, ++bn[id]] = line
+    }
+    if (r < 0) { print "cannot read " file; exit 2 }
+    close(file)
+    unclosed[id] = (st == 1)
+    s = 1; e = bn[id] + 0
+    while (s <= e && bl[id, s] ~ /^[ \t]*$/) s++
+    while (e >= s && bl[id, e] ~ /^[ \t]*$/) e--
+    body[id] = ""
+    for (i = s; i <= e; i++) body[id] = body[id] (i > s ? "\n" : "") bl[id, i]
+}
+function val(id, k) {
+    return ((id, k) in hv) ? hv[id, k] : ""
+}
+BEGIN {
+    if (mode == "value") {
+        load(ARGV[1], 1)
+        if (!unclosed[1] && val(1, key) != "") print val(1, key)
+    } else if (mode == "check") {
+        for (a = 1; a < ARGC; a++) {
+            load(ARGV[a], a)
+            if (unclosed[a]) { print "unclosed header in " ARGV[a]; exit 1 }
+        }
+    } else if (mode == "render") {
+        load(ARGV[1], "h"); load(ARGV[2], "r")
+        ro = ""
+        if (ARGC > 3) { load(ARGV[3], "o"); ro = body["o"] }
+        printf "---\ndescription: %s %s: %s\ncommand: %s\n", hname, rname, val("r", "description"), val("h", "command")
+        n = split(passkeys, pk, " ")
+        for (i = 1; i <= n; i++) if (val("h", pk[i]) != "") printf "%s: %s\n", pk[i], val("h", pk[i])
+        printf "managed-by: %s\n---\n", marker
+        # Body: the shared read-only rules (read-only roles), a blank line, the role text.
+        out = (val("r", "edits") == "no") ? ro : ""
+        if (body["r"] != "") out = out (out != "" ? "\n\n" : "") body["r"]
+        if (out != "") print out
+    }
+    exit
+}'
+
+# header_value FILE KEY
+header_value() {
+    awk -v mode=value -v key="$2" "$AWK_PROG" "$1"
+}
+
+is_managed() {
+    [ -f "$1" ] && [ "$(header_value "$1" managed-by)" = "$MARKER" ]
 }
 
 # in_list ITEM LIST: true when LIST is empty or contains ITEM (comma separated).
@@ -86,87 +159,111 @@ in_list() {
     return 1
 }
 
-is_managed() {
-    [ -f "$1" ] && [ "$(header_value "$1" managed-by)" = "$MARKER" ]
+# check_name FILE: the file name is a valid harness or role name, or exit.
+check_name() {
+    n=${1##*/}
+    n=${n%.md}
+    case $n in
+        ''|-*|*[!a-z0-9-]*) die "invalid source name '$n': use a-z, 0-9 and -" ;;
+    esac
+}
+
+# check_filter KIND LIST DIR: every name in LIST has a source file in DIR.
+check_filter() {
+    old_ifs=$IFS
+    IFS=,
+    set -f
+    for w in $2; do
+        [ -n "$w" ] || continue
+        case $w in _*|*/*) die "unknown $1 '$w'" ;; esac
+        [ -f "$3/$w.md" ] || die "unknown $1 '$w'"
+    done
+    set +f
+    IFS=$old_ifs
 }
 
 harness_dir=$source_root/harnesses
 role_dir=$source_root/roles
+read_only=$role_dir/_read-only.md
 for d in "$harness_dir" "$role_dir"; do
-    [ -d "$d" ] || { echo "source folder not found: $d" >&2; exit 1; }
+    [ -d "$d" ] || die "source folder not found: $d"
 done
 
-# Reject unknown names in the filters.
-for pair in "harness:$only_harness:$harness_dir" "role:$only_role:$role_dir"; do
-    kind=${pair%%:*}; rest=${pair#*:}; list=${rest%%:*}; dir=${rest#*:}
-    old_ifs=$IFS; IFS=,
-    for w in $list; do
-        [ -f "$dir/$w.md" ] || { IFS=$old_ifs; echo "unknown $kind '$w'" >&2; exit 1; }
-    done
-    IFS=$old_ifs
+# Validate every source before writing anything.
+set --
+for hfile in "$harness_dir"/*.md; do
+    [ -f "$hfile" ] || continue
+    check_name "$hfile"
+    [ -n "$(header_value "$hfile" command)" ] || die "harnesses/${hfile##*/} has no command"
+    set -- "$@" "$hfile"
 done
+for rfile in "$role_dir"/*.md; do
+    [ -f "$rfile" ] || continue
+    case ${rfile##*/} in _*) continue ;; esac
+    check_name "$rfile"
+    set -- "$@" "$rfile"
+done
+if [ -f "$read_only" ]; then set -- "$@" "$read_only"; else read_only=; fi
+if [ $# -gt 0 ]; then
+    bad=$(awk -v mode=check "$AWK_PROG" "$@") || die "$bad"
+fi
+check_filter harness "$only_harness" "$harness_dir"
+check_filter role "$only_role" "$role_dir"
 
 command -v sh >/dev/null 2>&1 || echo "warning: sh is not on PATH; Herdr cannot start templates" >&2
 
 if [ ! -d "$dest" ]; then
-    if [ "$dry_run" = 1 ]; then echo "Would create $dest"; else mkdir -p "$dest"; fi
+    if [ "$dry_run" = 1 ]; then printf 'Would create %s\n' "$dest"; else mkdir -p "$dest"; fi
 fi
 
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT HUP INT TERM
-read_only_text=
-[ -f "$role_dir/_read-only.md" ] && read_only_text=$(body "$role_dir/_read-only.md")
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
 
 for hfile in "$harness_dir"/*.md; do
     [ -f "$hfile" ] || continue
-    h=$(basename "$hfile" .md)
-    case $h in *[!a-z0-9-]*|-*) echo "invalid source name '$h'" >&2; exit 1 ;; esac
-    command=$(header_value "$hfile" command)
-    [ -n "$command" ] || { echo "harnesses/$h.md has no command" >&2; exit 1; }
+    h=${hfile##*/}
+    h=${h%.md}
     in_list "$h" "$only_harness" || continue
     probe=$(header_value "$hfile" probe)
-    [ -n "$probe" ] || probe=${command%% *}
+    if [ -z "$probe" ]; then
+        probe=$(header_value "$hfile" command)
+        probe=${probe%% *}
+    fi
     installed=0
-    command -v "$probe" >/dev/null 2>&1 && installed=1
+    if command -v "$probe" >/dev/null 2>&1; then installed=1; fi
 
     for rfile in "$role_dir"/*.md; do
         [ -f "$rfile" ] || continue
-        r=$(basename "$rfile" .md)
-        case $r in _*) continue ;; *[!a-z0-9-]*|-*) echo "invalid source name '$r'" >&2; exit 1 ;; esac
+        r=${rfile##*/}
+        r=${r%.md}
+        case $r in _*) continue ;; esac
         in_list "$r" "$only_role" || continue
         name=$h-$r
         path=$dest/$name.md
         if [ "$installed" = 0 ] && [ "$include_missing" = 0 ]; then
-            echo "Skipped   $name ($probe not found)"; continue
+            report Skipped "$name ($probe not found)"
+            continue
         fi
 
-        {
-            echo '---'
-            echo "description: $h $r: $(header_value "$rfile" description)"
-            echo "command: $command"
-            for key in ready submit stop paste_gap_ms; do
-                v=$(header_value "$hfile" "$key")
-                [ -n "$v" ] && echo "$key: $v"
-            done
-            echo "managed-by: $MARKER"
-            echo '---'
-            if [ "$(header_value "$rfile" edits)" = no ] && [ -n "$read_only_text" ]; then
-                printf '%s\n\n' "$read_only_text"
-            fi
-            body "$rfile"
-        } > "$tmp"
+        awk -v mode=render -v hname="$h" -v rname="$r" -v marker="$MARKER" -v passkeys="$PASS_KEYS" \
+            "$AWK_PROG" "$hfile" "$rfile" ${read_only:+"$read_only"} > "$tmp"
 
         action=Added
         if [ -f "$path" ]; then
             if ! is_managed "$path" && [ "$force" = 0 ]; then
-                echo "Skipped   $name (not managed by herdr-orchestrate; use --force)"; continue
+                report Skipped "$name (not managed by herdr-orchestrate; use --force)"
+                continue
             fi
-            if cmp -s "$tmp" "$path"; then echo "Unchanged $name"; continue; fi
+            if cmp -s "$tmp" "$path"; then report Unchanged "$name"; continue; fi
             action=Updated
         fi
-        if [ "$dry_run" = 1 ]; then echo "Would add/update $name"; continue; fi
+        if [ "$dry_run" = 1 ]; then
+            if [ "$action" = Added ]; then report "Would add" "$name"; else report "Would update" "$name"; fi
+            continue
+        fi
         cp "$tmp" "$path"
-        echo "$action   $name"
+        report "$action" "$name"
     done
 done
 
@@ -175,15 +272,21 @@ if [ -d "$dest" ]; then
     for f in "$dest"/*.md; do
         [ -f "$f" ] || continue
         is_managed "$f" || continue
-        name=$(basename "$f" .md)
+        name=${f##*/}
+        name=${name%.md}
         found=0
         for hfile in "$harness_dir"/*.md; do
-            h=$(basename "$hfile" .md)
-            case $name in "$h"-*) [ -f "$role_dir/${name#"$h"-}.md" ] && found=1 ;; esac
+            [ -f "$hfile" ] || continue
+            h=${hfile##*/}
+            h=${h%.md}
+            case $name in
+                "$h"-_*) ;;
+                "$h"-?*) if [ -f "$role_dir/${name#"$h"-}.md" ]; then found=1; fi ;;
+            esac
         done
         [ "$found" = 1 ] && continue
-        if [ "$dry_run" = 1 ]; then echo "Would remove $name"; continue; fi
+        if [ "$dry_run" = 1 ]; then report "Would remove" "$name"; continue; fi
         rm -f "$f"
-        echo "Removed   $name (no longer in the sources)"
+        report Removed "$name (no longer in the sources)"
     done
 fi
