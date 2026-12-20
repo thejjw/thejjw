@@ -13048,14 +13048,20 @@ function Update-Profile {
     Updates the current PowerShell profile ($PROFILE) from the remote repository.
 .DESCRIPTION
     Downloads the latest version of the PowerShell profile from the GitHub repository
-    and overwrites the local $PROFILE file.
+    and overwrites the local $PROFILE file. The download is rejected, leaving $PROFILE
+    untouched, when it is empty, does not parse as PowerShell (for example a truncated
+    transfer), or does not define Update-Profile (for example an HTML error page, which
+    the parser accepts).
 .EXAMPLE
     Update-Profile
+.EXAMPLE
+    Update-Profile -WhatIf
+    Downloads and validates the remote profile without replacing $PROFILE.
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-05
+    Last Edit: 2026-12
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param()
 
     # Validate that $_ProfileUpdateUrl is set
@@ -13080,8 +13086,8 @@ function Update-Profile {
             }
         } catch {
         } finally {
-            if ($tmpDir -and (Test-Path $tmpDir)) {
-                Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
+            if ($tmpDir -and (Test-Path -LiteralPath $tmpDir)) {
+                Remove-Item -LiteralPath $tmpDir -Recurse -Force -WhatIf:$false -ErrorAction SilentlyContinue
             }
         }
     }
@@ -13105,6 +13111,31 @@ function Update-Profile {
         } else {
             Write-Host ("Downloaded profile using {0} ({1} bytes after decoding)." -f $contentEncoding, $decodedBytes) -ForegroundColor DarkGray
         }
+
+        # A broken profile breaks every new shell, including the one needed to fix it.
+        if ($decodedBytes -le 0) {
+            throw 'Downloaded profile is empty.'
+        }
+        $parseErrors = $null
+        $downloadedAst = [System.Management.Automation.Language.Parser]::ParseFile($tempFile, [ref]$null, [ref]$parseErrors)
+        if ($parseErrors -and $parseErrors.Count -gt 0) {
+            throw ('Downloaded profile contains syntax errors (line {0}: {1}).' -f
+                $parseErrors[0].Extent.StartLineNumber, $parseErrors[0].Message)
+        }
+        # HTML and plain-text error bodies parse without errors; a real profile can
+        # always update itself again.
+        $selfUpdate = $downloadedAst.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -eq 'Update-Profile'
+        }, $false)
+        if (-not $selfUpdate) {
+            throw 'Downloaded file does not look like this profile (no Update-Profile function).'
+        }
+
+        if (-not $PSCmdlet.ShouldProcess($PROFILE, 'Replace profile with downloaded version')) {
+            return
+        }
         # .NET Copy with overwrite is more reliable than Move-Item -Force in PS 5.1,
         # which can throw IndexOutOfRangeException when replacing a larger file
         # (and hides the real error inside a broken Out-LineOutput formatter).
@@ -13116,8 +13147,9 @@ function Update-Profile {
         Write-Error "Failed to update profile: $msg"
     }
     finally {
-        if ($tempFile -and (Test-Path $tempFile)) {
-            Remove-Item -Path $tempFile -Force -ErrorAction SilentlyContinue
+        # -WhatIf:$false: the temp file is ours, and -WhatIf would otherwise leak it.
+        if ($tempFile -and (Test-Path -LiteralPath $tempFile)) {
+            Remove-Item -LiteralPath $tempFile -Force -WhatIf:$false -ErrorAction SilentlyContinue
         }
     }
 }
