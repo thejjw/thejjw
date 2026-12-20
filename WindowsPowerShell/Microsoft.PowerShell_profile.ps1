@@ -6980,7 +6980,9 @@ Last Edit: Aug 2025
         [switch] $SkipCertValidation,
         [switch] $WhatIfOnly,
         [switch] $InstallEndEntity,
-        [switch] $Force
+        [switch] $Force,
+        [Parameter(DontShow = $true)]
+        [scriptblock] $ChainProvider
     )
 
     # --- Internal helper functions ---
@@ -7135,8 +7137,9 @@ Last Edit: Aug 2025
         
         try {
             [void]$p.Start()
+            $stderrTask = $p.StandardError.ReadToEndAsync()
             $stdout = $p.StandardOutput.ReadToEnd()
-            $stderr = $p.StandardError.ReadToEnd()
+            $stderr = $stderrTask.GetAwaiter().GetResult()
             $p.WaitForExit()
 
             if ($p.ExitCode -ne 0) {
@@ -7169,47 +7172,59 @@ Last Edit: Aug 2025
 
     # --- TLS connection and cert retrieval ---
     $tcp = $null; $ssl = $null; $leaf = $null
-    try {
-        Write-Verbose "Establishing TCP connection to ${targetHost}:${targetPort}..."
-        $tcp = [System.Net.Sockets.TcpClient]::new()
-        $tcp.ReceiveTimeout = 10000
-        $tcp.SendTimeout = 10000
-        $tcp.Connect($targetHost, $targetPort)
-        
-        # Certificate validation callback configuration
-        # GetNewClosure() captures $serverChainElements by reference so both
-        # branches of the callback can populate it during the TLS handshake.
-        # We always return $true to let the handshake complete even with
-        # invalid certs -- the user explicitly opted in via -SkipCertValidation
-        # or wants to inspect chain issues via -WhatIfOnly.
-        $serverChainElements = [System.Collections.ArrayList]::new()
-        $certCallback = if ($SkipCertValidation) {
-            { param($s, $c, $chain, $errors)
-                if ($chain) { foreach ($e in $chain.ChainElements) { [void]$serverChainElements.Add($e.Certificate) } }
-                return $true 
-            }.GetNewClosure()
+    $serverChainElements = [System.Collections.ArrayList]::new()
+    if ($ChainProvider) {
+        $providedCerts = @(& $ChainProvider $targetHost $targetPort $SNIHost | Where-Object { $null -ne $_ })
+        if ($providedCerts.Count -eq 0) {
+            throw "ChainProvider returned no certificates for ${targetHost}:${targetPort}."
         }
-        else {
-            { param($s, $c, $chain, $errors) 
-                if ($chain) { foreach ($e in $chain.ChainElements) { [void]$serverChainElements.Add($e.Certificate) } }
-                if ($errors -ne [System.Net.Security.SslPolicyErrors]::None) {
-                    Write-Warning "TLS certificate validation errors: $errors"
-                }
-                return $true  # Still proceed but warn about issues
-            }.GetNewClosure()
+        $leaf = $providedCerts[0]
+        foreach ($providedCert in $providedCerts) {
+            [void]$serverChainElements.Add($providedCert)
         }
-        
-        $ssl = [System.Net.Security.SslStream]::new($tcp.GetStream(), $false, $certCallback)
-        $ssl.AuthenticateAsClient($SNIHost)
-        $leaf = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($ssl.RemoteCertificate)
-        Write-Verbose "Successfully retrieved server certificate: $($leaf.Subject)"
     }
-    catch {
-        throw "Failed to retrieve certificate from ${targetHost}:${targetPort}. $_"
-    }
-    finally {
-        if ($ssl) { $ssl.Dispose() }
-        if ($tcp) { $tcp.Dispose() }
+    else {
+        try {
+            Write-Verbose "Establishing TCP connection to ${targetHost}:${targetPort}..."
+            $tcp = [System.Net.Sockets.TcpClient]::new()
+            $tcp.ReceiveTimeout = 10000
+            $tcp.SendTimeout = 10000
+            $tcp.Connect($targetHost, $targetPort)
+            
+            # Certificate validation callback configuration
+            # GetNewClosure() captures $serverChainElements by reference so both
+            # branches of the callback can populate it during the TLS handshake.
+            # We always return $true to let the handshake complete even with
+            # invalid certs -- the user explicitly opted in via -SkipCertValidation
+            # or wants to inspect chain issues via -WhatIfOnly.
+            $certCallback = if ($SkipCertValidation) {
+                { param($s, $c, $chain, $errors)
+                    if ($chain) { foreach ($e in $chain.ChainElements) { [void]$serverChainElements.Add($e.Certificate) } }
+                    return $true 
+                }.GetNewClosure()
+            }
+            else {
+                { param($s, $c, $chain, $errors) 
+                    if ($chain) { foreach ($e in $chain.ChainElements) { [void]$serverChainElements.Add($e.Certificate) } }
+                    if ($errors -ne [System.Net.Security.SslPolicyErrors]::None) {
+                        Write-Warning "TLS certificate validation errors: $errors"
+                    }
+                    return $true  # Still proceed but warn about issues
+                }.GetNewClosure()
+            }
+            
+            $ssl = [System.Net.Security.SslStream]::new($tcp.GetStream(), $false, $certCallback)
+            $ssl.AuthenticateAsClient($SNIHost)
+            $leaf = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($ssl.RemoteCertificate)
+            Write-Verbose "Successfully retrieved server certificate: $($leaf.Subject)"
+        }
+        catch {
+            throw "Failed to retrieve certificate from ${targetHost}:${targetPort}. $_"
+        }
+        finally {
+            if ($ssl) { $ssl.Dispose() }
+            if ($tcp) { $tcp.Dispose() }
+        }
     }
 
     # --- Chain building ---
@@ -7221,27 +7236,32 @@ Last Edit: Aug 2025
         $chainCertsRaw = $serverChainElements.ToArray()
     } else {
         $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
-        $chain.ChainPolicy.RevocationMode = 'NoCheck'
+        try {
+            $chain.ChainPolicy.RevocationMode = 'NoCheck'
 
-        if ($InstallMethod -eq 'Certutil') {
-            # More extensive verification flags for certutil method
-            $chain.ChainPolicy.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::EndCertificateOnly
-            $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(20)
-            $chain.ChainPolicy.VerificationFlags = `
-                [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreCertificateAuthorityRevocationUnknown `
-                -bor [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreCtlSignerRevocationUnknown `
-                -bor [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreEndRevocationUnknown `
-                -bor [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreRootRevocationUnknown
+            if ($InstallMethod -eq 'Certutil') {
+                # More extensive verification flags for certutil method
+                $chain.ChainPolicy.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::EndCertificateOnly
+                $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(20)
+                $chain.ChainPolicy.VerificationFlags = `
+                    [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreCertificateAuthorityRevocationUnknown `
+                    -bor [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreCtlSignerRevocationUnknown `
+                    -bor [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreEndRevocationUnknown `
+                    -bor [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreRootRevocationUnknown
+            }
+            else {
+                $chain.ChainPolicy.VerificationFlags = 'AllowUnknownCertificateAuthority'
+            }
+            
+            $buildResult = $chain.Build($leaf)
+            if (-not $buildResult -and $InstallMethod -eq 'Certutil') {
+                Write-Warning "Certificate chain building incomplete. Some intermediate certificates may be missing. Chain status: $($chain.ChainStatus | ForEach-Object { $_.Status })"
+            }
+            $chainCertsRaw = @($chain.ChainElements | ForEach-Object { $_.Certificate })
         }
-        else {
-            $chain.ChainPolicy.VerificationFlags = 'AllowUnknownCertificateAuthority'
+        finally {
+            $chain.Dispose()
         }
-        
-        $buildResult = $chain.Build($leaf)
-        if (-not $buildResult -and $InstallMethod -eq 'Certutil') {
-            Write-Warning "Certificate chain building incomplete. Some intermediate certificates may be missing. Chain status: $($chain.ChainStatus | ForEach-Object { $_.Status })"
-        }
-        $chainCertsRaw = @($chain.ChainElements | ForEach-Object { $_.Certificate })
     }
     $elements = @(Get-UniqueByThumbprint -Certificates $chainCertsRaw)
 
@@ -7269,8 +7289,9 @@ Last Edit: Aug 2025
     }
 
     # --- Optional export to files ---
+    $savedPaths = @{}
     if ($SaveToFiles) {
-        if (-not (Test-Path $OutDir)) { 
+        if (-not (Test-Path -LiteralPath $OutDir)) { 
             $null = New-Item -ItemType Directory -Path $OutDir -Force
             Write-Verbose "Created output directory: ${OutDir}"
         }
@@ -7279,13 +7300,16 @@ Last Edit: Aug 2025
             if ($InstallMethod -eq 'Certutil') {
                 # Certutil method uses Save-CertificateAsFile
                 $path = Save-CertificateAsFile -Certificate $cert -Directory $OutDir -Overwrite:$Force
+                $savedPaths[$cert.Thumbprint] = $path
                 Write-Verbose "Exported: ${path}"
             }
             else {
                 # X509Store method uses simpler export
                 $safeName = $_ProfileHelpers.NewSafeFileNameFromCertificateName($cert.Subject)
-                $filePath = Join-Path $OutDir ("${safeName}-${cert.Thumbprint}.cer")
+                $thumb = $cert.Thumbprint -replace '\s', ''
+                $filePath = Join-Path $OutDir ("${safeName}-${thumb}.cer")
                 [IO.File]::WriteAllBytes($filePath, $cert.Export('Cert'))
+                $savedPaths[$cert.Thumbprint] = $filePath
                 Write-Verbose "Exported: ${filePath}"
             }
         }
@@ -7298,14 +7322,12 @@ Last Edit: Aug 2025
         $plan = @()
         foreach ($cert in $toInstall) {
             $type = Resolve-CertificateKind -Certificate $cert
-            $path = if ($SaveToFiles) {
-                # Already saved, just get the path
-                $safeName = $_ProfileHelpers.NewSafeFileNameFromCertificateName($cert.Subject)
-                Join-Path $OutDir ("${safeName}-${cert.Thumbprint}.cer")
+            $path = if ($SaveToFiles -and $savedPaths.ContainsKey($cert.Thumbprint)) {
+                $savedPaths[$cert.Thumbprint]
             }
             else {
                 # Need to save to temp for certutil
-                $tempDir = if (-not (Test-Path $OutDir)) {
+                $tempDir = if (-not (Test-Path -LiteralPath $OutDir)) {
                     $null = New-Item -ItemType Directory -Path $OutDir -Force
                     $OutDir
                 }
@@ -7343,11 +7365,11 @@ Last Edit: Aug 2025
             Write-Host "`nWhatIfOnly specified: no installation attempted."
             Write-Host "`n--- Certificate Chain Summary ---"
             Write-Host "Target server: ${targetHost}:${targetPort}"
-            Write-Host "Leaf:   ${leaf.Subject} [${leaf.Thumbprint}]"
+            Write-Host "Leaf:   $($leaf.Subject) [$($leaf.Thumbprint)]"
             Write-Host "Chain:"
             for ($i = 0; $i -lt $elements.Count; $i++) {
                 $tag = if ($i -eq 0) { '[Leaf]' } elseif ($i -eq $elements.Count - 1) { '[Root]' } else { '[Interm]' }
-                Write-Host ("  ${tag} ${elements[$i].Subject} [${elements[$i].Thumbprint}]")
+                Write-Host ("  ${tag} $($elements[$i].Subject) [$($elements[$i].Thumbprint)]")
             }
             return $plan
         }
@@ -7391,10 +7413,10 @@ Last Edit: Aug 2025
                     $existing = $store.Certificates.Find('FindByThumbprint', $cert.Thumbprint, $false)
                     if ($existing.Count -eq 0) {
                         $store.Add($cert)
-                        Write-Host ("Installed via X509Store: ${cert.Subject} => ${storeLocation}\${storeName}")
+                        Write-Host ("Installed via X509Store: $($cert.Subject) => ${storeLocation}\${storeName}")
                     }
                     else {
-                        Write-Host ("Already present: ${cert.Subject} in ${storeLocation}\${storeName}")
+                        Write-Host ("Already present: $($cert.Subject) in ${storeLocation}\${storeName}")
                     }
                 }
                 finally {
@@ -7407,11 +7429,11 @@ Last Edit: Aug 2025
     # --- Summary ---
     Write-Host "`n--- Certificate Chain Summary ---"
     Write-Host "Target server: ${targetHost}:${targetPort}"
-    Write-Host "Leaf:   ${leaf.Subject} [${leaf.Thumbprint}]"
+    Write-Host "Leaf:   $($leaf.Subject) [$($leaf.Thumbprint)]"
     Write-Host "Chain:"
     for ($i = 0; $i -lt $elements.Count; $i++) {
         $tag = if ($i -eq 0) { '[Leaf]' } elseif ($i -eq $elements.Count - 1) { '[Root]' } else { '[Intermediate]' }
-        Write-Host ("  ${tag} ${elements[$i].Subject} [${elements[$i].Thumbprint}]")
+        Write-Host ("  ${tag} $($elements[$i].Subject) [$($elements[$i].Thumbprint)]")
     }
 }
 
