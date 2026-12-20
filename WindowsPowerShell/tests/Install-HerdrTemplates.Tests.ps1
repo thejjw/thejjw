@@ -133,6 +133,67 @@ Describe 'Install-HerdrTemplates' {
         Test-Path (Join-Path $script:dest 'reviewer.md') | Should -BeTrue
     }
 
+    It 'does not remove stale templates when -Harness or -Role is set' {
+        $stale = "---`ncommand: x`nmanaged-by: herdr-orchestrate`n---`n"
+        $null = New-Item -ItemType Directory -Force -Path $script:dest
+        $stalePath = Join-Path $script:dest 'old-role.md'
+        [IO.File]::WriteAllText($stalePath, $stale)
+        (Invoke-Installer @{ Harness = 'here' } | Where-Object Action -eq 'Removed') | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $stalePath | Should -BeTrue
+        (Invoke-Installer @{ Role = 'look' } | Where-Object Action -eq 'Removed') | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $stalePath | Should -BeTrue
+        if (-not $script:noSh) {
+            $shDest = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+            $null = New-Item -ItemType Directory -Force -Path $shDest
+            $shStalePath = Join-Path $shDest 'old-role.md'
+            [IO.File]::WriteAllText($shStalePath, $stale)
+            Invoke-ShInstaller $script:src $shDest @('--harness', 'here') | Where-Object { $_ -match '^Removed ' } | Should -BeNullOrEmpty
+            Test-Path -LiteralPath $shStalePath | Should -BeTrue
+            Invoke-ShInstaller $script:src $shDest @('--role', 'look') | Where-Object { $_ -match '^Removed ' } | Should -BeNullOrEmpty
+            Test-Path -LiteralPath $shStalePath | Should -BeTrue
+        }
+    }
+
+    It 'ignores PowerShell functions when probing harnesses' {
+        function global:no-such-agent-xyz { }
+        try {
+            $result = Invoke-Installer
+            ($result | Where-Object Name -eq 'gone-dev').Action | Should -Be 'Skipped'
+            Test-Path -LiteralPath (Join-Path $script:dest 'gone-dev.md') | Should -BeFalse
+        }
+        finally {
+            Remove-Item -Path 'Function:\global:no-such-agent-xyz' -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'handles empty -Harness value without skipping everything' {
+        $result = Invoke-Installer @{ Harness = '' }
+        ($result | Where-Object Action -eq 'Added').Name | Sort-Object | Should -Be @('here-dev', 'here-look')
+        if (-not $script:noSh) {
+            $shDest = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+            # Windows PowerShell 5.1 drops empty native arguments and strips unescaped
+            # double quotes (and pipes UTF-8 BOM/CRLF), so invoke via a tiny LF script.
+            $runner = Join-Path $TestDrive 'empty-harness.sh'
+            [IO.File]::WriteAllText($runner, 'exec sh "$1" --source "$2" --dest "$3" --harness ""' + "`n", (New-Object Text.UTF8Encoding $false))
+            $shOut = @(& $script:sh ($runner -replace '\\', '/') ($script:shInstaller -replace '\\', '/') ($script:src -replace '\\', '/') ($shDest -replace '\\', '/') 2>&1 | ForEach-Object { "$_" })
+            $LASTEXITCODE | Should -Be 0
+            @($shOut | Where-Object { $_ -match '^Added ' }) | Should -HaveCount 2
+            $shDestComma = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+            $shOutComma = Invoke-ShInstaller $script:src $shDestComma @('--harness', ',')
+            @($shOutComma | Where-Object { $_ -match '^Added ' }) | Should -HaveCount 2
+        }
+    }
+
+    It 'validates filters consistently in install-herdr-templates.sh' -Skip:$script:noSh {
+        { Invoke-ShInstaller $script:src $script:dest @('--harness', 'HERE') } | Should -Throw '*unknown harness*'
+        $repeatDest = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+        $null = Invoke-ShInstaller $script:src $repeatDest @('--harness', 'here', '--harness', 'gone', '--include-missing')
+        (Get-ChildItem -LiteralPath $repeatDest -File | Sort-Object Name).Name | Should -Be @('gone-dev.md', 'gone-look.md', 'here-dev.md', 'here-look.md')
+        $dryDest = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+        $null = Invoke-ShInstaller $script:src $dryDest @('--dry-run', '--include-missing')
+        Test-Path -LiteralPath $dryDest | Should -BeFalse
+    }
+
     It 'keeps managed templates of harnesses that are only not installed' {
         $null = Invoke-Installer @{ IncludeMissing = $true }
         $result = Invoke-Installer
@@ -158,6 +219,14 @@ Describe 'Install-HerdrTemplates' {
     It 'rejects a source file whose header never closes' {
         Set-Content -LiteralPath (Join-Path $script:src 'roles\broken.md') -Value "---`ndescription: x`nbody`n" -NoNewline
         { Invoke-Installer } | Should -Throw '*Unclosed header*'
+    }
+
+    It 'rejects an unclosed header in a harness file with an unclosed-header error' {
+        Set-Content -LiteralPath (Join-Path $script:src 'harnesses\broken.md') -Value "---`ncommand: x`n" -NoNewline
+        { Invoke-Installer } | Should -Throw '*Unclosed header*'
+        if (-not $script:noSh) {
+            { Invoke-ShInstaller $script:src $script:dest } | Should -Throw '*unclosed header*'
+        }
     }
 
     It 'produces the same bytes as install-herdr-templates.sh' -Skip:$script:noSh {

@@ -109,7 +109,7 @@ foreach ($dir in $harnessDir, $roleDir) {
 $harnesses = @(Get-ChildItem -LiteralPath $harnessDir -Filter '*.md' -File | Sort-Object Name | ForEach-Object { Read-SourceFile $_.FullName })
 $roles = @(Get-ChildItem -LiteralPath $roleDir -Filter '*.md' -File | Where-Object { $_.Name -notlike '_*' } | Sort-Object Name | ForEach-Object { Read-SourceFile $_.FullName })
 $readOnlyPath = Join-Path $roleDir '_read-only.md'
-$readOnlyText = if (Test-Path -LiteralPath $readOnlyPath) { (Read-SourceFile $readOnlyPath).Body } else { '' }
+$readOnlyText = if (Test-Path -LiteralPath $readOnlyPath -PathType Leaf) { (Read-SourceFile $readOnlyPath).Body } else { '' }
 
 foreach ($item in @($harnesses) + @($roles)) {
     if ($item.Name -cnotmatch '^[a-z0-9][a-z0-9-]*$') { throw "Invalid source name '$($item.Name)': use a-z, 0-9 and -" }
@@ -117,8 +117,10 @@ foreach ($item in @($harnesses) + @($roles)) {
 foreach ($h in $harnesses) {
     if (-not (Get-HeaderValue $h.Header 'command')) { throw "harnesses\$($h.Name).md has no command" }
 }
-foreach ($pair in @(@{ Wanted = $Harness; Known = $harnesses; Kind = 'harness' }, @{ Wanted = $Role; Known = $roles; Kind = 'role' })) {
-    foreach ($w in @($pair.Wanted | Where-Object { $_ })) {
+$wantedHarnesses = @($Harness | Where-Object { $_ })
+$wantedRoles = @($Role | Where-Object { $_ })
+foreach ($pair in @(@{ Wanted = $wantedHarnesses; Known = $harnesses; Kind = 'harness' }, @{ Wanted = $wantedRoles; Known = $roles; Kind = 'role' })) {
+    foreach ($w in $pair.Wanted) {
         if (-not ($pair.Known | Where-Object { $_.Name -eq $w })) { throw "Unknown $($pair.Kind) '$w'" }
     }
 }
@@ -127,8 +129,10 @@ foreach ($pair in @(@{ Wanted = $Harness; Known = $harnesses; Kind = 'harness' }
 # (and Herdr) read the stored PATH, so a folder added there since this shell
 # started counts too.
 $storedPath = @('User', 'Machine' | ForEach-Object { [Environment]::GetEnvironmentVariable('PATH', $_) }) -join ';'
-$shOnStoredPath = @($storedPath -split ';' | Where-Object { $_ } | Where-Object {
-        Test-Path -LiteralPath (Join-Path ([Environment]::ExpandEnvironmentVariables($_)) 'sh.exe')
+$shOnStoredPath = @($storedPath -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ } | Where-Object {
+        try {
+            Test-Path -LiteralPath (Join-Path ([Environment]::ExpandEnvironmentVariables($_)) 'sh.exe') -PathType Leaf -ErrorAction SilentlyContinue
+        } catch { $false }
     }).Count -gt 0
 if (-not $shOnStoredPath -and -not (Get-Command sh -CommandType Application -ErrorAction SilentlyContinue)) {
     $gitBin = Join-Path $env:ProgramFiles 'Git\bin'
@@ -144,13 +148,13 @@ $expected = @{}
 foreach ($h in $harnesses) { foreach ($r in $roles) { $expected["$($h.Name)-$($r.Name)"] = $true } }
 
 foreach ($h in $harnesses) {
-    if ($Harness -and $Harness -notcontains $h.Name) { continue }
+    if ($wantedHarnesses.Count -gt 0 -and $wantedHarnesses -notcontains $h.Name) { continue }
     $probe = Get-HeaderValue $h.Header 'probe'
     if (-not $probe) { $probe = ($h.Header['command'] -split ' ')[0] }
-    $installed = [bool](Get-Command $probe -ErrorAction SilentlyContinue)
+    $installed = [bool](Get-Command -Name $probe -CommandType Application -ErrorAction SilentlyContinue)
 
     foreach ($r in $roles) {
-        if ($Role -and $Role -notcontains $r.Name) { continue }
+        if ($wantedRoles.Count -gt 0 -and $wantedRoles -notcontains $r.Name) { continue }
         $name = "$($h.Name)-$($r.Name)"
         $path = Join-Path $Destination "$name.md"
         if (-not $installed -and -not $IncludeMissing) { New-Result $name 'Skipped' "$probe not found" $path; continue }
@@ -187,8 +191,9 @@ foreach ($h in $harnesses) {
     }
 }
 
-# Remove managed templates whose harness or role no longer exists in the sources.
-if (Test-Path -LiteralPath $Destination) {
+# Remove managed templates whose harness or role no longer exists in the sources
+# (skipped on filtered runs so -Harness/-Role only touch matching templates).
+if ($wantedHarnesses.Count -eq 0 -and $wantedRoles.Count -eq 0 -and (Test-Path -LiteralPath $Destination -PathType Container)) {
     foreach ($file in @(Get-ChildItem -LiteralPath $Destination -Filter '*.md' -File)) {
         $name = $file.BaseName
         if ($expected.ContainsKey($name)) { continue }

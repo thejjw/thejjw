@@ -55,8 +55,8 @@ need_value() {
 while [ $# -gt 0 ]; do
     case $1 in
         --dest) need_value "$@"; dest=$2; shift 2 ;;
-        --harness) need_value "$@"; only_harness=$2; shift 2 ;;
-        --role) need_value "$@"; only_role=$2; shift 2 ;;
+        --harness) need_value "$@"; only_harness=${only_harness:+$only_harness,}$2; shift 2 ;;
+        --role) need_value "$@"; only_role=${only_role:+$only_role,}$2; shift 2 ;;
         --include-missing) include_missing=1; shift ;;
         --force) force=1; shift ;;
         --dry-run) dry_run=1; shift ;;
@@ -152,10 +152,10 @@ is_managed() {
     [ -f "$1" ] && [ "$(header_value "$1" managed-by)" = "$MARKER" ]
 }
 
-# in_list ITEM LIST: true when LIST is empty or contains ITEM (comma separated).
+# in_list ITEM LIST: true when LIST is empty or contains ITEM (space separated).
 in_list() {
     [ -z "$2" ] && return 0
-    case ",$2," in *",$1,"*) return 0 ;; esac
+    case " $2 " in *" $1 "*) return 0 ;; esac
     return 1
 }
 
@@ -168,15 +168,22 @@ check_name() {
     esac
 }
 
-# check_filter KIND LIST DIR: every name in LIST has a source file in DIR.
+# check_filter KIND LIST KNOWN: validate comma-separated LIST against space-
+# separated KNOWN names; sets filter_out to the normalized space-separated list.
 check_filter() {
+    filter_out=
     old_ifs=$IFS
     IFS=,
     set -f
     for w in $2; do
         [ -n "$w" ] || continue
-        case $w in _*|*/*) die "unknown $1 '$w'" ;; esac
-        [ -f "$3/$w.md" ] || die "unknown $1 '$w'"
+        case $w in
+            ''|-*|*[!a-z0-9-]*) set +f; IFS=$old_ifs; die "unknown $1 '$w'" ;;
+        esac
+        case " $3 " in
+            *" $w "*) filter_out=${filter_out:+$filter_out }$w ;;
+            *) set +f; IFS=$old_ifs; die "unknown $1 '$w'" ;;
+        esac
     done
     set +f
     IFS=$old_ifs
@@ -190,30 +197,49 @@ for d in "$harness_dir" "$role_dir"; do
 done
 
 # Validate every source before writing anything.
+known_harnesses=
+known_roles=
 set --
 for hfile in "$harness_dir"/*.md; do
     [ -f "$hfile" ] || continue
     check_name "$hfile"
-    [ -n "$(header_value "$hfile" command)" ] || die "harnesses/${hfile##*/} has no command"
+    h=${hfile##*/}
+    h=${h%.md}
+    known_harnesses=${known_harnesses:+$known_harnesses }$h
     set -- "$@" "$hfile"
 done
 for rfile in "$role_dir"/*.md; do
     [ -f "$rfile" ] || continue
     case ${rfile##*/} in _*) continue ;; esac
     check_name "$rfile"
+    r=${rfile##*/}
+    r=${r%.md}
+    known_roles=${known_roles:+$known_roles }$r
     set -- "$@" "$rfile"
 done
 if [ -f "$read_only" ]; then set -- "$@" "$read_only"; else read_only=; fi
 if [ $# -gt 0 ]; then
     bad=$(awk -v mode=check "$AWK_PROG" "$@") || die "$bad"
 fi
-check_filter harness "$only_harness" "$harness_dir"
-check_filter role "$only_role" "$role_dir"
+for h in $known_harnesses; do
+    [ -n "$(header_value "$harness_dir/$h.md" command)" ] || die "harnesses/$h.md has no command"
+done
+check_filter harness "$only_harness" "$known_harnesses"
+only_harness=$filter_out
+check_filter role "$only_role" "$known_roles"
+only_role=$filter_out
+
+expected=
+for h in $known_harnesses; do
+    for r in $known_roles; do
+        expected=${expected:+$expected }$h-$r
+    done
+done
 
 command -v sh >/dev/null 2>&1 || echo "warning: sh is not on PATH; Herdr cannot start templates" >&2
 
 if [ ! -d "$dest" ]; then
-    if [ "$dry_run" = 1 ]; then printf 'Would create %s\n' "$dest"; else mkdir -p "$dest"; fi
+    if [ "$dry_run" = 1 ]; then printf 'Would create %s\n' "$dest"; else mkdir -p -- "$dest"; fi
 fi
 
 tmp=$(mktemp)
@@ -255,38 +281,32 @@ for hfile in "$harness_dir"/*.md; do
                 report Skipped "$name (not managed by herdr-orchestrate; use --force)"
                 continue
             fi
-            if cmp -s "$tmp" "$path"; then report Unchanged "$name"; continue; fi
+            if cmp -s -- "$tmp" "$path"; then report Unchanged "$name"; continue; fi
             action=Updated
         fi
         if [ "$dry_run" = 1 ]; then
             if [ "$action" = Added ]; then report "Would add" "$name"; else report "Would update" "$name"; fi
             continue
         fi
-        cp "$tmp" "$path"
+        cat "$tmp" > "$path"
         report "$action" "$name"
     done
 done
 
-# Remove managed templates whose harness or role no longer exists.
-if [ -d "$dest" ]; then
+# Remove managed templates whose harness or role no longer exists
+# (skipped on filtered runs so --harness/--role only touch matching templates).
+if [ -z "$only_harness" ] && [ -z "$only_role" ] && [ -d "$dest" ]; then
     for f in "$dest"/*.md; do
         [ -f "$f" ] || continue
         is_managed "$f" || continue
         name=${f##*/}
         name=${name%.md}
-        found=0
-        for hfile in "$harness_dir"/*.md; do
-            [ -f "$hfile" ] || continue
-            h=${hfile##*/}
-            h=${h%.md}
-            case $name in
-                "$h"-_*) ;;
-                "$h"-?*) if [ -f "$role_dir/${name#"$h"-}.md" ]; then found=1; fi ;;
-            esac
-        done
-        [ "$found" = 1 ] && continue
+        case $name in
+            *[!a-z0-9-]*) ;;
+            *) case " $expected " in *" $name "*) continue ;; esac ;;
+        esac
         if [ "$dry_run" = 1 ]; then report "Would remove" "$name"; continue; fi
-        rm -f "$f"
+        rm -f -- "$f"
         report Removed "$name (no longer in the sources)"
     done
 fi
