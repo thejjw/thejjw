@@ -24,10 +24,11 @@ cannot know.
 only). The codex, claude and agy commands turn approval prompts off by
 design, so agents can work unattended on the task the user gave; use the
 templates for that work. Read-only is an instruction, not a sandbox. The
-`agy`, `claude` and `codex` templates also pin their preferred model and
-unconfigured default reasoning effort in `harnesses/*.md` so sessions do not
-inherit unrelated local defaults. If a pinned model is unavailable or renamed
-on a machine, follow the fallback order in `harnesses/<harness>.md` (launch
+`agy`, `claude` and `codex` templates also pin their preferred model (and,
+for `claude` and `codex`, its unconfigured default reasoning effort) in
+`harnesses/*.md`, so sessions mostly ignore saved local choices; the harness
+notes list what still applies. If a pinned model is unavailable or renamed
+on a machine, follow the fallback notes in `harnesses/<harness>.md` (launch
 directly with the fallback command, or update the harness file and rerun the
 installer).
 
