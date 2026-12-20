@@ -15847,6 +15847,21 @@ try { irm '__URL__' | iex } catch {
             Write-Host "Created docker alias (docker.bat) for podman in Winget Links directory." -ForegroundColor Green
         }
 
+        # Installs above can lengthen the user PATH; past ~2047/4095 characters,
+        # programs started right after sign-in may get no user PATH at all.
+        try {
+            $pathReport = Get-UserPathReport -Quiet
+            if ($pathReport -and $pathReport.Status -ne 'Ok') {
+                $limit = if ($pathReport.Status -eq 'OverHardLimit') { $pathReport.HardLimit } else { $pathReport.SoftLimit }
+                $pathNote = "User PATH is long: $($pathReport.CombinedLength) characters with the machine PATH (over ~$limit; user part $($pathReport.RawLength) in $($pathReport.EntryCount) entries). Programs started right after sign-in may not see it. Review with Get-UserPathReport"
+                $pathNote += if ($pathReport.RemovableCount -gt 0) { "; Optimize-UserPath can remove $($pathReport.RemovableCount) dead or duplicate entries." } else { '.' }
+                Add-DeferredNote -Message $pathNote
+            }
+        }
+        catch {
+            Write-Verbose "User PATH length check skipped: $($_.Exception.Message)"
+        }
+
         Write-Host "Install-AiTools finished. You may need to restart PowerShell to pick up new PATH or env changes." -ForegroundColor Green
         $runCompleted = $true
     }

@@ -10,6 +10,8 @@ BeforeAll {
     function Install-PaseoCli {}
     function Install-ClaudeCode {}
     function Install-OpenCodeSettings {}
+    # The end-of-run PATH length check is read-only; Describes mock it to report a long PATH.
+    function Get-UserPathReport { param([switch]$Quiet) }
 
     # Install-AiTools opens a deferred-note scope; load the real helpers once for every Describe.
     $notesAst = [System.Management.Automation.Language.Parser]::ParseFile(
@@ -500,6 +502,40 @@ Describe 'Install-AiTools npm packages' {
         $wallTime | Should -BeGreaterThan -1
         $script:printed[-1] | Should -Be ' - paseo note'
         ($script:printed.Count - 1) | Should -BeGreaterThan $wallTime
+    }
+
+    It 'notes a user PATH over the length limit at the end of the run' {
+        $script:inventoryResponses.Enqueue([pscustomobject]@{
+            ExitCode = 0
+            Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+        })
+        $script:printed = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Host { $script:printed.Add("$Object") }
+        Mock Get-UserPathReport {
+            [pscustomobject]@{ Status = 'OverHardLimit'; CombinedLength = 4787; RawLength = 4206; EntryCount = 52; SoftLimit = 2047; HardLimit = 4095; RemovableCount = 3 }
+        }
+
+        Install-AiTools -Auto
+
+        Should -Invoke Get-UserPathReport -Times 1 -Exactly -ParameterFilter { $Quiet }
+        $script:printed[-1] | Should -Match 'User PATH is long: 4787 .*over ~4095.*Optimize-UserPath can remove 3'
+    }
+
+    It 'adds no PATH note when the length is fine or the check fails' {
+        $script:printed = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Host { $script:printed.Add("$Object") }
+
+        foreach ($report in @({ [pscustomobject]@{ Status = 'Ok' } }, { throw 'registry unavailable' })) {
+            $script:inventoryResponses.Enqueue([pscustomobject]@{
+                ExitCode = 0
+                Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+            })
+            Mock Get-UserPathReport $report
+
+            Install-AiTools -Auto
+        }
+
+        @($script:printed | Where-Object { $_ -match 'User PATH is long' }) | Should -HaveCount 0
     }
 
     It 'reaches Paseo despite redirected npm setup warnings under Stop' {
