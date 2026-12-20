@@ -13665,6 +13665,13 @@ function Get-UserPathReport {
       menu or taskbar (Paseo, Chrome, Herdr) inherited that, and a
       WM_SETTINGCHANGE broadcast did not repair it. The exact threshold
       (4095 or 2047, raw or expanded) was not pinned down.
+    - Same machine, next sign-in (2026-12-20 11:31): after Add-WingetPackagePaths
+      cut the user Path to 1,847 characters (2,428 combined with the machine
+      PATH), the desktop explorer.exe and the apps it started (Paseo, Chrome,
+      Herdr) all had the full 2,428-character PATH. This single case suggests
+      the limit applies to the stored user Path value rather than the combined
+      length, which is what this report rates; it does not settle the
+      threshold (2047 vs 4095) and is not enough to change the check.
 #>
     [CmdletBinding()]
     param(
