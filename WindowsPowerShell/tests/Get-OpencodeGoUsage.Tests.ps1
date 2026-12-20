@@ -358,6 +358,39 @@ Describe 'Get-OpencodeGoUsage' {
         $script:queriedKey | Should -Be 'store-key'
     }
 
+    It 'reads a real BOMless UTF-8 auth store containing non-ASCII text' {
+        $prevXdg = $env:XDG_DATA_HOME
+        $xdgRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $storeDir = Join-Path $xdgRoot 'opencode'
+        $null = New-Item -ItemType Directory -Path $storeDir -Force
+        $label = [string]([char]0xD55C) + [char]0xAE00 + '-' + [char]0x00E9
+        $authJson = @{
+            label         = $label
+            'opencode-go' = @{ type = 'api'; key = 'utf8-store-key' }
+        } | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText((Join-Path $storeDir 'auth.json'), $authJson, [Text.UTF8Encoding]::new($false))
+
+        try {
+            $env:XDG_DATA_HOME = $xdgRoot
+            $query = {
+                param($key)
+                $script:queriedKey = $key
+                [pscustomobject]@{
+                    usage = [pscustomobject]@{
+                        rolling = [pscustomobject]@{ status = 'ok'; percent = 1; resetsAt = $script:farReset }
+                    }
+                }
+            }
+
+            Get-OpencodeGoUsage -QueryInvoker $query | Out-Null
+
+            $script:queriedKey | Should -Be 'utf8-store-key'
+        }
+        finally {
+            $env:XDG_DATA_HOME = $prevXdg
+        }
+    }
+
     It 'ignores a non-api auth store entry' {
         Mock Test-Path { $true }
         Mock Get-Content { '{"opencode-go":{"type":"oauth","refresh":"r","access":"a","expires":1}}' }

@@ -115,4 +115,88 @@ Describe 'Get-CodexUsage' {
 
         $Error[0].Exception.Message | Should -BeLike '*CriticalPercent must be greater than or equal to LowPercent*'
     }
+
+    It 'writes rotated tokens back as BOMless UTF-8 and preserves non-ASCII fields' {
+        $authPath = Join-Path $script:codexHome 'auth.json'
+        $label = [string]([char]0xD55C) + [char]0xAE00 + '-' + [char]0x00E9
+        $initialJson = @{
+            auth_mode = 'chatgpt'
+            label     = $label
+            tokens    = @{
+                access_token  = 'expired-access'
+                refresh_token = 'old-refresh'
+                account_id    = 'acct-1'
+            }
+        } | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText($authPath, $initialJson, [Text.UTF8Encoding]::new($false))
+
+        $script:attempts = 0
+        $query = {
+            param($token, $accountId)
+            $script:attempts++
+            if ($script:attempts -eq 1) {
+                throw '[CodexAuth] token expired'
+            }
+            $script:queriedToken = $token
+            return $script:fixture
+        }
+        $refresh = {
+            param($rt)
+            return [pscustomobject]@{
+                access_token  = 'new-access'
+                refresh_token = 'new-refresh'
+            }
+        }
+
+        Get-CodexUsage -QueryInvoker $query -RefreshInvoker $refresh
+
+        $script:queriedToken | Should -Be 'new-access'
+        $bytes = [IO.File]::ReadAllBytes($authPath)
+        @($bytes | Select-Object -First 3) | Should -Not -Be @(0xEF, 0xBB, 0xBF)
+        $written = [IO.File]::ReadAllText($authPath) | ConvertFrom-Json
+        $written.tokens.access_token | Should -Be 'new-access'
+        $written.tokens.refresh_token | Should -Be 'new-refresh'
+        ($written.label -ceq $label) | Should -BeTrue
+    }
+
+    It 'does not overwrite the auth store when the refresh token changed concurrently' {
+        $authPath = Join-Path $script:codexHome 'auth.json'
+        $initialJson = @{
+            tokens = @{
+                access_token  = 'expired-access'
+                refresh_token = 'old-refresh'
+            }
+        } | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText($authPath, $initialJson, [Text.UTF8Encoding]::new($false))
+
+        $concurrentJson = @{
+            tokens = @{
+                access_token  = 'other-process-access'
+                refresh_token = 'other-process-refresh'
+            }
+        } | ConvertTo-Json -Depth 5
+        $script:attempts = 0
+        $query = {
+            param($token, $accountId)
+            $script:attempts++
+            if ($script:attempts -eq 1) {
+                throw '[CodexAuth] token expired'
+            }
+            return $script:fixture
+        }
+        $refresh = {
+            param($rt)
+            [IO.File]::WriteAllText($authPath, $concurrentJson, [Text.UTF8Encoding]::new($false))
+            return [pscustomobject]@{
+                access_token  = 'new-access'
+                refresh_token = 'new-refresh'
+            }
+        }
+
+        Get-CodexUsage -QueryInvoker $query -RefreshInvoker $refresh
+
+        $onDisk = [IO.File]::ReadAllText($authPath) | ConvertFrom-Json
+        $onDisk.tokens.access_token | Should -Be 'other-process-access'
+        $onDisk.tokens.refresh_token | Should -Be 'other-process-refresh'
+    }
 }

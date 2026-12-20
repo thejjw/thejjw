@@ -19092,7 +19092,7 @@ function Get-OpencodeGoUsage {
         }
         if (Test-Path -LiteralPath $authFile) {
             try {
-                $entry = (Get-Content -LiteralPath $authFile -Raw | ConvertFrom-Json).'opencode-go'
+                $entry = (Get-Content -LiteralPath $authFile -Raw -Encoding UTF8 | ConvertFrom-Json).'opencode-go'
                 if ($entry -and $entry.type -eq 'api' -and $entry.key) { $ApiKey = [string]$entry.key }
             } catch {
                 Write-Host ("  Could not read the OpenCode auth store: {0}" -f $_.Exception.Message) -ForegroundColor DarkGray
@@ -19293,7 +19293,9 @@ function Get-CodexUsage {
         [switch]$Strict,
         [switch]$All,
         [Parameter(DontShow = $true)]
-        [scriptblock]$QueryInvoker
+        [scriptblock]$QueryInvoker,
+        [Parameter(DontShow = $true)]
+        [scriptblock]$RefreshInvoker
     )
 
     $_ProfileHelpers.WriteUsageTimestamp($MyInvocation.MyCommand.Name)
@@ -19310,7 +19312,7 @@ function Get-CodexUsage {
     $auth = $null
     if (Test-Path -LiteralPath $authPath) {
         try {
-            $auth = Get-Content -LiteralPath $authPath -Raw | ConvertFrom-Json
+            $auth = [IO.File]::ReadAllText($authPath) | ConvertFrom-Json
         } catch {
             Write-Host ("  Could not read the Codex auth store: {0}" -f $_.Exception.Message) -ForegroundColor DarkGray
         }
@@ -19427,19 +19429,21 @@ function Get-CodexUsage {
         # An expired access token is recoverable while the refresh token is
         # still alive; try once before giving up.
         if ($message.StartsWith('[CodexAuth]', [StringComparison]::Ordinal) -and $refreshToken) {
-            $refreshed = Invoke-CodexTokenRefresh $refreshToken
+            $refreshed = if ($RefreshInvoker) { & $RefreshInvoker $refreshToken } else { Invoke-CodexTokenRefresh $refreshToken }
             if ($refreshed -and $refreshed.access_token) {
                 Write-Host 'Refreshed the expired Codex access token.' -ForegroundColor DarkGray
                 if ($auth -and $refreshed.refresh_token) {
                     $current = $null
-                    try { $current = Get-Content -LiteralPath $authPath -Raw | ConvertFrom-Json } catch { }
+                    try { $current = [IO.File]::ReadAllText($authPath) | ConvertFrom-Json } catch { }
                     if ($current -and [string]$current.tokens.refresh_token -eq $refreshToken) {
                         $current.tokens.access_token = [string]$refreshed.access_token
                         $current.tokens.refresh_token = [string]$refreshed.refresh_token
-                        if ($refreshed.id_token) { $current.tokens.id_token = [string]$refreshed.id_token }
-                        $current.last_refresh = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+                        if ($refreshed.id_token) {
+                            $current.tokens | Add-Member -NotePropertyName 'id_token' -NotePropertyValue ([string]$refreshed.id_token) -Force
+                        }
+                        $current | Add-Member -NotePropertyName 'last_refresh' -NotePropertyValue ([DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')) -Force
                         try {
-                            Set-Content -LiteralPath $authPath -Value ($current | ConvertTo-Json -Depth 20) -Encoding UTF8
+                            [IO.File]::WriteAllText($authPath, ($current | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
                             Write-Host 'Wrote the rotated token back to the Codex auth store so the CLI keeps working.' -ForegroundColor DarkGray
                         } catch {
                             Write-Host ("  Could not update the Codex auth store: {0}" -f $_.Exception.Message) -ForegroundColor DarkGray
@@ -19599,7 +19603,9 @@ function Get-ClaudeUsage {
         [switch]$Strict,
         [switch]$All,
         [Parameter(DontShow = $true)]
-        [scriptblock]$QueryInvoker
+        [scriptblock]$QueryInvoker,
+        [Parameter(DontShow = $true)]
+        [scriptblock]$RefreshInvoker
     )
 
     $_ProfileHelpers.WriteUsageTimestamp($MyInvocation.MyCommand.Name)
@@ -19615,7 +19621,7 @@ function Get-ClaudeUsage {
     $credential = $null
     if (Test-Path -LiteralPath $credPath) {
         try {
-            $credential = Get-Content -LiteralPath $credPath -Raw | ConvertFrom-Json
+            $credential = [IO.File]::ReadAllText($credPath) | ConvertFrom-Json
         } catch {
             Write-Host ("  Could not read the Claude credential store: {0}" -f $_.Exception.Message) -ForegroundColor DarkGray
         }
@@ -19717,11 +19723,11 @@ function Get-ClaudeUsage {
     } catch {
         $message = $_.Exception.Message
         if ($message.StartsWith('[ClaudeAuth]', [StringComparison]::Ordinal) -and $refreshToken) {
-            $refreshed = Invoke-ClaudeTokenRefresh $refreshToken
+            $refreshed = if ($RefreshInvoker) { & $RefreshInvoker $refreshToken } else { Invoke-ClaudeTokenRefresh $refreshToken }
             if ($refreshed -and $refreshed.access_token) {
                 Write-Host 'Refreshed the expired Claude access token.' -ForegroundColor DarkGray
                 $current = $null
-                try { $current = Get-Content -LiteralPath $credPath -Raw | ConvertFrom-Json } catch { }
+                try { $current = [IO.File]::ReadAllText($credPath) | ConvertFrom-Json } catch { }
                 if ($current -and $current.claudeAiOauth -and [string]$current.claudeAiOauth.refreshToken -eq $refreshToken) {
                     $current.claudeAiOauth.accessToken = [string]$refreshed.access_token
                     if ($refreshed.refresh_token) { $current.claudeAiOauth.refreshToken = [string]$refreshed.refresh_token }
@@ -19729,7 +19735,7 @@ function Get-ClaudeUsage {
                         $current.claudeAiOauth.expiresAt = [DateTimeOffset]::UtcNow.AddSeconds([double]$refreshed.expires_in).ToUnixTimeMilliseconds()
                     }
                     try {
-                        Set-Content -LiteralPath $credPath -Value ($current | ConvertTo-Json -Depth 20) -Encoding UTF8
+                        [IO.File]::WriteAllText($credPath, ($current | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
                         Write-Host 'Wrote the rotated token back to the Claude credential store so Claude Code keeps working.' -ForegroundColor DarkGray
                     } catch {
                         Write-Host ("  Could not update the Claude credential store: {0}" -f $_.Exception.Message) -ForegroundColor DarkGray

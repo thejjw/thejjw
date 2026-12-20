@@ -95,4 +95,48 @@ Describe 'Get-ClaudeUsage' {
 
         $Error[0].Exception.Message | Should -BeLike '*CriticalPercent must be greater than or equal to LowPercent*'
     }
+
+    It 'writes rotated tokens back as BOMless UTF-8 and preserves non-ASCII fields' {
+        $credPath = Join-Path $script:claudeDir '.credentials.json'
+        $label = [string]([char]0xD55C) + [char]0xAE00 + '-' + [char]0x00E9
+        $initialJson = @{
+            label         = $label
+            claudeAiOauth = @{
+                accessToken  = 'expired-claude-access'
+                refreshToken = 'old-claude-refresh'
+                expiresAt    = 1790000000000
+                scopes       = @('user:profile', 'user:inference')
+            }
+        } | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText($credPath, $initialJson, [Text.UTF8Encoding]::new($false))
+
+        $script:attempts = 0
+        $query = {
+            param($token)
+            $script:attempts++
+            if ($script:attempts -eq 1) {
+                throw '[ClaudeAuth] token expired'
+            }
+            $script:queriedToken = $token
+            return $script:fixture
+        }
+        $refresh = {
+            param($rt)
+            return [pscustomobject]@{
+                access_token  = 'new-claude-access'
+                refresh_token = 'new-claude-refresh'
+                expires_in    = 3600
+            }
+        }
+
+        Get-ClaudeUsage -QueryInvoker $query -RefreshInvoker $refresh
+
+        $script:queriedToken | Should -Be 'new-claude-access'
+        $bytes = [IO.File]::ReadAllBytes($credPath)
+        @($bytes | Select-Object -First 3) | Should -Not -Be @(0xEF, 0xBB, 0xBF)
+        $written = [IO.File]::ReadAllText($credPath) | ConvertFrom-Json
+        $written.claudeAiOauth.accessToken | Should -Be 'new-claude-access'
+        $written.claudeAiOauth.refreshToken | Should -Be 'new-claude-refresh'
+        ($written.label -ceq $label) | Should -BeTrue
+    }
 }
