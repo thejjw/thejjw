@@ -14048,17 +14048,21 @@ function Install-AiSkills {
         }
 
         $skillProp = $config.permission.PSObject.Properties['skill']
+        $skillAllowsAll = $false
         if (-not $skillProp -or $null -eq $skillProp.Value) {
             Write-Verbose "Adding OpenCode permission.skill object"
             $config.permission | Add-Member -NotePropertyName 'skill' -NotePropertyValue ([pscustomobject]@{}) -Force
         }
         elseif ($skillProp.Value -is [string]) {
             if ($skillProp.Value -eq 'allow') {
-                Write-Verbose "OpenCode skill permission is already 'allow'; nothing to change."
-                return
+                # Needs no per-skill rules, but a later top-level key can
+                # still shadow it (checked below).
+                $skillAllowsAll = $true
             }
-            Write-Verbose "Converting scalar OpenCode skill permission '$($skillProp.Value)' to object form"
-            $config.permission.skill = [pscustomobject]@{ '*' = $skillProp.Value }
+            else {
+                Write-Verbose "Converting scalar OpenCode skill permission '$($skillProp.Value)' to object form"
+                $config.permission.skill = [pscustomobject]@{ '*' = $skillProp.Value }
+            }
         }
         elseif ($skillProp.Value -isnot [pscustomobject]) {
             throw "OpenCode config 'permission.skill' has unexpected type: $($skillProp.Value.GetType().Name)"
@@ -14071,15 +14075,52 @@ function Install-AiSkills {
         # rule wins, so an allow followed by a matching non-allow wildcard
         # ('*' any run, '?' one character) is shadowed and must move last.
         # Matching is case-insensitive, as OpenCode's wildcard is on Windows.
+        $testWildcard = {
+            param([string]$Text, [string]$Pattern)
+            $Text -imatch ('^' + ([regex]::Escape($Pattern) -replace '\\\*', '.*' -replace '\\\?', '.') + '$')
+        }
+
+        # OpenCode flattens top-level permission keys in order and matches the
+        # action name ('skill') against each key as a wildcard, so a later key
+        # such as '*' or 's*' also governs skills. Collect those later rules:
+        # a scalar applies to every skill, an object maps patterns to actions.
+        $permissionProps = @($config.permission.PSObject.Properties)
+        $skillPos = -1
+        for ($i = 0; $i -lt $permissionProps.Count; $i++) {
+            if ($permissionProps[$i].Name -ieq 'skill') { $skillPos = $i }
+        }
+        $outerRules = New-Object System.Collections.Generic.List[object]
+        for ($i = $skillPos + 1; $i -lt $permissionProps.Count; $i++) {
+            $prop = $permissionProps[$i]
+            if (-not (& $testWildcard 'skill' $prop.Name)) { continue }
+            if ($prop.Value -is [string]) {
+                $outerRules.Add(@{ Pattern = '*'; Action = $prop.Value })
+            }
+            elseif ($prop.Value -is [pscustomobject]) {
+                foreach ($rule in $prop.Value.PSObject.Properties) {
+                    $outerRules.Add(@{ Pattern = $rule.Name; Action = $rule.Value })
+                }
+            }
+        }
+
         $skillRules = @($config.permission.skill.PSObject.Properties)
         $namesToAllow = New-Object System.Collections.Generic.List[string]
+        $moveSkillLast = $false
         foreach ($skill in $SkillNames) {
             $candidates = @($skill)
             # 'taste-skill' uses 'design-taste-frontend' as its canonical skill/install name in OpenCode.
             # Explicitly allow 'design-taste-frontend' so permissions apply under both identifiers.
             if ($skill -eq 'taste-skill') { $candidates += 'design-taste-frontend' }
             foreach ($candidate in $candidates) {
-                if ($namesToAllow.Contains($candidate)) { continue }
+                # The last later top-level rule matching the skill wins over
+                # permission.skill; a non-allow one means skill must move last.
+                for ($i = $outerRules.Count - 1; -not $moveSkillLast -and $i -ge 0; $i--) {
+                    if (& $testWildcard $candidate $outerRules[$i].Pattern) {
+                        $moveSkillLast = ($outerRules[$i].Action -ne 'allow')
+                        break
+                    }
+                }
+                if ($skillAllowsAll -or $namesToAllow.Contains($candidate)) { continue }
                 $index = -1
                 for ($i = 0; $i -lt $skillRules.Count; $i++) {
                     # OpenCode matches skill names case-insensitively on Windows.
@@ -14091,8 +14132,7 @@ function Install-AiSkills {
                 for ($i = $skillRules.Count - 1; -not $needsAllow -and $i -gt $index; $i--) {
                     $rule = $skillRules[$i]
                     if ($rule.Name -notmatch '[*?]') { continue }
-                    $pattern = '^' + ([regex]::Escape($rule.Name) -replace '\\\*', '.*' -replace '\\\?', '.') + '$'
-                    if ($candidate -imatch $pattern) {
+                    if (& $testWildcard $candidate $rule.Name) {
                         $needsAllow = ($rule.Value -ne 'allow')
                         break
                     }
@@ -14100,7 +14140,7 @@ function Install-AiSkills {
                 if ($needsAllow) { $namesToAllow.Add($candidate) }
             }
         }
-        if ($namesToAllow.Count -eq 0) {
+        if ($namesToAllow.Count -eq 0 -and -not $moveSkillLast) {
             Write-Verbose 'OpenCode skill permissions are already configured; leaving the config untouched.'
             return
         }
@@ -14112,6 +14152,13 @@ function Install-AiSkills {
         if ($configExisted) {
             $backupPath = '{0}.backup-{1}' -f $openCodeConfigFile, (Get-Date -Format 'yyyyMMddHHmmss')
             Copy-Item -LiteralPath $openCodeConfigFile -Destination $backupPath -Force -ErrorAction Stop
+        }
+
+        if ($moveSkillLast) {
+            Write-Verbose 'Moving OpenCode permission.skill after the top-level rules that shadow it'
+            $skillValue = $config.permission.skill
+            $config.permission.PSObject.Properties.Remove('skill')
+            $config.permission | Add-Member -NotePropertyName 'skill' -NotePropertyValue $skillValue -Force
         }
 
         foreach ($nameToAllow in $namesToAllow) {

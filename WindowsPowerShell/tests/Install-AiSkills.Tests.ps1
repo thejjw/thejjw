@@ -1342,4 +1342,64 @@ Describe 'Install-AiSkills' {
         ($rules | Where-Object { $_.Name -ceq 'deep-research' }).Value | Should -Be 'allow'
         ($rules | Where-Object { $_.Name -ceq 'Deep-*' }).Value | Should -Be 'deny'
     }
+
+    It 'moves permission.skill after a later top-level wildcard that denies it' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $skillRules = [ordered]@{}
+        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+            $skillRules[$skill] = 'allow'
+            if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
+        }
+        $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules; bash = 'ask'; '*' = 'deny' } } | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
+        @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('bash', '*', 'skill')
+        $permission.'*' | Should -Be 'deny'
+        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+            $permission.skill.$skill | Should -Be 'allow'
+        }
+
+        # Now properly ordered: a second run must not rewrite the file.
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+    }
+
+    It 'moves permission.skill after a later object key whose matching rule is non-allow' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $text = [ordered]@{ permission = [ordered]@{ skill = 'allow'; 'S*' = [ordered]@{ 'Deep-*' = 'ask'; 'other' = 'allow' } } } |
+            ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
+        @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('S*', 'skill')
+        $permission.skill | Should -Be 'allow'
+    }
+
+    It 'leaves permission.skill untouched when a later top-level wildcard allows' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $skillRules = [ordered]@{}
+        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+            $skillRules[$skill] = 'allow'
+            if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
+        }
+        $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules; bash = 'deny'; '*' = 'allow' } } | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        [IO.File]::ReadAllText($configPath) | Should -BeExactly $text
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
 }
