@@ -14038,6 +14038,36 @@ function Install-AiSkills {
         return 'Installed'
     }
 
+    # Returns the maximum container nesting depth of a ConvertFrom-Json
+    # result: the root object or array counts as 1 (also when empty) and
+    # scalars as 0.
+    function Get-JsonObjectDepth {
+        param(
+            [AllowNull()]
+            [object]$Value
+        )
+
+        $children = $null
+        if ($Value -is [System.Management.Automation.PSCustomObject]) {
+            $children = @($Value.PSObject.Properties | ForEach-Object { , $_.Value })
+        }
+        elseif ($Value -is [System.Collections.IDictionary]) {
+            $children = @($Value.Values)
+        }
+        elseif ($Value -is [System.Collections.IList]) {
+            $children = $Value
+        }
+        else {
+            return 0
+        }
+        $max = 0
+        foreach ($child in $children) {
+            $depth = Get-JsonObjectDepth -Value $child
+            if ($depth -gt $max) { $max = $depth }
+        }
+        return 1 + $max
+    }
+
     function Set-OpenCodeSkillPermissions {
         param(
             [Parameter(Mandatory = $true)]
@@ -14214,6 +14244,16 @@ function Install-AiSkills {
             return
         }
 
+        # ConvertTo-Json -Depth N writes N levels below the root container, so
+        # -Depth 100 (the Windows PowerShell 5.1 maximum) round-trips at most
+        # 101 nested containers and silently stringifies anything deeper.
+        # Refuse such a config before the backup so the file stays untouched.
+        $maxJsonDepth = 101
+        $configDepth = Get-JsonObjectDepth -Value $config
+        if ($configDepth -gt $maxJsonDepth) {
+            throw "OpenCode config nests $configDepth levels deep, more than the $maxJsonDepth levels ConvertTo-Json can write without loss; leaving it unchanged: $openCodeConfigFile"
+        }
+
         # Back up the previous file before rewriting. ConvertTo-Json cannot
         # round-trip JSONC comments, so the backup is kept (with a warning) when
         # comments are present and discarded when the file had none.
@@ -14254,7 +14294,7 @@ function Install-AiSkills {
         }
 
         Write-Verbose "Writing updated OpenCode config: $openCodeConfigFile"
-        [IO.File]::WriteAllText($openCodeConfigFile, ($config | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($openCodeConfigFile, ($config | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
 
         if ($jsoncInfo -and $jsoncInfo.CommentsRemoved) {
             if ($backupPath) {

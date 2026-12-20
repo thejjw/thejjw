@@ -457,6 +457,59 @@ Describe 'Install-AiSkills' {
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.jsonc.backup-*').Count | Should -Be 0
     }
 
+    It 'round-trips a <Levels>-level nested OpenCode config without truncation' -TestCases @(
+        @{ Levels = 25 }
+        @{ Levels = 101 }
+    ) {
+        param($Levels)
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        # Root object (1) + leaf object (1) + wrappers = $Levels containers.
+        $wrappers = $Levels - 2
+        $inner = '{"leaf":"deepest-value"}'
+        for ($i = 1; $i -le $wrappers; $i++) { $inner = '{"l' + $i + '":' + $inner + '}' }
+        $text = '{"model":"test/model","deep":' + $inner + '}'
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
+        $node = $config.deep
+        for ($i = $wrappers; $i -ge 1; $i--) { $node = $node.("l$i") }
+        $node.leaf | Should -BeExactly 'deepest-value'
+        $config.permission.skill.'deep-research' | Should -Be 'allow'
+
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'refuses an OpenCode config nested deeper than ConvertTo-Json can write and leaves it untouched' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $text = '{"deep-marker":true}'
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+        # Windows PowerShell 5.1 cannot parse more than 101 levels from a file,
+        # so hand the installer an over-deep object for this config only.
+        $deep = [pscustomobject]@{ leaf = 'deepest-value' }
+        for ($i = 0; $i -lt 105; $i++) { $deep = [pscustomobject]@{ n = $deep } }
+        $script:deepConfig = [pscustomobject]@{ deep = $deep }
+        $script:convertFromJsonCommand = Get-Command ConvertFrom-Json -CommandType Cmdlet
+        Mock ConvertFrom-Json {
+            param($InputObject)
+            if ("$InputObject" -like '*deep-marker*') { return $script:deepConfig }
+            $InputObject | & $script:convertFromJsonCommand
+        }
+
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*more than the 101 levels*'
+
+        [IO.File]::ReadAllText($configPath) | Should -BeExactly $text
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
     It 'preserves BOMless UTF-8 non-ASCII values in opencode.jsonc' {
         $configDir = Join-Path $env:USERPROFILE '.config\opencode'
         $null = New-Item -ItemType Directory -Path $configDir -Force
