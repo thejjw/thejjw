@@ -1,6 +1,6 @@
 ---
 name: herdr-orchestrate
-description: Drive other coding-agent harnesses (e.g. Codex, Antigravity CLI agy, omp, Claude Code, OpenCode) through Herdr's hc CLI so several models work on one task, here or on other machines. Use when asked to have other agents or models review, implement, or check work, or to orchestrate agents with herdr/hc. Adds harness launch flags and a shared-repo routine on top of Herdr's own manual (hc --skill).
+description: Drive other coding-agent harnesses (e.g. Codex, Antigravity CLI agy, omp, Claude Code, OpenCode) through Herdr's hc CLI so several models work on one task, here or on other machines. Use when asked to have other agents or models review, implement, or check work, or to orchestrate agents with herdr/hc. Adds harness/role templates, startup-prompt handling and a shared-repo routine on top of Herdr's own manual (hc --skill).
 metadata:
   audience: agents
   auth: none
@@ -8,71 +8,89 @@ metadata:
 
 # Orchestrate agent harnesses with Herdr (hc)
 
-## Step 1: read Herdr's manual
+## 1. Read Herdr's manual
 
-Run `hc --skill` and follow it. It is Herdr's own, current manual for agents:
-delegating with `hc run --bg`, waiting (one `hc wait` per tool call, never a
-loop), reading results, `<hc from=...>` notes, templates, other machines and
-cleanup. If `hc` does not resolve, Herdr is not installed here: stop and say so.
+Run `hc --skill` and follow it: delegating with `hc run --bg`, waiting (one
+`hc wait` per tool call, never a loop), reading results, `<hc from=...>` notes,
+other machines, cleanup. If `hc` does not resolve, Herdr is not installed:
+stop and say so. This skill adds only what that manual cannot know.
 
-This skill only adds what that manual cannot know: how to launch each
-harness unattended, and a routine for several agents changing one repo.
+## 2. Templates: one per harness and role
 
-## Launching each harness
+`hc templates` should list `<harness>-<role>` templates, e.g. `codex-dev`,
+`agy-review`, `claude-verify`. Roles: `dev` (changes and commits), `review`,
+`verify` and `critic` (read-only, web search allowed), `test-writer` (tests
+only). Start one with the task as its first message:
 
-First check `hc templates`; a template for the harness wins over this table.
-Otherwise start the harness directly with the task as its first prompt:
-`hc run --bg --name <n> --cwd <dir> -- <command below>`.
+    hc run --bg --name <n> --cwd <dir> <harness>-<role> "<task>"
 
-| Harness | Command |
-| --- | --- |
-| Codex | `codex --no-daemon --dangerously-bypass-approvals-and-sandbox "<task>"` |
-| Antigravity CLI | `agy --dangerously-skip-permissions -i "<task>"` |
-| omp | `omp "<task>"` |
-| Claude Code | `claude --dangerously-skip-permissions "<task>"` |
-| OpenCode | `opencode --prompt "<task>"` |
+If they are missing or stale, run the installer from this skill's folder
+(it only writes templates for harnesses installed on that machine):
 
-- Codex needs `--no-daemon`, or its commands run outside hc (Herdr manual).
-- The skip-permission flags give the agent full control of the account. Use
-  them only for work the user asked for, in the repo they named. Without them
-  the agents stop at approval prompts and show as blocked.
-- agy asks "Do you trust the contents of this project?" the first time in a
-  folder and shows as blocked. `hc read` it; if it is that prompt for the
-  folder the user named, "Yes" is preselected: `hc keys <n> enter`. Any other
-  blocked prompt is a decision for the user: ask them.
-- agy's status bar may say "Plan mode"; it still edits and commits.
-- Windows PowerShell 5.1 mangles double quotes inside native arguments: keep
-  them out of the task text. For long tasks, keep the text in a file and pass
-  `(Get-Content -Raw task.txt).Trim()`.
+- Windows: `scripts/Install-HerdrTemplates.ps1` (Windows PowerShell)
+- Linux/macOS: `sh scripts/install-herdr-templates.sh`
 
-## Several agents changing one repo
+The sources are `harnesses/*.md` (launch command, Herdr settings, quirks) and
+`roles/*.md` (instructions). Edit those, never the generated templates.
 
-1. Clean `git status`, then `git tag <name>-base` so the review covers exactly
-   the agents' work.
-2. Run the agents one at a time. Parallel agents in one working tree overwrite
-   each other and mix commits; run in parallel only read-only work or agents in
-   separate worktrees or clones.
-3. For each agent: start it, `hc read` it once after about 30 s to confirm it
-   took the task, then `hc wait` until `done`.
-4. Between agents: `git status` must be clean; list `git log <base>..HEAD` and
-   `hc read` its summary. If it left uncommitted changes or failing tests,
-   stop and ask the user rather than cleaning up after it.
-5. `hc kill <n>` and `hc rm <n>`, then start the next agent.
-6. After the last agent: review every commit (`git show`), run the project's
-   test suite, and report per commit keep / follow-up / revert with reasons.
-   A reviewer that did not write the commits gives a less anchored review.
-   Do not revert or amend without the user's approval.
+Windows needs `sh` on PATH, because Herdr runs template commands through it.
+If `hc run` fails with `sh: not found on PATH`, ask the user to allow adding
+Git's `C:\Program Files\Git\bin` to their user PATH (it holds sh.exe). Herdr
+picks it up for new terminals without a restart.
 
-## Task text checklist (same text for every agent)
+## 3. Startup prompts
 
-- Target and goal; let the agent choose scope if the user did.
-- Read AGENTS.md / CLAUDE.md and follow the repo's conventions.
-- Commit rules: the branch the user named, one logical change per commit, the
-  repo's message style, never push.
-- Run the relevant tests before each commit; never commit failing tests.
-- Do not run anything that changes this machine or outside services beyond the
-  task (installers, PATH, registry, deploys).
-- Read `git log <base>..HEAD` first: build on earlier agents' commits, do not
-  redo or revert them.
-- No subagents or further agents unless assigned.
-- Finish with a short summary of the commits, then stop.
+Check `first_message` in the `hc run` result. If `sent` is false, or `started`
+stays false, `hc read <n>` and handle what is on screen:
+
+- Folder trust or working-directory prompts, in any harness, for the `--cwd`
+  you gave: the user has authorised answering these. Choose the option that
+  trusts or uses that folder; check which option is preselected (Claude
+  preselects "No, exit": `hc keys <n> down enter`; Codex first asks which
+  directory: pick the current one).
+- Popups that are not questions about the task (release notes, recaps):
+  dismiss with `esc`.
+- Task text left unsubmitted in the input box: `hc keys <n> enter`.
+- Anything else (tool permissions, logins, payments, questions): ask the user.
+
+Herdr does not resend the first message after a prompt. Send it yourself:
+the template body (the template file below its header, in
+`%APPDATA%\herdr-core\templates` on Windows or
+`~/.config/herdr-core/templates` elsewhere), a blank line, then the task, as
+one `hc send <n> "<text>"`. Read the screen first; it may have arrived.
+
+If a harness cannot start from a template on a machine, start it directly
+with the `command` from its harness file plus the task as an argument. Print
+modes such as `codex exec` are a last resort: they cannot be watched or
+steered.
+
+## 4. Several agents changing one repo
+
+1. Clean `git status`, then `git tag <name>-base`.
+2. Run the agents one at a time: parallel agents in one working tree
+   overwrite each other. Parallel is fine for read-only roles or separate
+   worktrees.
+3. For each: start its `-dev` template with a task that names the base tag;
+   handle startup prompts; `hc wait` until done.
+4. Between agents: `git status` must be clean; check `git log <base>..HEAD`
+   and `hc read` its summary. Uncommitted changes or failing tests: stop and
+   ask the user.
+5. `hc kill <n>` and `hc rm <n>`, then the next agent.
+6. Finally review every commit (a reviewer that did not write them, e.g.
+   `<harness>-review`), run the test suite, and report keep / follow-up /
+   revert per commit. Revert or amend only with the user's approval.
+
+On Windows PowerShell 5.1, keep double quotes out of task text (they are
+mangled in native arguments); for long tasks pass `(Get-Content -Raw f).Trim()`.
+
+## 5. Maintenance
+
+Herdr and the harnesses change quickly. When `hc update` or a harness update
+lands, or a launch misbehaves:
+
+- Re-read `hc --skill`; drop anything here that Herdr now covers and fix
+  anything it contradicts.
+- Check the flags in `harnesses/*.md` against `<harness> --help`, and note
+  new startup prompts or popups in the harness file's notes.
+- Rerun the installer on each machine; it updates only the templates it manages.
+- Record what you verified and when in the harness file's notes.

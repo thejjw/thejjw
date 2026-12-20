@@ -16,7 +16,7 @@ Reusable agent skill documentation for AI coding environments.
   - Intended for OpenCode and Claude Code.
 - `export-chat-codex`: Export a Codex conversation and its execution trace to a chronological Markdown transcript.
   - Intended for Codex only.
-- `herdr-orchestrate`: Drive other coding-agent harnesses (Codex, agy, omp, Claude Code, OpenCode) through Herdr's `hc` CLI, in sequence or in parallel, here or on other machines, then review their commits.
+- `herdr-orchestrate`: Drive other coding-agent harnesses (Codex, agy, omp, Claude Code, OpenCode) through Herdr's `hc` CLI: generates `<harness>-<role>` Herdr templates (dev, review, verify, critic, test-writer) with `scripts/Install-HerdrTemplates.ps1` or `scripts/install-herdr-templates.sh`, handles first-run trust prompts, and runs several agents on one repo in turn.
   - Intended for OpenCode, Claude Code, Antigravity Windows App/IDE, Antigravity CLI, and Codex.
 - `kimi-usage-query`: Check Kimi Code membership usage, quota limits, concurrency, and Extra Usage balance.
   - Intended for OpenCode and Claude Code.
