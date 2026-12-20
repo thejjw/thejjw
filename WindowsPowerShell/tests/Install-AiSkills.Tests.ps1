@@ -173,6 +173,20 @@ Describe 'Install-AiSkills' {
             return $action
         }
 
+        # Independent evaluator for a config that may carry OpenCode's native
+        # permissions array: the legacy permission object first, then each
+        # {action, resource, effect} rule in array order; the last match wins.
+        function Get-EffectiveV2SkillAction {
+            param([object]$Config, [string]$Name)
+            $action = 'ask'
+            if ($null -ne $Config.permission) { $action = Get-EffectiveSkillAction -Permission $Config.permission -Name $Name }
+            $toRegex = { param($p) '(?s)^' + ([regex]::Escape($p) -replace '\\\*', '.*' -replace '\\\?', '.') + '$' }
+            foreach ($rule in @($Config.permissions)) {
+                if ('skill' -match (& $toRegex $rule.action) -and $Name -match (& $toRegex $rule.resource)) { $action = $rule.effect }
+            }
+            return $action
+        }
+
         # Returns the OpenCode skill names (taste-skill also as its alias).
         function Get-OpenCodeCandidateNames {
             foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
@@ -1924,6 +1938,112 @@ Describe 'Install-AiSkills' {
 
         $bytes = [IO.File]::ReadAllBytes($configPath)
         Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'appends native allow rules for <Label> and keeps other skills denied' -TestCases @(
+        @{
+            Label = 'a V2-only skill deny'
+            Text  = '{"permissions":[{"action":"skill","resource":"*","effect":"deny"},{"action":"bash","resource":"*","effect":"allow"}]}'
+        }
+        @{
+            # The native array comes first in the file but still runs after
+            # the legacy object, whose rules must not be rewritten.
+            Label = 'mixed V1 and V2 rules'
+            Text  = '{"permissions":[{"action":"s*","resource":"private-*","effect":"deny"}],"permission":{"skill":{"*":"allow","deep-*":"deny"},"*":"deny","bash":"ask"}}'
+        }
+        @{
+            # Legacy exact allows for every skill do not survive a native deny.
+            Label = 'a V2 deny over V1 exact allows'
+            Text  = '{"permission":{"skill":{__ALLOWS__}},"permissions":[{"action":"skill","resource":"*","effect":"deny"}]}'
+        }
+    ) {
+        param($Label, $Text)
+        $allows = @(Get-OpenCodeCandidateNames | ForEach-Object { '"' + $_ + '":"allow"' }) -join ','
+        $Text = $Text.Replace('__ALLOWS__', $allows)
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        [IO.File]::WriteAllText($configPath, $Text, [Text.UTF8Encoding]::new($false))
+        $before = ConvertFrom-Json $Text
+        # Only the OpenCode deep-research copy fails; other calls (including
+        # the -LiteralPath config backup) reach the real cmdlet.
+        Mock Copy-Item {
+            param($Path, $LiteralPath, $Destination, $Recurse, $Force)
+            if ("$Destination" -like '*\.agents\skills\*' -and "$Path" -like '*deep-research*') { throw 'OpenCode deep-research copy failed' }
+            if ($LiteralPath) {
+                & $script:copyItemCommand -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
+            }
+            else {
+                & $script:copyItemCommand -Path $Path -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
+            }
+        }
+
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*deep-research copy failed*'
+
+        $raw = [IO.File]::ReadAllText($configPath)
+        $raw | Should -Match '"permissions":\s*\['
+        $after = ConvertFrom-Json $raw
+        # The legacy object is untouched and the original native rules lead.
+        ($after.permission | ConvertTo-Json -Depth 10 -Compress) | Should -BeExactly ($before.permission | ConvertTo-Json -Depth 10 -Compress)
+        $original = @($before.permissions)
+        $rules = @($after.permissions)
+        ($rules[0..($original.Count - 1)] | ConvertTo-Json -Depth 10 -Compress) | Should -BeExactly ($original | ConvertTo-Json -Depth 10 -Compress)
+        $expected = @(Get-OpenCodeCandidateNames | Where-Object { $_ -ne 'deep-research' })
+        $appended = @($rules | Select-Object -Skip $original.Count)
+        @($appended | ForEach-Object { $_.resource }) | Should -Be $expected
+        foreach ($rule in $appended) {
+            $rule.action | Should -BeExactly 'skill'
+            $rule.effect | Should -BeExactly 'allow'
+        }
+        foreach ($name in $expected) {
+            Get-EffectiveV2SkillAction -Config $after -Name $name | Should -Be 'allow'
+        }
+        Get-EffectiveV2SkillAction -Config $after -Name 'deep-research' | Should -Be 'deny'
+        Get-EffectiveV2SkillAction -Config $after -Name 'unrelated-skill' | Should -Be (Get-EffectiveV2SkillAction -Config $before -Name 'unrelated-skill')
+        Get-EffectiveV2SkillAction -Config $after -Name 'private-skill' | Should -Be 'deny'
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*deep-research copy failed*'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'leaves a V2 permissions array that already allows skills byte-for-byte untouched (<Label>)' -TestCases @(
+        @{ Label = 'V2 only'; Text = "{`n  `"permissions`": [ { `"action`": `"skill`", `"resource`": `"*`", `"effect`": `"allow`" } ]`n}`n" }
+        @{ Label = 'over a V1 deny'; Text = "{`n  `"permission`": { `"skill`": `"deny`" },`n  `"permissions`": [ { `"action`": `"skill`", `"resource`": `"*`", `"effect`": `"allow`" } ]`n}`n" }
+    ) {
+        param($Label, $Text)
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        [IO.File]::WriteAllText($configPath, $Text, [Text.UTF8Encoding]::new($false))
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'refuses a malformed V2 permissions value (<Label>) and leaves the config untouched' -TestCases @(
+        @{ Label = 'string'; Text = '{"permissions":"deny"}' }
+        @{ Label = 'object'; Text = '{"permissions":{"action":"skill","resource":"*","effect":"deny"}}' }
+        @{ Label = 'scalar element'; Text = '{"permissions":["deny"]}' }
+        @{ Label = 'missing effect'; Text = '{"permissions":[{"action":"skill","resource":"*"}]}' }
+        @{ Label = 'non-string effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":0}]}' }
+    ) {
+        param($Label, $Text)
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        [IO.File]::WriteAllText($configPath, $Text, [Text.UTF8Encoding]::new($false))
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw "*'permissions' must be an array*"
+
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }

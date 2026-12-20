@@ -14191,6 +14191,51 @@ function Install-AiSkills {
             return $ordered.ToArray()
         }
 
+        # Serializes the config for writing. ConvertTo-Json -Depth N writes N
+        # levels below the root container, so -Depth 100 (the Windows
+        # PowerShell 5.1 maximum) round-trips at most 101 nested containers
+        # and silently stringifies anything deeper. Such a config is refused
+        # before any backup so the file stays untouched.
+        function ConvertTo-OpenCodeJson {
+            param([object]$Config)
+            $maxJsonDepth = 101
+            $configDepth = Get-JsonObjectDepth -Value $Config
+            if ($configDepth -gt $maxJsonDepth) {
+                throw "OpenCode config nests $configDepth levels deep, more than the $maxJsonDepth levels ConvertTo-Json can write without loss; leaving it unchanged: $openCodeConfigFile"
+            }
+            return ($Config | ConvertTo-Json -Depth 100)
+        }
+
+        # Writes the new config text, backing up the previous file first.
+        function Save-OpenCodeConfig {
+            param([string]$Text)
+            # Back up the previous file before rewriting. ConvertTo-Json cannot
+            # round-trip JSONC comments, so the backup is kept (with a warning) when
+            # comments are present and discarded when the file had none.
+            $backupPath = $null
+            if ($configExisted) {
+                $backupPath = '{0}.backup-{1}' -f $openCodeConfigFile, (Get-Date -Format 'yyyyMMddHHmmss')
+                Copy-Item -LiteralPath $openCodeConfigFile -Destination $backupPath -Force -ErrorAction Stop
+            }
+
+            Write-Verbose "Writing updated OpenCode config: $openCodeConfigFile"
+            [IO.File]::WriteAllText($openCodeConfigFile, $Text, [Text.UTF8Encoding]::new($false))
+
+            if ($jsoncInfo -and $jsoncInfo.CommentsRemoved) {
+                if ($backupPath) {
+                    Write-Warning "OpenCode config contained comments, which this update cannot preserve. Review the backup: $backupPath"
+                }
+                else {
+                    Write-Warning 'OpenCode config contained comments, which this update cannot preserve.'
+                }
+            }
+            elseif ($backupPath -and (Test-Path -LiteralPath $backupPath)) {
+                Write-Verbose "OpenCode config had no comments; discarded backup: $backupPath"
+                Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+            }
+            Write-Host "[info] Updated OpenCode skill permissions."
+        }
+
         if (-not (Test-Path -LiteralPath $openCodeConfigDir)) {
             Write-Verbose "Creating OpenCode config directory: $openCodeConfigDir"
             $null = New-Item -ItemType Directory -Path $openCodeConfigDir -Force
@@ -14225,50 +14270,6 @@ function Install-AiSkills {
             $config = [pscustomobject]@{}
         }
 
-        # OpenCode permits scalar forms such as "permission": "allow" and
-        # "permission": { "skill": "ask" }. Normalize to the granular object
-        # form, preserving any scalar as the wildcard default.
-        $permissionProp = $config.PSObject.Properties['permission']
-        if (-not $permissionProp -or $null -eq $permissionProp.Value) {
-            Write-Verbose "Adding OpenCode permission object"
-            $config | Add-Member -NotePropertyName 'permission' -NotePropertyValue ([pscustomobject]@{}) -Force
-        }
-        elseif ($permissionProp.Value -is [string]) {
-            if ($permissionProp.Value -eq 'allow') {
-                Write-Verbose "OpenCode permission is already 'allow'; skill permissions not needed."
-                return
-            }
-            Write-Verbose "Converting scalar OpenCode permission '$($permissionProp.Value)' to object form"
-            $config.permission = [pscustomobject]@{ '*' = $permissionProp.Value }
-        }
-        elseif ($permissionProp.Value -isnot [pscustomobject]) {
-            throw "OpenCode config 'permission' has unexpected type: $($permissionProp.Value.GetType().Name)"
-        }
-
-        $skillProp = $config.permission.PSObject.Properties['skill']
-        $skillAllowsAll = $false
-        if (-not $skillProp -or $null -eq $skillProp.Value) {
-            Write-Verbose "Adding OpenCode permission.skill object"
-            $config.permission | Add-Member -NotePropertyName 'skill' -NotePropertyValue ([pscustomobject]@{}) -Force
-        }
-        elseif ($skillProp.Value -is [string]) {
-            if ($skillProp.Value -eq 'allow') {
-                # Needs no per-skill rules, but a later top-level key can
-                # still shadow it (checked below).
-                $skillAllowsAll = $true
-            }
-            else {
-                Write-Verbose "Converting scalar OpenCode skill permission '$($skillProp.Value)' to object form"
-                $config.permission.skill = [pscustomobject]@{ '*' = $skillProp.Value }
-            }
-        }
-        elseif ($skillProp.Value -isnot [pscustomobject]) {
-            throw "OpenCode config 'permission.skill' has unexpected type: $($skillProp.Value.GetType().Name)"
-        }
-
-        # Collect only the permissions that are actually missing or wrong, so a
-        # config that is already correct is left byte-for-byte untouched (no
-        # needless write and no backup litter on every run).
         # OpenCode evaluates permission rules in order and the last matching
         # rule wins, so an allow followed by a matching non-allow wildcard
         # ('*' any run, '?' one character) is shadowed and must move last.
@@ -14320,6 +14321,120 @@ function Install-AiSkills {
             return $action
         }
 
+        # Every name OpenCode may look up for the requested skills.
+        $candidateNames = New-Object System.Collections.Generic.List[string]
+        foreach ($skill in $SkillNames) {
+            $candidateNames.Add($skill)
+            # 'taste-skill' uses 'design-taste-frontend' as its canonical skill/install name in OpenCode.
+            # Explicitly allow 'design-taste-frontend' so permissions apply under both identifiers.
+            if ($skill -eq 'taste-skill') { $candidateNames.Add('design-taste-frontend') }
+        }
+
+        # OpenCode's native permissions array ([{action, resource, effect}])
+        # is evaluated after the legacy permission object and overrides it,
+        # whatever the key order. When present, allow the installed skills
+        # there and leave permission untouched, so every other skill keeps
+        # its exact effective rules.
+        $permissionsProp = $config.PSObject.Properties['permissions']
+        if ($permissionsProp -and $null -ne $permissionsProp.Value) {
+            $v2Rules = $permissionsProp.Value
+            $valid = ($v2Rules -is [System.Collections.IList]) -and ($v2Rules -isnot [string])
+            if ($valid) {
+                foreach ($rule in $v2Rules) {
+                    if ($rule -isnot [pscustomobject]) { $valid = $false; break }
+                    foreach ($field in 'action', 'resource', 'effect') {
+                        $fieldProp = $rule.PSObject.Properties[$field]
+                        if (-not $fieldProp -or $fieldProp.Value -isnot [string]) { $valid = $false }
+                    }
+                    if (-not $valid) { break }
+                }
+            }
+            if (-not $valid) {
+                throw "OpenCode config 'permissions' must be an array of {action, resource, effect} string rules; leaving it unchanged: $openCodeConfigFile"
+            }
+            $v1Prop = $config.PSObject.Properties['permission']
+            $v1Rules = New-Object System.Collections.Generic.List[object]
+            if ($v1Prop -and $null -ne $v1Prop.Value) {
+                if ($v1Prop.Value -isnot [string] -and $v1Prop.Value -isnot [pscustomobject]) {
+                    throw "OpenCode config 'permission' has unexpected type: $($v1Prop.Value.GetType().Name)"
+                }
+                $v1Rules = & $flattenSkillRules $v1Prop.Value
+            }
+
+            # Legacy rules first, then native rules in array order; the last
+            # matching rule wins and OpenCode asks when none matches.
+            $v2Allow = New-Object System.Collections.Generic.List[string]
+            foreach ($candidate in $candidateNames) {
+                if ($v2Allow -icontains $candidate) { continue }
+                $action = & $evalFlattened $v1Rules $candidate
+                foreach ($rule in $v2Rules) {
+                    if ((& $testWildcard 'skill' $rule.action) -and (& $testWildcard $candidate $rule.resource)) {
+                        $action = $rule.effect
+                    }
+                }
+                if ($action -ne 'allow') { $v2Allow.Add($candidate) }
+            }
+            if ($v2Allow.Count -eq 0) {
+                Write-Verbose 'OpenCode skill permissions are already configured; leaving the config untouched.'
+                return
+            }
+
+            $newRules = New-Object System.Collections.Generic.List[object]
+            foreach ($rule in $v2Rules) { $newRules.Add($rule) }
+            foreach ($nameToAllow in $v2Allow) {
+                Write-Verbose "Allowing OpenCode skill permission: $nameToAllow"
+                $newRules.Add([pscustomobject]@{ action = 'skill'; resource = $nameToAllow; effect = 'allow' })
+            }
+            # A plain object[] keeps ConvertTo-Json writing a JSON array.
+            $config.permissions = [object[]]$newRules.ToArray()
+            Save-OpenCodeConfig -Text (ConvertTo-OpenCodeJson -Config $config)
+            return
+        }
+
+        # Legacy permission object only. Collect just the permissions that are
+        # missing or wrong, so a config that is already correct is left
+        # byte-for-byte untouched (no needless write and no backup litter).
+        # OpenCode permits scalar forms such as "permission": "allow" and
+        # "permission": { "skill": "ask" }. Normalize to the granular object
+        # form, preserving any scalar as the wildcard default.
+        $permissionProp = $config.PSObject.Properties['permission']
+        if (-not $permissionProp -or $null -eq $permissionProp.Value) {
+            Write-Verbose "Adding OpenCode permission object"
+            $config | Add-Member -NotePropertyName 'permission' -NotePropertyValue ([pscustomobject]@{}) -Force
+        }
+        elseif ($permissionProp.Value -is [string]) {
+            if ($permissionProp.Value -eq 'allow') {
+                Write-Verbose "OpenCode permission is already 'allow'; skill permissions not needed."
+                return
+            }
+            Write-Verbose "Converting scalar OpenCode permission '$($permissionProp.Value)' to object form"
+            $config.permission = [pscustomobject]@{ '*' = $permissionProp.Value }
+        }
+        elseif ($permissionProp.Value -isnot [pscustomobject]) {
+            throw "OpenCode config 'permission' has unexpected type: $($permissionProp.Value.GetType().Name)"
+        }
+
+        $skillProp = $config.permission.PSObject.Properties['skill']
+        $skillAllowsAll = $false
+        if (-not $skillProp -or $null -eq $skillProp.Value) {
+            Write-Verbose "Adding OpenCode permission.skill object"
+            $config.permission | Add-Member -NotePropertyName 'skill' -NotePropertyValue ([pscustomobject]@{}) -Force
+        }
+        elseif ($skillProp.Value -is [string]) {
+            if ($skillProp.Value -eq 'allow') {
+                # Needs no per-skill rules, but a later top-level key can
+                # still shadow it (checked below).
+                $skillAllowsAll = $true
+            }
+            else {
+                Write-Verbose "Converting scalar OpenCode skill permission '$($skillProp.Value)' to object form"
+                $config.permission.skill = [pscustomobject]@{ '*' = $skillProp.Value }
+            }
+        }
+        elseif ($skillProp.Value -isnot [pscustomobject]) {
+            throw "OpenCode config 'permission.skill' has unexpected type: $($skillProp.Value.GetType().Name)"
+        }
+
         # Snapshot the effective rules before any rewrite. The normalization
         # above is semantics-preserving, and the snapshot holds plain values,
         # so later in-place edits of $config cannot change it.
@@ -14358,15 +14473,6 @@ function Install-AiSkills {
             foreach ($rule in (Get-JsOrderedProperties $config.permission.skill)) { $probePatterns.Add($rule.Name) }
         }
         foreach ($outerRule in $outerRules) { $probePatterns.Add($outerRule.Pattern) }
-
-        # Every name OpenCode may look up for the requested skills.
-        $candidateNames = New-Object System.Collections.Generic.List[string]
-        foreach ($skill in $SkillNames) {
-            $candidateNames.Add($skill)
-            # 'taste-skill' uses 'design-taste-frontend' as its canonical skill/install name in OpenCode.
-            # Explicitly allow 'design-taste-frontend' so permissions apply under both identifiers.
-            if ($skill -eq 'taste-skill') { $candidateNames.Add('design-taste-frontend') }
-        }
 
         # Returns the candidates whose effective rule inside permission.skill
         # is not allow, i.e. the names that need an allow rule appended.
@@ -14451,16 +14557,7 @@ function Install-AiSkills {
             $config.permission.skill | Add-Member -NotePropertyName $nameToAllow -NotePropertyValue 'allow' -Force
         }
 
-        # ConvertTo-Json -Depth N writes N levels below the root container, so
-        # -Depth 100 (the Windows PowerShell 5.1 maximum) round-trips at most
-        # 101 nested containers and silently stringifies anything deeper.
-        # Refuse such a config before the backup so the file stays untouched.
-        $maxJsonDepth = 101
-        $configDepth = Get-JsonObjectDepth -Value $config
-        if ($configDepth -gt $maxJsonDepth) {
-            throw "OpenCode config nests $configDepth levels deep, more than the $maxJsonDepth levels ConvertTo-Json can write without loss; leaving it unchanged: $openCodeConfigFile"
-        }
-        $newText = $config | ConvertTo-Json -Depth 100
+        $newText = ConvertTo-OpenCodeJson -Config $config
 
         # Verify the rewrite as OpenCode will read it back (JSON.parse key
         # order, where canonical array-index keys such as '123' run before
@@ -14484,31 +14581,7 @@ function Install-AiSkills {
             }
         }
 
-        # Back up the previous file before rewriting. ConvertTo-Json cannot
-        # round-trip JSONC comments, so the backup is kept (with a warning) when
-        # comments are present and discarded when the file had none.
-        $backupPath = $null
-        if ($configExisted) {
-            $backupPath = '{0}.backup-{1}' -f $openCodeConfigFile, (Get-Date -Format 'yyyyMMddHHmmss')
-            Copy-Item -LiteralPath $openCodeConfigFile -Destination $backupPath -Force -ErrorAction Stop
-        }
-
-        Write-Verbose "Writing updated OpenCode config: $openCodeConfigFile"
-        [IO.File]::WriteAllText($openCodeConfigFile, $newText, [Text.UTF8Encoding]::new($false))
-
-        if ($jsoncInfo -and $jsoncInfo.CommentsRemoved) {
-            if ($backupPath) {
-                Write-Warning "OpenCode config contained comments, which this update cannot preserve. Review the backup: $backupPath"
-            }
-            else {
-                Write-Warning 'OpenCode config contained comments, which this update cannot preserve.'
-            }
-        }
-        elseif ($backupPath -and (Test-Path -LiteralPath $backupPath)) {
-            Write-Verbose "OpenCode config had no comments; discarded backup: $backupPath"
-            Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
-        }
-        Write-Host "[info] Updated OpenCode skill permissions."
+        Save-OpenCodeConfig -Text $newText
     }
 
     # Installs a list of skills from one source into one tool root without
