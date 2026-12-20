@@ -912,6 +912,32 @@ Describe 'Install-AiSkills' {
         Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate\SKILL.md') | Should -Be '# herdr-orchestrate v2'
     }
 
+    It 'validates SHA-256 clone, receipt and offline cache IDs' {
+        $repo = Join-Path $TestDrive 'sha256-repo'
+        $null = & git init --object-format=sha256 --initial-branch=main $repo 2>&1
+        $LASTEXITCODE | Should -Be 0
+        & git -C $repo config user.email 'tests@example.invalid'
+        & git -C $repo config user.name 'Install-AiSkills Tests'
+        & $script:copyItemCommand -LiteralPath (Join-Path $script:fixtureRepo 'ai-skills') -Destination $repo -Recurse
+        $null = & git -C $repo add --force ai-skills 2>&1
+        $null = & git -C $repo -c commit.gpgsign=false commit -m 'SHA-256 fixture' 2>&1
+        $LASTEXITCODE | Should -Be 0
+        $head = @(& git -C $repo rev-parse HEAD)[0]
+        $tree = @(& git -C $repo rev-parse HEAD:ai-skills/deep-research)[0]
+        $head.Length | Should -Be 64
+
+        Install-AiSkills -RepoUrl $repo -Branch main
+        $marker = Join-Path (Get-TestCacheRoot) 'thejjw\.git\aiskills-cache-owner'
+        [IO.File]::ReadAllLines($marker)[3] | Should -BeExactly "commit=$head"
+        $receipt = Join-Path $env:USERPROFILE '.claude\skills\deep-research\.aiskills-receipt.json'
+        ([IO.File]::ReadAllText($receipt) | ConvertFrom-Json).treeHash | Should -BeExactly $tree
+
+        Install-AiSkills -RepoUrl $repo -Branch main
+        Move-Item -LiteralPath $repo -Destination "$repo-offline"
+        Install-AiSkills -RepoUrl $repo -Branch main -Force -WarningVariable offlineWarnings
+        ($offlineWarnings -join "`n") | Should -Match 'existing cached clone'
+    }
+
     It 'fails offline for a different branch and keeps the existing cache' {
         $repo = New-FixtureCopy
         $null = & git -C $repo branch other 2>&1

@@ -13224,6 +13224,8 @@ function Install-AiSkills {
     # Lives inside .git so `git clean -fdx` and `git status` never see it.
     $cacheMarkerRelPath = '.git\aiskills-cache-owner'
     $receiptName = '.aiskills-receipt.json'
+    # Full Git object IDs only (SHA-1 or SHA-256).
+    $objectIdPattern = '(?:[0-9a-f]{40}|[0-9a-f]{64})'
     # Repository-local Git variables cleared around each git call; Names is
     # resolved from `git rev-parse --local-env-vars` on first use.
     $gitEnvState = @{
@@ -13415,7 +13417,7 @@ function Install-AiSkills {
         }
         $refs = @{}
         foreach ($line in $result.Output) {
-            if ($line -match '^([0-9a-fA-F]{40})\s+(\S+)$') {
+            if ($line -match "^($objectIdPattern)\s+(\S+)$") {
                 $refs[$Matches[2]] = $Matches[1].ToLowerInvariant()
             }
         }
@@ -13463,7 +13465,7 @@ function Install-AiSkills {
             # Legacy three-line markers (no commit) remain valid ownership.
             if (($lines.Count -in @(3, 4)) -and $lines[0] -ceq 'Install-AiSkills cache clone' -and
                 $lines[1] -cmatch '^repoUrl=.+' -and $lines[2] -cmatch '^branch=.+' -and
-                ($lines.Count -eq 3 -or $lines[3] -cmatch '^commit=[0-9a-f]{40}$')) {
+                ($lines.Count -eq 3 -or $lines[3] -cmatch "^commit=$objectIdPattern$")) {
                 $commit = if ($lines.Count -eq 4) { $lines[3].Substring(7) } else { $null }
                 return @{ RepoUrl = $lines[1].Substring(8); Branch = $lines[2].Substring(7); Commit = $commit }
             }
@@ -13478,7 +13480,7 @@ function Install-AiSkills {
         param([Parameter(Mandatory = $true)][string]$RepoDir)
 
         $head = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'rev-parse', '--verify', 'HEAD')
-        if ($head.ExitCode -eq 0 -and $head.Output.Count -gt 0 -and $head.Output[0].Trim() -match '^[0-9a-fA-F]{40}$') {
+        if ($head.ExitCode -eq 0 -and $head.Output.Count -gt 0 -and $head.Output[0].Trim() -match "^$objectIdPattern$") {
             return $head.Output[0].Trim().ToLowerInvariant()
         }
         return $null
@@ -13756,7 +13758,7 @@ function Install-AiSkills {
         $result = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'rev-parse', '--verify', '--quiet', $spec)
         if ($result.ExitCode -eq 0 -and $result.Output.Count -gt 0) {
             $hash = $result.Output[0].Trim()
-            if ($hash -match '^[0-9a-fA-F]{40}$') {
+            if ($hash -match "^$objectIdPattern$") {
                 return $hash.ToLowerInvariant()
             }
         }
