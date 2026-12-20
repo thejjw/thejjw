@@ -16,8 +16,9 @@ OpenAI Codex CLI, interactive.
   policies). The catalog lists no floating alias for Astra. Check current
   slugs and `default_reasoning_level` with `codex debug models` (verified
   2026-12, codex-cli 0.179.0). `-c`/`--config` triggers a non-blocking
-  startup warning (`-c/--config is deprecated for model_reasoning_effort`)
-  while still overriding saved `config.toml` values, so re-verify on upgrades.
+  startup warning (`-c/--config is deprecated for model_reasoning_effort`;
+  shown in the status bar, `f2` opens startup warnings) while still
+  overriding saved `config.toml` values, so re-verify on upgrades.
 - Fallback if Astra is unavailable or fails: use the latest Sol model with its
   unconfigured default reasoning level from `codex debug models` (currently
   `-m gpt-6.2-sol -c model_reasoning_effort=low`).

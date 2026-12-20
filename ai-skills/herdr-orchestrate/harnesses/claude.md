@@ -6,8 +6,8 @@ command: claude --dangerously-skip-permissions --model opus --effort medium
 Anthropic Claude Code, interactive.
 
 - `--model opus`: floating alias for the latest recommended Opus (Opus 5.5
-  as of 2026-12); `ANTHROPIC_DEFAULT_OPUS_MODEL` can override it. On the
-  Anthropic API and Claude Platform on AWS, if an allowlist blocks that
+  as of 2026-12); `ANTHROPIC_DEFAULT_OPUS_MODEL` can override it. With a
+  direct Anthropic login (subscription or API), if an allowlist blocks that
   version, Claude selects the newest permitted Opus (or warns and uses the
   default model if none is allowed); check `/model` after a substitution.
   See [model configuration](https://code.claude.com/docs/en/model-config).

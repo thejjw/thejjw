@@ -117,9 +117,10 @@ lands, or a launch misbehaves:
   anything it contradicts.
 - Check flags with `<harness> --help`, agy slugs with `agy models`, and
   Codex slugs and default effort with `codex debug models`. For effort
-  defaults, run `agy --model <base> -p /effort` (the live default can differ
-  from the models docs; `agy changelog` has the fallback rule) and check
-  Claude's model configuration reference. Note new startup prompts or popups
-  in the harness file.
+  defaults, run `agy --model <base> -p /effort` (in Git Bash:
+  `MSYS_NO_PATHCONV=1` or `//effort`; the live default can differ from the
+  models docs; `agy changelog` has the fallback rule) and check Claude's
+  model configuration reference. Note new startup prompts or popups in the
+  harness file.
 - Rerun the installer on each machine; it updates only the templates it manages.
 - Record what you verified and when in the harness file's notes.
