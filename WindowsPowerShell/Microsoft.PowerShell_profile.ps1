@@ -6002,7 +6002,12 @@ function Add-WingetPackagePaths {
 
     $linked = Get-WingetLinkedCommand
 
-    # 1. Plan one junction per .exe folder; packages fully covered by Links need none.
+    # 1. Plan one junction per top folder of each package; packages fully covered
+    #    by Links need none. The junction targets the package's top folder (for
+    #    example poppler-26.09.0), not the nested bin folder, so '..' from the
+    #    .exe still reaches sibling data folders (Poppler's ..\share holds its
+    #    encodings), and the PATH entry (<junction>\Library\bin) stays the same
+    #    when an upgrade moves the package to a new version folder.
     $plan = [System.Collections.Generic.List[object]]::new()
     $linkedPackages = @()
     foreach ($package in @(Get-WingetPortablePackage | Sort-Object Id)) {
@@ -6015,20 +6020,36 @@ function Add-WingetPackagePaths {
             })
         if ($unlinked.Count -eq 0) { $linkedPackages += $package.Id; continue }
 
+        # Split each .exe folder into its top folder under InstallLocation and the rest.
+        $location = $package.InstallLocation.TrimEnd('\')
+        $tops = [ordered]@{}
+        foreach ($dir in $dirs) {
+            $rel = $dir.Substring([Math]::Min($location.Length, $dir.Length)).TrimStart('\')
+            $parts = @($rel -split '\\', 2)
+            $top = if ($rel) { Join-Path $location $parts[0] } else { $location }
+            $sub = if ($rel -and $parts.Count -gt 1) { $parts[1] } else { '' }
+            if (-not $tops.Contains($top)) { $tops[$top] = [System.Collections.Generic.List[string]]::new() }
+            $tops[$top].Add($sub)
+        }
+
         $short = Get-WingetPackageShortName -PackageId $package.Id
         $long = $package.Id.ToLowerInvariant() -replace '[^a-z0-9_.-]', '-'
-        for ($i = 0; $i -lt $dirs.Count; $i++) {
-            # A package with several .exe folders gets <name>-<folder> for the extra ones.
-            $suffix = if ($i -eq 0) { '' } else { '-' + ((Split-Path $dirs[$i] -Leaf).ToLowerInvariant() -replace '[^a-z0-9_.-]', '-') }
+        $i = 0
+        foreach ($top in $tops.Keys) {
+            # A package with several top folders gets <name>-<folder> for the extra ones.
+            $suffix = if ($i -eq 0) { '' } else { '-' + ((Split-Path $top -Leaf).ToLowerInvariant() -replace '[^a-z0-9_.-]', '-') }
             $plan.Add([pscustomobject]@{
-                    Package  = $package.Id
-                    Location = $package.InstallLocation
-                    Name     = $short + $suffix
-                    LongName = $long + $suffix
-                    Target   = $dirs[$i]
-                    Path     = $null
-                    Action   = $null
+                    Package    = $package.Id
+                    Location   = $package.InstallLocation
+                    Name       = $short + $suffix
+                    LongName   = $long + $suffix
+                    Target     = $top
+                    SubPaths   = @($tops[$top])
+                    Path       = $null
+                    EntryPaths = @()
+                    Action     = $null
                 })
+            $i++
         }
     }
 
@@ -6053,6 +6074,8 @@ function Add-WingetPackagePaths {
             $item.Path = Join-Path $JunctionRoot $item.Name
         }
         $wanted[$item.Name.ToLowerInvariant()] = $true
+        $junction = $item.Path
+        $item.EntryPaths = @($item.SubPaths | ForEach-Object { if ($_) { Join-Path $junction $_ } else { $junction } })
         $current = & $junctionTarget $item.Path
         $item.Action = if ($null -ne $current) {
             if ($current -eq (& $norm $item.Target)) { 'Keep' } else { 'Retarget' }
@@ -6073,7 +6096,8 @@ function Add-WingetPackagePaths {
     $isManaged = { param([string]$Entry) (& $isUnder $Entry $packagesRoot) -or (& $isUnder $Entry $JunctionRoot) }
     $current = @((Get-UserPathRaw) -split ';' | Where-Object { $_ })
     $kept = @($current | Where-Object { -not (& $isManaged $_) })
-    $desired = @($kept) + @($entries | ForEach-Object { $_.Path })
+    $entryPaths = @($entries | ForEach-Object { $_.EntryPaths })
+    $desired = @($kept) + $entryPaths
     $pathChanged = ($current -join ';') -ne ($desired -join ';')
     $junctionsChanged = @($entries | Where-Object { $_.Action -ne 'Keep' }).Count -gt 0 -or $stale.Count -gt 0
     $result = [pscustomobject]@{
@@ -6083,23 +6107,24 @@ function Add-WingetPackagePaths {
         BackupPath = $null
     }
 
-    $chars = (($entries | ForEach-Object { $_.Path.Length + 1 }) | Measure-Object -Sum).Sum
+    $chars = (($entryPaths | ForEach-Object { $_.Length + 1 }) | Measure-Object -Sum).Sum
     $removedChars = (($current | Where-Object { & $isManaged $_ } | ForEach-Object { $_.Length + 1 }) | Measure-Object -Sum).Sum
-    $summary = "WinGet PATH: $($entries.Count) package folder(s) via junctions in $JunctionRoot ($([int]$chars) characters, replacing $([int]$removedChars)); $($linkedPackages.Count) package(s) already in WinGet\Links."
+    $summary = "WinGet PATH: $($entryPaths.Count) folder(s) of $(@($entries | Select-Object -ExpandProperty Package -Unique).Count) package(s) via junctions in $JunctionRoot ($([int]$chars) characters, replacing $([int]$removedChars)); $($linkedPackages.Count) package(s) already in WinGet\Links."
     if (-not $pathChanged -and -not $junctionsChanged) {
         Write-Host "$summary Already up to date." -ForegroundColor Green
         return $result
     }
 
     foreach ($item in $entries) {
-        $line = "  {0,-8} {1,-28} -> {2}" -f $item.Action, $item.Name, $item.Target
+        $subs = @($item.SubPaths | Where-Object { $_ })
+        $line = "  {0,-8} {1,-28} -> {2}{3}" -f $item.Action, $item.Name, $item.Target, $(if ($subs) { " (PATH: \$($subs -join ', \'))" } else { '' })
         if ($WhatIfPreference) { Write-Host $line } else { Write-Verbose $line }
     }
     foreach ($s in $stale) {
         $line = "  {0,-8} {1}" -f 'Delete', $s.Name
         if ($WhatIfPreference) { Write-Host $line } else { Write-Verbose $line }
     }
-    if (-not $PSCmdlet.ShouldProcess("$($entries.Count) WinGet package PATH entries (junctions in $JunctionRoot)", 'Rebuild')) {
+    if (-not $PSCmdlet.ShouldProcess("$($entryPaths.Count) WinGet package PATH entries (junctions in $JunctionRoot)", 'Rebuild')) {
         Write-Host $summary
         return $result
     }
@@ -6117,7 +6142,8 @@ function Add-WingetPackagePaths {
 
     if ($pathChanged) {
         # Clear every managed entry (long Packages paths and junction paths), then append the rebuilt set.
-        Remove-WingetPackagePaths -JunctionRoot $JunctionRoot -Confirm:$false 6>$null
+        # The backup above already holds the original value, so Remove skips its own.
+        Remove-WingetPackagePaths -JunctionRoot $JunctionRoot -NoBackup -Confirm:$false 6>$null
         $afterRemove = @((Get-UserPathRaw) -split ';' | Where-Object { $_ })
         # Remove-WingetPackagePaths only warns on failure; appending anyway would lengthen the PATH.
         if (@($afterRemove | Where-Object { & $isManaged $_ }).Count -gt 0) {
@@ -6125,14 +6151,14 @@ function Add-WingetPackagePaths {
         }
         $present = @{}
         foreach ($e in $afterRemove) { $present[(& $norm $e)] = $true }
-        $added = @($entries | Where-Object { -not $present.ContainsKey((& $norm $_.Path)) } | ForEach-Object { $_.Path })
+        $added = @($entryPaths | Where-Object { -not $present.ContainsKey((& $norm $_)) })
         Set-UserPathRaw -Value ((@($afterRemove) + $added) -join ';')
         Send-EnvironmentChange
 
         $session = @($env:PATH -split ';' | Where-Object { $_ })
         $inSession = @{}
         foreach ($e in $session) { $inSession[(& $norm $e)] = $true }
-        $env:PATH = (@($session) + @($entries | Where-Object { -not $inSession.ContainsKey((& $norm $_.Path)) } | ForEach-Object { $_.Path })) -join ';'
+        $env:PATH = (@($session) + @($entryPaths | Where-Object { -not $inSession.ContainsKey((& $norm $_)) })) -join ';'
     }
 
     $result.Changed = $true
@@ -6150,10 +6176,18 @@ function Remove-WingetPackagePaths {
     (added by WinGet or by older versions of Add-WingetPackagePaths) and under
     -JunctionRoot (added by Add-WingetPackagePaths). The junctions themselves
     are kept; Add-WingetPackagePaths reconciles them. Other entries keep their
-    order, and the value stays REG_EXPAND_SZ.
+    order, and the value stays REG_EXPAND_SZ. The current value is backed up
+    first (Save-UserPathBackup; undo with Restore-UserPath -Latest), and the
+    change is broadcast so newly started programs see it.
 
 .PARAMETER JunctionRoot
     Junction folder used by Add-WingetPackagePaths. Default %USERPROFILE%\.wgp.
+
+.PARAMETER BackupDirectory
+    Backup folder. Defaults to %LOCALAPPDATA%\thejjw\path-backups.
+
+.PARAMETER NoBackup
+    Skip the backup, for a caller that has just saved one (Add-WingetPackagePaths).
 
 .EXAMPLE
     PS C:\> Remove-WingetPackagePaths
@@ -6175,7 +6209,9 @@ function Remove-WingetPackagePaths {
 #>
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param(
-        [string]$JunctionRoot = (Join-Path $env:USERPROFILE '.wgp')
+        [string]$JunctionRoot = (Join-Path $env:USERPROFILE '.wgp'),
+        [string]$BackupDirectory = (Join-Path $env:LOCALAPPDATA 'thejjw\path-backups'),
+        [switch]$NoBackup
     )
 
     $roots = @(
@@ -6206,14 +6242,17 @@ function Remove-WingetPackagePaths {
             return
         }
 
+        $backup = if ($NoBackup) { $null } else { Save-UserPathBackup -Directory $BackupDirectory }
         $filtered = @($currentPathArr | Where-Object { -not (& $isWingetPackagePath $_) })
         Set-UserPathRaw -Value ($filtered -join ';')
+        Send-EnvironmentChange
 
         $processPathArr = @($env:PATH -split ';' | Where-Object { $_ })
         $env:PATH = @($processPathArr | Where-Object { -not (& $isWingetPackagePath $_) }) -join ';'
 
         Write-Host '[OK] Removed the following Winget directories from the user PATH:'
         $removed | ForEach-Object { Write-Host "  - $_" }
+        if ($backup) { Write-Host "Backup: $backup (undo with Restore-UserPath -Latest)." }
     }
     catch {
         Write-Warning "Could not remove Winget package paths. $($_.Exception.Message)"
@@ -13522,6 +13561,7 @@ function Set-UserPathRaw {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string]$Value
     )
 
@@ -22543,6 +22583,14 @@ function Invoke-SystemUpdate {
         }
         else {
             & $worker
+        }
+
+        # The WinGet upgrades above can re-add long PATH entries or move packages to
+        # new version folders. Rebuild here, not in the worker: the worker may run
+        # elevated, possibly as another account, while HKCU must be the caller's.
+        if (Get-Command Add-WingetPackagePaths -CommandType Function -ErrorAction SilentlyContinue) {
+            try { $null = Add-WingetPackagePaths -Confirm:$false }
+            catch { Write-Warning "Could not rebuild WinGet PATH entries: $($_.Exception.Message)" }
         }
         $runCompleted = $true
     }

@@ -14,6 +14,8 @@ Describe 'Invoke-SystemUpdate' {
         }
         # Healthy by default; individual tests mock it to simulate a winget that cannot start.
         function Test-WingetRunnable { param([string]$WingetPath, [int]$TimeoutMs, [scriptblock]$RepairAction) $true }
+        # Rebuilds WinGet PATH entries after the worker; the stub keeps the registry untouched.
+        function Add-WingetPackagePaths { [CmdletBinding(SupportsShouldProcess = $true)] param() }
     }
 
     BeforeEach {
@@ -66,6 +68,15 @@ Describe 'Invoke-SystemUpdate' {
         $script:arguments | Should -Not -Contain '--scope'
         Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { $Wait -and $PassThru -and $NoNewWindow }
         Should -Invoke Read-Host -Times 0 -Exactly
+    }
+
+    It 'rebuilds WinGet PATH entries in the calling session after the elevated worker' {
+        Mock Add-WingetPackagePaths { $script:events.Add('paths') }
+
+        Invoke-SystemUpdate
+
+        ($script:events -join ',') | Should -Be 'elevation,winget,scan,paths'
+        Should -Invoke Add-WingetPackagePaths -Times 1 -Exactly
     }
 
     It 'installs Windows Updates in the same early elevated worker without a separate scan' {

@@ -104,12 +104,24 @@ Describe 'Add-WingetPackagePaths' {
     It 'replaces long entries with short junctions, keeps other entries in order and skips linked packages' {
         $result = Add-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -Confirm:$false
 
-        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$(Join-Path $script:root 'fzf');$(Join-Path $script:root 'lnav')"
-        (Get-Item (Join-Path $script:root 'lnav')).Target | Should -Be (Join-Path $script:lnav.InstallLocation 'lnav-0.14.1\bin')
-        Test-Path -LiteralPath (Join-Path $script:root 'lnav\lnav.exe') | Should -BeTrue
+        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$(Join-Path $script:root 'fzf');$(Join-Path $script:root 'lnav\bin')"
+        (Get-Item (Join-Path $script:root 'lnav')).Target | Should -Be (Join-Path $script:lnav.InstallLocation 'lnav-0.14.1')
+        Test-Path -LiteralPath (Join-Path $script:root 'lnav\bin\lnav.exe') | Should -BeTrue
         $result.Linked | Should -Be @('BurntSushi.ripgrep.MSVC')
         Test-Path -LiteralPath $result.BackupPath | Should -BeTrue
-        Should -Invoke Send-EnvironmentChange -Times 1 -Exactly
+        # Remove-WingetPackagePaths broadcasts after clearing, Add again after appending.
+        Should -Invoke Send-EnvironmentChange -Times 2 -Exactly
+    }
+
+    It 'targets the top folder so data next to a nested bin stays reachable through ..' {
+        $script:packages = @(New-FakePackage -Id 'oschwartz10612.Poppler' -ExeFiles 'poppler-26.09.0\Library\bin\pdftotext.exe')
+        Set-Content -LiteralPath (Join-Path $script:packages[0].InstallLocation 'poppler-26.09.0\Library\share.txt') -Value 'data'
+
+        $null = Add-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -Confirm:$false
+
+        $entry = Join-Path $script:root 'poppler\Library\bin'
+        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$entry"
+        Test-Path -LiteralPath (Join-Path $entry '..\share.txt') | Should -BeTrue
     }
 
     It 'changes nothing on a second run' {
@@ -134,7 +146,7 @@ Describe 'Add-WingetPackagePaths' {
 
         $result.Changed | Should -BeTrue
         $script:stored | Should -BeExactly $after
-        (Get-Item (Join-Path $script:root 'lnav')).Target | Should -Be (Join-Path $script:lnav.InstallLocation 'lnav-0.15.0\bin')
+        (Get-Item (Join-Path $script:root 'lnav')).Target | Should -Be (Join-Path $script:lnav.InstallLocation 'lnav-0.15.0')
     }
 
     It 'gives the short name to the first package on a clash and to its owner on later runs' {
@@ -165,7 +177,7 @@ Describe 'Add-WingetPackagePaths' {
         Test-Path -LiteralPath (Join-Path $script:root 'fzf') | Should -BeFalse
         Test-Path -LiteralPath (Join-Path $script:fzf.InstallLocation 'fzf.exe') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $script:root 'keepme\file.txt') | Should -BeTrue
-        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$(Join-Path $script:root 'lnav')"
+        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$(Join-Path $script:root 'lnav\bin')"
     }
 
     It 'falls back to the package ID name when a real folder blocks the short name' {
@@ -173,7 +185,7 @@ Describe 'Add-WingetPackagePaths' {
 
         $null = Add-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -Confirm:$false
 
-        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$(Join-Path $script:root 'junegunn.fzf');$(Join-Path $script:root 'lnav')"
+        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$(Join-Path $script:root 'junegunn.fzf');$(Join-Path $script:root 'lnav\bin')"
     }
 
     It 'leaves a package off the PATH when both names are blocked by real folders' {
@@ -184,7 +196,7 @@ Describe 'Add-WingetPackagePaths' {
         $null = Add-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -Confirm:$false
 
         Should -Invoke Write-Warning -ParameterFilter { $Message -like '*not a junction*' }
-        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$(Join-Path $script:root 'lnav')"
+        $script:stored | Should -BeExactly "C:\Keep;C:\Other;$(Join-Path $script:root 'lnav\bin')"
     }
 
     It 'changes nothing with -WhatIf' {
@@ -214,9 +226,11 @@ Describe 'Remove-WingetPackagePaths' {
         $packages = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
         $env:REMOVE_TEST_PKGS = $packages
         $script:stored = "C:\Keep;$packages\x_Microsoft.Winget.Source_8wekyb3d8bbwe;%REMOVE_TEST_PKGS%\y;$($script:root)\fzf;$packages-not-a-child;C:\Last"
+        $script:backups = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         Mock Write-Host {}
         Mock Get-UserPathRaw { $script:stored }
         Mock Set-UserPathRaw { $script:stored = $Value }
+        Mock Send-EnvironmentChange {}
     }
 
     AfterEach {
@@ -225,16 +239,28 @@ Describe 'Remove-WingetPackagePaths' {
         Remove-Item Env:\REMOVE_TEST_PKGS -ErrorAction SilentlyContinue
     }
 
-    It 'removes long Packages and junction entries, including %VAR% ones, on a folder boundary' {
-        Remove-WingetPackagePaths -JunctionRoot $script:root -Confirm:$false
+    It 'removes long Packages and junction entries, including %VAR% ones, on a folder boundary, after a backup' {
+        $original = $script:stored
+
+        Remove-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -Confirm:$false
 
         $script:stored | Should -BeExactly "C:\Keep;$(Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages')-not-a-child;C:\Last"
+        $backup = @(Get-ChildItem -LiteralPath $script:backups)
+        $backup | Should -HaveCount 1
+        [IO.File]::ReadAllText($backup[0].FullName) | Should -BeExactly $original
+        Should -Invoke Send-EnvironmentChange -Times 1 -Exactly
+    }
+
+    It 'skips the backup with -NoBackup' {
+        Remove-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -NoBackup -Confirm:$false
+
+        Test-Path -LiteralPath $script:backups | Should -BeFalse
     }
 
     It 'changes nothing with -WhatIf' {
         $before = $script:stored
 
-        Remove-WingetPackagePaths -JunctionRoot $script:root -WhatIf
+        Remove-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -WhatIf
 
         $script:stored | Should -BeExactly $before
     }
