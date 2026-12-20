@@ -12,17 +12,20 @@ metadata:
 
 Run `hc --skill` and follow it: delegating with `hc run --bg`, waiting (one
 `hc wait` per tool call, never a loop), reading results, `<hc from=...>` notes,
-other machines, cleanup. If `hc` does not resolve, Herdr is not installed:
-stop and say so. This skill adds only what that manual cannot know.
+other machines, cleanup. If `hc` does not resolve, stop and report that
+the CLI is unavailable in this shell.
 
 ## 2. Templates: one per harness and role
 
 `hc templates` should list `<harness>-<role>` templates, e.g. `codex-dev`,
 `agy-review`, `claude-verify`. Roles: `dev` (changes and commits), `review`,
 `verify` and `critic` (read-only, web search allowed), `test-writer` (tests
-only). Start one with the task as its first message:
+only). Read the harness file first. Read-only is an instruction, not a
+sandbox. Some commands disable approvals or sandboxing. Use those flags
+only when authorized for this task. Otherwise launch directly with normal
+protections and send the role and task as described below.
 
-    hc run --bg --name <n> --cwd <dir> <harness>-<role> "<task>"
+    hc run --bg --json --name <n> --cwd <dir> <harness>-<role> "<task>"
 
 If they are missing or stale, run the installer from this skill's folder. It
 writes templates only for harnesses installed on that machine, and updates or
@@ -33,6 +36,8 @@ removes only templates it marked as its own; rerunning it is safe:
 
 The sources are `harnesses/*.md` (launch command, Herdr settings, quirks) and
 `roles/*.md` (instructions). Edit those, never the generated templates.
+Use lowercase names in filters. Each pair needs a unique combined name.
+For example, `a-b` with `c` and `a` with `b-c` both produce `a-b-c.md`.
 
 Windows needs `sh` on PATH, because Herdr runs template commands through it.
 If `hc run` fails with `sh: not found on PATH`, ask the user to allow adding
@@ -44,34 +49,34 @@ picks it up for new terminals without a restart.
 Check `first_message` in `hc run --json` (or `hc get <n>`). If `sent` is false, or `started`
 stays false, `hc read <n>` and handle what is on screen:
 
-- Folder trust or working-directory prompts, in any harness, for the `--cwd`
-  you gave: the user has authorised answering these. Choose the option that
-  trusts or uses that folder; check which option is preselected (Claude
-  preselects "No, exit": `hc keys <n> down enter`; Codex first asks which
-  directory: pick the current one).
+- Check the displayed directory against the requested `--cwd`. Accept a
+  trust prompt only if the user authorized trusting that folder. Otherwise
+  ask. Check the selected option on screen before sending keys.
 - Popups that are not questions about the task (release notes, recaps):
   dismiss with `esc`.
 - Task text left unsubmitted in the input box: `hc keys <n> enter`.
 - Anything else (tool permissions, Claude's bypass-mode confirmation, logins,
   payments, questions): ask the user.
 
-Herdr does not resend the first message after a prompt. Send it yourself:
-the template body (the template file below its header, in
-`%APPDATA%\herdr-core\templates` on Windows or
-`~/.config/herdr-core/templates` elsewhere), a blank line, then the task, as
-one `hc send <n> "<text>"`. Read the screen first; it may have arrived.
+After resolving a prompt, read the screen again. If the task is missing
+and the agent is ready, send the template body (below its header), a blank
+line and the task in one `hc send <n> "<text>"`. Look on the target machine
+under `%APPDATA%\herdr-core\templates` on Windows or
+`herdr-core/templates` under `$XDG_CONFIG_HOME` (default `~/.config`) elsewhere.
 
 If a harness cannot start from a template on a machine, start its `command`
 directly with no task argument (`hc run --bg --name <n> --cwd <dir>
 <command>`), wait for readiness (`hc wait <n>`), handle any startup prompt,
 and `hc send <n>` the role instructions and task (not every harness takes a
 positional prompt: `opencode` treats a positional argument as a directory
-and `agy` uses `-i`). Print modes such as `codex exec` are a last resort:
-they cannot be watched or steered.
+and `agy` uses `-i`). If assembling the body from sources, prepend
+`roles/_read-only.md` for `edits: no`, then include the role body without
+its header. Keep agents interactive so they can be watched and steered.
 
 ## 4. Several agents changing one repo
 
-1. Clean `git status`, then `git tag <name>-base`.
+1. Check `git status`. If dirty, stop and ask how to preserve the existing
+   work. Otherwise run `git tag <name>-base`.
 2. Run the agents one at a time: parallel agents in one working tree
    overwrite each other. Parallel is fine for read-only roles or separate
    worktrees.

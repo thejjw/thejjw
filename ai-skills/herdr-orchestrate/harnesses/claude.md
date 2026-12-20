@@ -9,6 +9,6 @@ Anthropic Claude Code, interactive.
   has accepted bypass mode once on a machine (or set
   `skipDangerousModePermissionPrompt`), Claude first asks to confirm it. That
   is a permission question, not a folder trust prompt: ask the user.
-- First run in a new folder: "Trust this folder?" with "No, exit" preselected:
-  answer with `down` then `enter`, never plain `enter`. It blocks the first
-  message.
+- The first folder trust prompt can default to "No, exit" and block the
+  first message. If trust is authorized, check the selection and move to
+  the trust option before pressing `enter`.
