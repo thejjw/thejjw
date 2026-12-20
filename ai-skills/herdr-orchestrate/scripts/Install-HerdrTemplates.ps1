@@ -40,12 +40,12 @@
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [string]$Destination = (Join-Path $env:APPDATA 'herdr-core\templates'),
+    [ValidateNotNullOrEmpty()][string]$Destination = (Join-Path $env:APPDATA 'herdr-core\templates'),
     [string[]]$Harness,
     [string[]]$Role,
     [switch]$IncludeMissing,
     [switch]$Force,
-    [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot)
+    [ValidateNotNullOrEmpty()][string]$SourceRoot = (Split-Path -Parent $PSScriptRoot)
 )
 
 Set-StrictMode -Version 2.0
@@ -100,6 +100,9 @@ function New-Result([string]$Name, [string]$Action, [string]$Reason, [string]$Pa
     [pscustomobject]@{ Name = $Name; Action = $Action; Reason = $Reason; Path = $Path }
 }
 
+# File APIs use the process directory, which can differ from Get-Location.
+$SourceRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SourceRoot)
+$Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 $harnessDir = Join-Path $SourceRoot 'harnesses'
 $roleDir = Join-Path $SourceRoot 'roles'
 foreach ($dir in $harnessDir, $roleDir) {
@@ -121,7 +124,16 @@ $wantedHarnesses = @($Harness | Where-Object { $_ })
 $wantedRoles = @($Role | Where-Object { $_ })
 foreach ($pair in @(@{ Wanted = $wantedHarnesses; Known = $harnesses; Kind = 'harness' }, @{ Wanted = $wantedRoles; Known = $roles; Kind = 'role' })) {
     foreach ($w in $pair.Wanted) {
-        if (-not ($pair.Known | Where-Object { $_.Name -eq $w })) { throw "Unknown $($pair.Kind) '$w'" }
+        if (-not ($pair.Known | Where-Object { $_.Name -ceq $w })) { throw "Unknown $($pair.Kind) '$w'" }
+    }
+}
+
+$expected = @{}
+foreach ($h in $harnesses) {
+    foreach ($r in $roles) {
+        $name = "$($h.Name)-$($r.Name)"
+        if ($expected.ContainsKey($name)) { throw "Ambiguous template name '$name'" }
+        $expected[$name] = $true
     }
 }
 
@@ -143,9 +155,6 @@ if (-not $shOnStoredPath -and -not (Get-Command sh -CommandType Application -Err
 if (-not (Test-Path -LiteralPath $Destination)) {
     if ($PSCmdlet.ShouldProcess($Destination, 'Create template folder')) { $null = New-Item -ItemType Directory -Path $Destination -Force }
 }
-
-$expected = @{}
-foreach ($h in $harnesses) { foreach ($r in $roles) { $expected["$($h.Name)-$($r.Name)"] = $true } }
 
 foreach ($h in $harnesses) {
     if ($wantedHarnesses.Count -gt 0 -and $wantedHarnesses -notcontains $h.Name) { continue }

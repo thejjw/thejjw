@@ -73,6 +73,26 @@ Describe 'Install-HerdrTemplates' {
         Test-Path (Join-Path $script:dest 'gone-dev.md') | Should -BeFalse
     }
 
+    It 'resolves relative paths from the PowerShell location on both runs' {
+        Push-Location -LiteralPath $TestDrive
+        try {
+            $paths = @{ SourceRoot = (Split-Path -Leaf $script:src); Destination = (Split-Path -Leaf $script:dest) }
+            $null = Invoke-Installer $paths
+            Test-Path -LiteralPath (Join-Path $script:dest 'here-dev.md') | Should -BeTrue
+            (Invoke-Installer $paths | Where-Object Name -eq 'here-look').Action | Should -Be 'Unchanged'
+        } finally { Pop-Location }
+    }
+
+    It 'rejects ambiguous harness-role filenames before creating the destination' {
+        Copy-Item (Join-Path $script:src 'harnesses\here.md') (Join-Path $script:src 'harnesses\here-test.md')
+        Copy-Item (Join-Path $script:src 'roles\dev.md') (Join-Path $script:src 'roles\test-dev.md')
+        { Invoke-Installer } | Should -Throw '*ambiguous template name*here-test-dev*'
+        if (-not $script:noSh) {
+            { Invoke-ShInstaller $script:src $script:dest } | Should -Throw '*ambiguous template name*here-test-dev*'
+        }
+        Test-Path -LiteralPath $script:dest | Should -BeFalse
+    }
+
     It 'writes the command, pass-through settings, marker and body' {
         $null = Invoke-Installer
         $text = [IO.File]::ReadAllText((Join-Path $script:dest 'here-dev.md'))
@@ -111,6 +131,7 @@ Describe 'Install-HerdrTemplates' {
     }
 
     It 'rejects unknown harness or role names' {
+        { Invoke-Installer @{ Harness = 'HERE' } } | Should -Throw '*unknown harness*'
         { Invoke-Installer @{ Harness = 'nope' } } | Should -Throw '*Unknown harness*'
         { Invoke-Installer @{ Role = 'nope' } } | Should -Throw '*Unknown role*'
     }

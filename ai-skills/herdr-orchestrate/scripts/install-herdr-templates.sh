@@ -189,6 +189,8 @@ check_filter() {
     IFS=$old_ifs
 }
 
+[ -n "$dest" ] || die "empty destination"
+[ -n "$source_root" ] || die "empty source folder"
 harness_dir=$source_root/harnesses
 role_dir=$source_root/roles
 read_only=$role_dir/_read-only.md
@@ -232,6 +234,9 @@ only_role=$filter_out
 expected=
 for h in $known_harnesses; do
     for r in $known_roles; do
+        case " $expected " in
+            *" $h-$r "*) die "ambiguous template name '$h-$r'" ;;
+        esac
         expected=${expected:+$expected }$h-$r
     done
 done
