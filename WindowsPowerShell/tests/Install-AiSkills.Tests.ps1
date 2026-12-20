@@ -104,7 +104,7 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $skillPath 'SKILL.md') | Should -BeTrue
         Set-Content -LiteralPath (Join-Path $skillPath 'stale.txt') -Value 'stale'
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -Force
 
         Test-Path -LiteralPath (Join-Path $skillPath 'stale.txt') | Should -BeFalse
         Test-Path -LiteralPath "$skillPath.tmp-install" | Should -BeFalse
@@ -145,7 +145,7 @@ Describe 'Install-AiSkills' {
         foreach ($root in @($appRoot, $cliRoot)) {
             Set-Content -LiteralPath (Join-Path $root 'polish-document\stale.txt') -Value 'stale'
         }
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -Force
         foreach ($root in @($appRoot, $cliRoot)) {
             Test-Path -LiteralPath (Join-Path $root 'polish-document\stale.txt') | Should -BeFalse
         }
@@ -220,7 +220,7 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath "$skillPath.backup-install" | Should -BeFalse
     }
 
-    It 'configures OpenCode before a later Claude installation failure' {
+    It 'configures OpenCode and continues installing other tools on a Claude failure' {
         Mock Copy-Item {
             param($Path, $Destination, $Recurse, $Force)
             if ($Destination -like '*\.claude\*') { throw 'Claude copy failed' }
@@ -234,6 +234,9 @@ Describe 'Install-AiSkills' {
         foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
             $config.permission.skill.$skill | Should -Be 'allow'
         }
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\antigravity-cli\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:CODEX_HOME 'skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
     }
 
     It 'does not change OpenCode permissions when its installation fails' {
@@ -378,5 +381,122 @@ Describe 'Install-AiSkills' {
         $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
         ($config.note -ceq $label) | Should -BeTrue
         $config.permission.skill.'deep-research' | Should -Be 'allow'
+    }
+
+    It 'skips unchanged skills without -Force and updates only changed skills on new commit' {
+        $repoCopy = Join-Path $TestDrive ('repo-' + [guid]::NewGuid().ToString('N'))
+        Copy-Item -LiteralPath $script:fixtureRepo -Destination $repoCopy -Recurse -Force
+
+        Install-AiSkills -RepoUrl $repoCopy -Branch main
+
+        $unchangedPath = Join-Path $env:USERPROFILE '.agents\skills\deep-research'
+        $changedPath = Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate'
+        Set-Content -LiteralPath (Join-Path $unchangedPath 'keep-marker.txt') -Value 'keep'
+        Set-Content -LiteralPath (Join-Path $changedPath 'stale.txt') -Value 'stale'
+
+        # Unchanged repeat run skips re-copying completely.
+        $script:copyCalls = 0
+        Mock Copy-Item {
+            param($Path, $Destination, $Recurse, $Force)
+            $script:copyCalls++
+            & $script:copyItemCommand -Path $Path -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
+        }
+        Install-AiSkills -RepoUrl $repoCopy -Branch main
+        $script:copyCalls | Should -Be 0
+        Test-Path -LiteralPath (Join-Path $unchangedPath 'keep-marker.txt') | Should -BeTrue
+
+        # Commit a change to herdr-orchestrate only; only it should be replaced.
+        Set-Content -LiteralPath (Join-Path $repoCopy 'ai-skills\herdr-orchestrate\SKILL.md') -Value '# herdr-orchestrate v2' -Encoding UTF8
+        & git -C $repoCopy add ai-skills/herdr-orchestrate/SKILL.md
+        $null = & git -C $repoCopy -c commit.gpgsign=false commit -m 'update herdr-orchestrate'
+        $LASTEXITCODE | Should -Be 0
+
+        Install-AiSkills -RepoUrl $repoCopy -Branch main
+        Get-Content -LiteralPath (Join-Path $changedPath 'SKILL.md') | Should -Be '# herdr-orchestrate v2'
+        Test-Path -LiteralPath (Join-Path $changedPath 'stale.txt') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $unchangedPath 'keep-marker.txt') | Should -BeTrue
+    }
+
+    It 'continues past a single locked Claude skill and throws an aggregated error at the end' {
+        $lockedSkill = Join-Path $env:USERPROFILE '.claude\skills\codebase-docs'
+        $null = New-Item -ItemType Directory -Path $lockedSkill -Force
+        Set-Content -LiteralPath (Join-Path $lockedSkill 'old.txt') -Value 'old'
+
+        Mock Rename-Item {
+            param($LiteralPath, $NewName)
+            if ($LiteralPath -eq $lockedSkill) {
+                throw [System.IO.IOException]::new("Access to the path '$lockedSkill' is denied.")
+            }
+            & $script:renameItemCommand -LiteralPath $LiteralPath -NewName $NewName -ErrorAction Stop
+        }
+
+        $warnings = @()
+        $caught = $null
+        try {
+            Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -WarningVariable warnings
+        }
+        catch {
+            $caught = $_.Exception.Message
+        }
+
+        $caught | Should -Match '1 failure\(s\)'
+        $caught | Should -Match 'Claude Code/codebase-docs'
+        Get-Content -LiteralPath (Join-Path $lockedSkill 'old.txt') | Should -Be 'old'
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\skills\codebase-docs\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\antigravity-cli\skills\codebase-docs\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:CODEX_HOME 'skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
+    }
+
+    It 'retries transient IOException on Rename-Item and succeeds' {
+        $skillPath = Join-Path $env:USERPROFILE '.claude\skills\codebase-docs'
+        $null = New-Item -ItemType Directory -Path $skillPath -Force
+        Set-Content -LiteralPath (Join-Path $skillPath 'old.txt') -Value 'old'
+
+        $script:transientThrows = 0
+        Mock Rename-Item {
+            param($LiteralPath, $NewName)
+            if ($LiteralPath -eq $skillPath -and $script:transientThrows -eq 0) {
+                $script:transientThrows++
+                throw [System.IO.IOException]::new('Access to the path is denied.')
+            }
+            & $script:renameItemCommand -LiteralPath $LiteralPath -NewName $NewName -ErrorAction Stop
+        }
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $script:transientThrows | Should -Be 1
+        Test-Path -LiteralPath (Join-Path $skillPath 'SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $skillPath 'old.txt') | Should -BeFalse
+    }
+
+    It 'caches shallow clones under temp and narrows sparse-checkout to requested skills' {
+        $unusedDir = Join-Path $script:fixtureRepo 'external-skills\unused-sibling'
+        $null = New-Item -ItemType Directory -Path $unusedDir -Force
+        Set-Content -LiteralPath (Join-Path $unusedDir 'SKILL.md') -Value '# unused-sibling' -Encoding UTF8
+        & git -C $script:fixtureRepo add external-skills/unused-sibling
+        $null = & git -C $script:fixtureRepo -c commit.gpgsign=false commit -m 'add unused sibling'
+        $LASTEXITCODE | Should -Be 0
+
+        $_AiSkillsInternal.ExternalSources = @(
+            @{
+                Name       = 'fixture-external'
+                RepoUrl    = $script:fixtureRepo
+                Branch     = 'main'
+                SparsePath = 'external-skills'
+                Skills     = @('external-test-skill')
+            }
+        )
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $cacheRoot = Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache'
+        $extClone = Join-Path $cacheRoot 'fixture-external'
+        Test-Path -LiteralPath (Join-Path $extClone 'external-skills\external-test-skill\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $extClone 'external-skills\unused-sibling') | Should -BeFalse
+        $sparseList = @(& git -C $extClone sparse-checkout list)
+        $sparseList | Should -Contain 'external-skills/external-test-skill'
+        $sparseList | Should -Not -Contain 'external-skills/unused-sibling'
+        Test-Path -LiteralPath (Join-Path $cacheRoot 'state.json') | Should -BeTrue
     }
 }
