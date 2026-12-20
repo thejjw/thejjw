@@ -13202,6 +13202,430 @@ function Add-UserPathEntry {
     }
 }
 
+function Get-UserPathRaw {
+    <#
+.SYNOPSIS
+    Reads the stored user PATH from HKCU\Environment without expanding %VAR% references.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+    if (-not $key) { return '' }
+    try { return [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+    finally { $key.Dispose() }
+}
+
+function Set-UserPathRaw {
+    <#
+.SYNOPSIS
+    Writes the stored user PATH to HKCU\Environment as REG_EXPAND_SZ.
+.DESCRIPTION
+    Keeps the expandable type so %VAR% entries keep working. Does not broadcast
+    the change; call Send-EnvironmentChange afterwards.
+.PARAMETER Value
+    The complete user PATH, entries separated by semicolons.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Value
+    )
+
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    if (-not $key) { throw 'Could not open HKCU\Environment for writing.' }
+    try { $key.SetValue('Path', $Value, [Microsoft.Win32.RegistryValueKind]::ExpandString) }
+    finally { $key.Dispose() }
+}
+
+function Get-MachinePathValue {
+    <#
+.SYNOPSIS
+    Returns the machine PATH from the registry, with %VAR% references expanded.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    return [string][Environment]::GetEnvironmentVariable('Path', 'Machine')
+}
+
+function Send-EnvironmentChange {
+    <#
+.SYNOPSIS
+    Tells running programs that the environment changed (WM_SETTINGCHANGE "Environment").
+.DESCRIPTION
+    Explorer re-reads the registry environment on this broadcast, so programs it
+    launches afterwards see the new values. Programs that are already running
+    keep their old environment until restarted.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    if (-not ('ThejjwEnvironment.NativeMethods' -as [type])) {
+        Add-Type -Namespace ThejjwEnvironment -Name NativeMethods -MemberDefinition @'
+[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);
+'@
+    }
+    $result = [UIntPtr]::Zero
+    # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG; 5 s per window keeps a hung app from stalling us.
+    $sent = [ThejjwEnvironment.NativeMethods]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+    if ($sent -eq [IntPtr]::Zero) { Write-Verbose 'Environment change broadcast timed out for at least one window.' }
+}
+
+function Get-UserPathReport {
+    <#
+.SYNOPSIS
+    Reviews the user PATH: dead, duplicate and empty entries, and total length.
+.DESCRIPTION
+    Reads the stored user PATH (unexpanded) and classifies each entry:
+      Empty          blank entry (for example a doubled or trailing semicolon)
+      Duplicate      same folder as an earlier user entry (after expansion)
+      InMachinePath  already in the machine PATH, which Windows puts first anyway
+      Missing        folder does not exist
+      NoExecutables  folder holds no file with a PATHEXT or .ps1 extension
+      Ok             everything else
+    Windows has documented trouble with very long PATH values: past about 2047
+    or 4095 characters, programs started right after sign-in can get no user
+    PATH at all. The report compares the expanded machine + user length with
+    those limits. Read-only; Optimize-UserPath does the trimming.
+.PARAMETER Quiet
+    Return the report without printing it.
+.OUTPUTS
+    A report object: Entries, EntryCount, RawLength, ExpandedLength,
+    CombinedLength, Status (Ok, OverSoftLimit, OverHardLimit), RemovableCount.
+.EXAMPLE
+    PS C:\> Get-UserPathReport
+    Prints problem entries and the length summary.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+    See Optimize-UserPath, Restore-UserPath.
+#>
+    [CmdletBinding()]
+    param(
+        [switch]$Quiet
+    )
+
+    $softLimit = 2047
+    $hardLimit = 4095
+    # Statuses Optimize-UserPath removes by default; NoExecutables is opt-in there.
+    $removable = @('Empty', 'Duplicate', 'InMachinePath', 'Missing')
+
+    # Folders compare case-insensitively, expanded, without a trailing backslash.
+    $normalize = { param([string]$Entry) [Environment]::ExpandEnvironmentVariables($Entry.Trim()).TrimEnd('\').ToLowerInvariant() }
+
+    $raw = Get-UserPathRaw
+    $machineRaw = Get-MachinePathValue
+    $machineKeys = @{}
+    foreach ($m in ($machineRaw -split ';')) { if ($m.Trim()) { $machineKeys[(& $normalize $m)] = $true } }
+
+    $extensions = @((("$env:PATHEXT;.PS1") -split ';') | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
+    $wingetRoot = (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages').TrimEnd('\')
+
+    # A single trailing semicolon is normal; do not report it as an empty entry.
+    $parts = if ($raw) { @($raw -split ';') } else { @() }
+    if ($parts.Count -gt 1 -and -not $parts[-1]) { $parts = @($parts[0..($parts.Count - 2)]) }
+
+    $firstIndex = @{}
+    $index = 0
+    $entries = foreach ($entry in $parts) {
+        $index++
+        $expanded = [Environment]::ExpandEnvironmentVariables($entry.Trim())
+        $key = & $normalize $entry
+        $duplicateOf = $null
+        $status = if (-not $entry.Trim()) { 'Empty' }
+        elseif ($firstIndex.ContainsKey($key)) { $duplicateOf = $firstIndex[$key]; 'Duplicate' }
+        elseif ($machineKeys.ContainsKey($key)) { 'InMachinePath' }
+        elseif (-not (Test-Path -LiteralPath $expanded -PathType Container)) { 'Missing' }
+        elseif (-not (Get-ChildItem -LiteralPath $expanded -File -ErrorAction SilentlyContinue |
+                    Where-Object { $extensions -contains $_.Extension.ToLowerInvariant() } | Select-Object -First 1)) { 'NoExecutables' }
+        else { 'Ok' }
+        if ($entry.Trim() -and -not $firstIndex.ContainsKey($key)) { $firstIndex[$key] = $index }
+
+        # Name the WinGet package so long Packages\<id> entries are recognizable.
+        $package = $null
+        if ($expanded.StartsWith($wingetRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            $package = ($expanded.Substring($wingetRoot.Length + 1) -split '\\')[0] -replace '_Microsoft\.Winget\.Source_\w+$', ''
+        }
+
+        [pscustomobject]@{
+            Index       = $index
+            Status      = $status
+            Length      = $entry.Length
+            Entry       = $entry
+            Expanded    = $expanded
+            DuplicateOf = $duplicateOf
+            Package     = $package
+        }
+    }
+    $entries = @($entries)
+
+    $expandedUser = [Environment]::ExpandEnvironmentVariables($raw).Trim(';')
+    $combined = @($machineRaw.Trim(';'), $expandedUser) | Where-Object { $_ }
+    $combinedLength = ($combined -join ';').Length
+    $status = if ($combinedLength -gt $hardLimit) { 'OverHardLimit' } elseif ($combinedLength -gt $softLimit) { 'OverSoftLimit' } else { 'Ok' }
+
+    $report = [pscustomobject]@{
+        Entries        = $entries
+        EntryCount     = $entries.Count
+        RawLength      = $raw.Length
+        ExpandedLength = $expandedUser.Length
+        CombinedLength = $combinedLength
+        SoftLimit      = $softLimit
+        HardLimit      = $hardLimit
+        Status         = $status
+        RemovableCount = @($entries | Where-Object { $removable -contains $_.Status }).Count
+    }
+
+    if (-not $Quiet) {
+        $problems = @($entries | Where-Object { $_.Status -ne 'Ok' })
+        if ($problems.Count -gt 0) {
+            Write-Host "Entries to review ($($problems.Count)):" -ForegroundColor Cyan
+            foreach ($p in $problems) {
+                $extra = if ($p.DuplicateOf) { " (same as #$($p.DuplicateOf))" } else { '' }
+                Write-Host ("  #{0,-3} {1,-14} {2}{3}" -f $p.Index, $p.Status, $p.Entry, $extra) -ForegroundColor Yellow
+            }
+        }
+        else {
+            Write-Host 'No dead, duplicate or empty entries.' -ForegroundColor Green
+        }
+        $wingetEntries = @($entries | Where-Object { $_.Package })
+        if ($wingetEntries.Count -gt 0) {
+            $wingetChars = ($wingetEntries | Measure-Object -Property Length -Sum).Sum
+            Write-Host "WinGet package folders: $($wingetEntries.Count) entries, $wingetChars characters." -ForegroundColor Gray
+        }
+        $color = switch ($status) { 'Ok' { 'Green' } 'OverSoftLimit' { 'Yellow' } default { 'Red' } }
+        Write-Host ("User PATH: {0} entries, {1} characters stored, {2} expanded; machine + user: {3} (limits ~{4} / ~{5})." -f `
+                $report.EntryCount, $report.RawLength, $report.ExpandedLength, $combinedLength, $softLimit, $hardLimit) -ForegroundColor $color
+        if ($report.RemovableCount -gt 0) {
+            Write-Host "Optimize-UserPath can remove $($report.RemovableCount) of these entries (try -WhatIf first)." -ForegroundColor Cyan
+        }
+    }
+
+    return $report
+}
+
+function Save-UserPathBackup {
+    <#
+.SYNOPSIS
+    Saves the stored user PATH to a timestamped text file and prunes old backups.
+.DESCRIPTION
+    Saves only the Path value (UTF-8, no BOM), so a restore never touches other
+    user environment variables.
+.PARAMETER Directory
+    Backup folder. Defaults to %LOCALAPPDATA%\thejjw\path-backups.
+.PARAMETER Keep
+    Number of newest backups to keep.
+.OUTPUTS
+    The backup file path.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [string]$Directory = (Join-Path $env:LOCALAPPDATA 'thejjw\path-backups'),
+        [ValidateRange(1, 1000)]
+        [int]$Keep = 10
+    )
+
+    if (-not (Test-Path -LiteralPath $Directory)) { $null = New-Item -ItemType Directory -Path $Directory -Force }
+    # Milliseconds keep two backups made in the same second (backup, then restore) apart.
+    $file = Join-Path $Directory ('user-path-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    [IO.File]::WriteAllText($file, (Get-UserPathRaw), [Text.UTF8Encoding]::new($false))
+
+    Get-ChildItem -LiteralPath $Directory -Filter 'user-path-*.txt' -File |
+        Sort-Object Name -Descending | Select-Object -Skip $Keep |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    return $file
+}
+
+function Optimize-UserPath {
+    <#
+.SYNOPSIS
+    Removes dead, duplicate and empty entries from the user PATH, with a backup.
+.DESCRIPTION
+    Uses Get-UserPathReport and removes entries whose status is Empty, Duplicate,
+    InMachinePath or Missing (plus NoExecutables with -RemoveNoExecutables).
+    The order of the remaining entries and the REG_EXPAND_SZ type are kept.
+    Before writing, the current value is saved with Save-UserPathBackup; after
+    writing, the change is broadcast so newly started programs see it, and the
+    current session's PATH drops folders that no longer resolve.
+    Restore-UserPath -Latest undoes the change.
+.PARAMETER RemoveNoExecutables
+    Also remove folders with no executable files. Off by default: some tools
+    keep only DLLs or extensionless scripts in their PATH folder.
+.PARAMETER BackupDirectory
+    Backup folder. Defaults to %LOCALAPPDATA%\thejjw\path-backups.
+.EXAMPLE
+    PS C:\> Optimize-UserPath -WhatIf
+    Shows what would be removed without changing anything.
+.EXAMPLE
+    PS C:\> Optimize-UserPath -Confirm:$false
+    Trims the user PATH without prompting.
+.OUTPUTS
+    An object with Removed, Before and After lengths, and BackupPath; nothing
+    when there is nothing to remove or the change is declined.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+    See Get-UserPathReport, Restore-UserPath.
+#>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [switch]$RemoveNoExecutables,
+        [string]$BackupDirectory = (Join-Path $env:LOCALAPPDATA 'thejjw\path-backups')
+    )
+
+    $removeStatuses = @('Empty', 'Duplicate', 'InMachinePath', 'Missing')
+    if ($RemoveNoExecutables) { $removeStatuses += 'NoExecutables' }
+
+    $before = Get-UserPathReport -Quiet
+    $removed = @($before.Entries | Where-Object { $removeStatuses -contains $_.Status })
+    if ($removed.Count -eq 0) {
+        Write-Host 'Nothing to remove from the user PATH.' -ForegroundColor Green
+        return
+    }
+
+    Write-Host "User PATH entries to remove ($($removed.Count)):" -ForegroundColor Cyan
+    foreach ($r in $removed) { Write-Host ("  #{0,-3} {1,-14} {2}" -f $r.Index, $r.Status, $r.Entry) -ForegroundColor Yellow }
+    if (-not $PSCmdlet.ShouldProcess("$($removed.Count) user PATH entries", 'Remove')) { return }
+
+    # Never write without a backup to come back to.
+    $backup = Save-UserPathBackup -Directory $BackupDirectory
+    $kept = @($before.Entries | Where-Object { $removeStatuses -notcontains $_.Status })
+    Set-UserPathRaw -Value (($kept | ForEach-Object { $_.Entry }) -join ';')
+    Send-EnvironmentChange
+
+    # Session PATH: drop only folders that are gone (Missing / NoExecutables);
+    # duplicates and machine entries still resolve through another entry.
+    $gone = @{}
+    foreach ($r in $removed) { if ($r.Status -in 'Missing', 'NoExecutables') { $gone[$r.Expanded.TrimEnd('\').ToLowerInvariant()] = $true } }
+    if ($gone.Count -gt 0) {
+        $env:PATH = (@($env:PATH -split ';') | Where-Object { $_ -and -not $gone.ContainsKey($_.TrimEnd('\').ToLowerInvariant()) }) -join ';'
+    }
+
+    $after = Get-UserPathReport -Quiet
+    $message = "User PATH trimmed: $($before.EntryCount) -> $($after.EntryCount) entries, $($before.RawLength) -> $($after.RawLength) characters. Backup: $backup (undo with Restore-UserPath -Latest)."
+    if ($after.Status -ne 'Ok') {
+        $message += " Still $($after.CombinedLength) characters with the machine PATH, over ~$($after.SoftLimit); run Get-UserPathReport to see the longest entries."
+    }
+    Add-DeferredNote -Message $message -ForegroundColor $(if ($after.Status -eq 'Ok') { 'Green' } else { 'Yellow' })
+
+    return [pscustomobject]@{
+        Removed        = $removed
+        BeforeEntries  = $before.EntryCount
+        AfterEntries   = $after.EntryCount
+        BeforeLength   = $before.RawLength
+        AfterLength    = $after.RawLength
+        CombinedLength = $after.CombinedLength
+        Status         = $after.Status
+        BackupPath     = $backup
+    }
+}
+
+function Restore-UserPath {
+    <#
+.SYNOPSIS
+    Lists user PATH backups, or restores one.
+.DESCRIPTION
+    Without -Latest or -BackupPath, lists the backups made by Optimize-UserPath
+    (newest first). Restoring first backs up the current value, so a restore
+    can be undone the same way, then writes the backup as REG_EXPAND_SZ and
+    broadcasts the change. Only the Path value is touched.
+.PARAMETER Latest
+    Restore the newest backup.
+.PARAMETER BackupPath
+    Restore this backup file.
+.PARAMETER BackupDirectory
+    Backup folder. Defaults to %LOCALAPPDATA%\thejjw\path-backups.
+.EXAMPLE
+    PS C:\> Restore-UserPath
+    Lists backups.
+.EXAMPLE
+    PS C:\> Restore-UserPath -Latest
+    Restores the newest backup after confirmation.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+    See Optimize-UserPath.
+#>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High', DefaultParameterSetName = 'List')]
+    param(
+        [Parameter(Mandatory = $true, ParameterSetName = 'Latest')]
+        [switch]$Latest,
+
+        [Parameter(Mandatory = $true, ParameterSetName = 'Path')]
+        [string]$BackupPath,
+
+        [string]$BackupDirectory = (Join-Path $env:LOCALAPPDATA 'thejjw\path-backups')
+    )
+
+    $backups = @()
+    if (Test-Path -LiteralPath $BackupDirectory) {
+        $backups = @(Get-ChildItem -LiteralPath $BackupDirectory -Filter 'user-path-*.txt' -File | Sort-Object Name -Descending)
+    }
+
+    if ($PSCmdlet.ParameterSetName -eq 'List') {
+        if ($backups.Count -eq 0) { Write-Host "No user PATH backups in $BackupDirectory." -ForegroundColor Gray }
+        return $backups | ForEach-Object {
+            $text = [IO.File]::ReadAllText($_.FullName)
+            [pscustomobject]@{
+                Path    = $_.FullName
+                Saved   = $_.LastWriteTime
+                Entries = @($text -split ';' | Where-Object { $_.Trim() }).Count
+                Length  = $text.Length
+            }
+        }
+    }
+
+    $file = if ($Latest) {
+        if ($backups.Count -eq 0) { throw "No user PATH backups in $BackupDirectory." }
+        $backups[0].FullName
+    }
+    else {
+        if (-not (Test-Path -LiteralPath $BackupPath -PathType Leaf)) { throw "Backup not found: $BackupPath" }
+        (Resolve-Path -LiteralPath $BackupPath).ProviderPath
+    }
+
+    # Read before backing up: pruning may delete the oldest file, which can be this one.
+    $value = [IO.File]::ReadAllText($file).Trim("`r", "`n")
+    if (-not $value.Trim(';', ' ')) { throw "Backup $file is empty; refusing to clear the user PATH." }
+
+    $count = @($value -split ';' | Where-Object { $_.Trim() }).Count
+    if (-not $PSCmdlet.ShouldProcess("user PATH ($count entries from $file)", 'Restore')) { return }
+
+    $undo = Save-UserPathBackup -Directory $BackupDirectory
+    Set-UserPathRaw -Value $value
+    Send-EnvironmentChange
+
+    # Session PATH: add restored folders that are missing here; keep everything else.
+    $present = @{}
+    foreach ($p in ($env:PATH -split ';')) { if ($p) { $present[$p.TrimEnd('\').ToLowerInvariant()] = $true } }
+    foreach ($e in ($value -split ';')) {
+        $x = [Environment]::ExpandEnvironmentVariables($e.Trim())
+        if ($x -and -not $present.ContainsKey($x.TrimEnd('\').ToLowerInvariant())) {
+            $env:PATH = $env:PATH.TrimEnd(';') + ';' + $x
+            $present[$x.TrimEnd('\').ToLowerInvariant()] = $true
+        }
+    }
+
+    Add-DeferredNote -Message "User PATH restored from $file ($count entries). The value it replaced is saved in $undo." -ForegroundColor Green
+}
+
 function Enter-DeferredNoteScope {
     <#
 .SYNOPSIS
