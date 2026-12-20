@@ -152,11 +152,21 @@ Describe 'Install-AiSkills' {
                 if ($body.EndsWith('\ .*')) { $body = $body.Substring(0, $body.Length - 4) + '( .*)?' }
                 '(?s)^' + $body + '$'
             }
+            # JSON.parse key order: canonical array indices ascending, then
+            # the other keys in file order.
+            $jsOrder = {
+                param($o)
+                $indices = @(); $others = @()
+                foreach ($p in $o.PSObject.Properties) {
+                    if ($p.Name -match '^(0|[1-9][0-9]{0,9})\z' -and [uint64]$p.Name -lt 4294967295) { $indices += $p } else { $others += $p }
+                }
+                @($indices | Sort-Object { [uint64]$_.Name }) + $others
+            }
             $action = $null
-            foreach ($prop in $Permission.PSObject.Properties) {
+            foreach ($prop in (& $jsOrder $Permission)) {
                 if ('skill' -notmatch (& $toRegex $prop.Name)) { continue }
                 if ($prop.Value -is [string]) { $action = $prop.Value; continue }
-                foreach ($rule in $prop.Value.PSObject.Properties) {
+                foreach ($rule in (& $jsOrder $prop.Value)) {
                     if ($Name -match (& $toRegex $rule.Name)) { $action = $rule.Value }
                 }
             }
@@ -1675,6 +1685,50 @@ Describe 'Install-AiSkills' {
         Get-EffectiveSkillAction -Permission $permission -Name 'private-secret' | Should -Be 'deny'
         Get-EffectiveSkillAction -Permission $permission -Name 'deep-other' | Should -Be 'ask'
         Get-EffectiveSkillAction -Permission $permission -Name 'deep-research' | Should -Be 'allow'
+        foreach ($name in Get-OpenCodeCandidateNames) {
+            Get-EffectiveSkillAction -Permission $permission -Name $name | Should -Be 'allow'
+        }
+
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'refuses to replay a numeric rule that JavaScript key order would move before an allow wildcard (<Label>)' -TestCases @(
+        @{ Label = 'scalar skill allow'; Text = '{"permission":{"skill":"allow","s*":{"deep-*":"ask","123":"deny"}}}' }
+        @{ Label = 'wildcard skill allow'; Text = '{"permission":{"skill":{"*":"allow"},"s*":{"deep-*":"ask","123":"deny"}}}' }
+    ) {
+        param($Label, $Text)
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        [IO.File]::WriteAllText($configPath, $Text, [Text.UTF8Encoding]::new($false))
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        # OpenCode evaluates '123' before 'deep-*', so 123 is denied today.
+        Get-EffectiveSkillAction -Permission (ConvertFrom-Json $Text).permission -Name '123' | Should -Be 'deny'
+
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw "*effective action for rule '123'*"
+
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'replays a numeric rule that keeps its action under JavaScript key order' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $text = '{"permission":{"skill":{"*":"deny"},"s*":{"123":"deny","deep-*":"ask"}}}'
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
+        @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('s*', 'skill')
+        Get-EffectiveSkillAction -Permission $permission -Name '123' | Should -Be 'deny'
+        Get-EffectiveSkillAction -Permission $permission -Name 'deep-other' | Should -Be 'ask'
+        Get-EffectiveSkillAction -Permission $permission -Name 'deep-research' | Should -Be 'allow'
+        Get-EffectiveSkillAction -Permission $permission -Name 'unrelated-skill' | Should -Be 'deny'
         foreach ($name in Get-OpenCodeCandidateNames) {
             Get-EffectiveSkillAction -Permission $permission -Name $name | Should -Be 'allow'
         }

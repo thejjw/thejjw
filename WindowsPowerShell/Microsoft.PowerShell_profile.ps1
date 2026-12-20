@@ -14098,6 +14098,32 @@ function Install-AiSkills {
             [string[]]$SkillNames
         )
 
+        # Returns an object's properties in ECMAScript OrdinaryOwnPropertyKeys
+        # order, which is the order OpenCode sees after JSON.parse: canonical
+        # array indices (0..4294967294) first in ascending numeric order, then
+        # the remaining keys in insertion order. A rule keyed '123' therefore
+        # runs before '*' no matter where the file places it.
+        function Get-JsOrderedProperties {
+            param([object]$Object)
+            $indices = New-Object System.Collections.Generic.List[object]
+            $others = New-Object System.Collections.Generic.List[object]
+            foreach ($prop in $Object.PSObject.Properties) {
+                # At most 10 digits keeps the [uint64] cast safe; \z rejects a
+                # trailing newline that '$' would allow.
+                if ($prop.Name -match '^(0|[1-9][0-9]{0,9})\z' -and [uint64]$prop.Name -lt 4294967295) {
+                    $indices.Add($prop)
+                }
+                else {
+                    $others.Add($prop)
+                }
+            }
+            $ordered = New-Object System.Collections.Generic.List[object]
+            foreach ($prop in @($indices | Sort-Object { [uint64]$_.Name })) { $ordered.Add($prop) }
+            foreach ($prop in $others) { $ordered.Add($prop) }
+            # Emit the properties one by one; callers collect them with @().
+            return $ordered.ToArray()
+        }
+
         if (-not (Test-Path -LiteralPath $openCodeConfigDir)) {
             Write-Verbose "Creating OpenCode config directory: $openCodeConfigDir"
             $null = New-Item -ItemType Directory -Path $openCodeConfigDir -Force
@@ -14190,11 +14216,53 @@ function Install-AiSkills {
             $Text -imatch ('(?s)^' + $rx + '$')
         }
 
+        # Flattens every rule OpenCode applies to skills into plain
+        # {Pattern, Action} values in evaluation (JS key) order: each top-level
+        # permission key matching 'skill' contributes its scalar as '*' or its
+        # object rules. A scalar permission is a '*' rule by itself.
+        $flattenSkillRules = {
+            param([object]$Permission)
+            $rules = New-Object System.Collections.Generic.List[object]
+            if ($Permission -is [string]) {
+                $rules.Add(@{ Pattern = '*'; Action = $Permission })
+            }
+            elseif ($Permission -is [pscustomobject]) {
+                foreach ($prop in (Get-JsOrderedProperties $Permission)) {
+                    if (-not (& $testWildcard 'skill' $prop.Name)) { continue }
+                    if ($prop.Value -is [string]) {
+                        $rules.Add(@{ Pattern = '*'; Action = $prop.Value })
+                    }
+                    elseif ($prop.Value -is [pscustomobject]) {
+                        foreach ($rule in (Get-JsOrderedProperties $prop.Value)) {
+                            $rules.Add(@{ Pattern = $rule.Name; Action = "$($rule.Value)" })
+                        }
+                    }
+                }
+            }
+            return , $rules
+        }
+
+        # Evaluates a skill name against flattened rules: the last matching
+        # rule wins, and OpenCode asks when none matches.
+        $evalFlattened = {
+            param([object]$Rules, [string]$Name)
+            $action = 'ask'
+            foreach ($rule in $Rules) {
+                if (& $testWildcard $Name $rule.Pattern) { $action = $rule.Action }
+            }
+            return $action
+        }
+
+        # Snapshot the effective rules before any rewrite. The normalization
+        # above is semantics-preserving, and the snapshot holds plain values,
+        # so later in-place edits of $config cannot change it.
+        $beforeRules = & $flattenSkillRules $config.permission
+
         # OpenCode flattens top-level permission keys in order and matches the
         # action name ('skill') against each key as a wildcard, so a later key
         # such as '*' or 's*' also governs skills. Collect those later rules:
         # a scalar applies to every skill, an object maps patterns to actions.
-        $permissionProps = @($config.permission.PSObject.Properties)
+        $permissionProps = @(Get-JsOrderedProperties $config.permission)
         $skillPos = -1
         for ($i = 0; $i -lt $permissionProps.Count; $i++) {
             if ($permissionProps[$i].Name -ieq 'skill') { $skillPos = $i }
@@ -14207,11 +14275,22 @@ function Install-AiSkills {
                 $outerRules.Add(@{ Pattern = '*'; Action = $prop.Value })
             }
             elseif ($prop.Value -is [pscustomobject]) {
-                foreach ($rule in $prop.Value.PSObject.Properties) {
+                foreach ($rule in (Get-JsOrderedProperties $prop.Value)) {
                     $outerRules.Add(@{ Pattern = $rule.Name; Action = $rule.Value })
                 }
             }
         }
+
+        # The patterns whose effective action the rewrite must preserve: those
+        # of the original permission.skill and of the later top-level rules.
+        $probePatterns = New-Object System.Collections.Generic.List[string]
+        if ($config.permission.skill -is [string]) {
+            $probePatterns.Add('*')
+        }
+        else {
+            foreach ($rule in (Get-JsOrderedProperties $config.permission.skill)) { $probePatterns.Add($rule.Name) }
+        }
+        foreach ($outerRule in $outerRules) { $probePatterns.Add($outerRule.Pattern) }
 
         # Every name OpenCode may look up for the requested skills.
         $candidateNames = New-Object System.Collections.Generic.List[string]
@@ -14229,7 +14308,7 @@ function Install-AiSkills {
             param([bool]$AllowsAll)
             $names = New-Object System.Collections.Generic.List[string]
             if ($AllowsAll) { return , $names }
-            $skillRules = @($config.permission.skill.PSObject.Properties)
+            $skillRules = @(Get-JsOrderedProperties $config.permission.skill)
             foreach ($candidate in $candidateNames) {
                 if ($names.Contains($candidate)) { continue }
                 $index = -1
@@ -14273,25 +14352,8 @@ function Install-AiSkills {
             return
         }
 
-        # ConvertTo-Json -Depth N writes N levels below the root container, so
-        # -Depth 100 (the Windows PowerShell 5.1 maximum) round-trips at most
-        # 101 nested containers and silently stringifies anything deeper.
-        # Refuse such a config before the backup so the file stays untouched.
-        $maxJsonDepth = 101
-        $configDepth = Get-JsonObjectDepth -Value $config
-        if ($configDepth -gt $maxJsonDepth) {
-            throw "OpenCode config nests $configDepth levels deep, more than the $maxJsonDepth levels ConvertTo-Json can write without loss; leaving it unchanged: $openCodeConfigFile"
-        }
-
-        # Back up the previous file before rewriting. ConvertTo-Json cannot
-        # round-trip JSONC comments, so the backup is kept (with a warning) when
-        # comments are present and discarded when the file had none.
-        $backupPath = $null
-        if ($configExisted) {
-            $backupPath = '{0}.backup-{1}' -f $openCodeConfigFile, (Get-Date -Format 'yyyyMMddHHmmss')
-            Copy-Item -LiteralPath $openCodeConfigFile -Destination $backupPath -Force -ErrorAction Stop
-        }
-
+        # The rewrite below edits $config in memory only; the file is backed
+        # up and written after the depth and semantic checks pass.
         if ($moveSkillLast) {
             # Moving permission.skill last would otherwise lift the later
             # top-level restrictions for every skill. Replay those rules, in
@@ -14322,8 +14384,50 @@ function Install-AiSkills {
             $config.permission.skill | Add-Member -NotePropertyName $nameToAllow -NotePropertyValue 'allow' -Force
         }
 
+        # ConvertTo-Json -Depth N writes N levels below the root container, so
+        # -Depth 100 (the Windows PowerShell 5.1 maximum) round-trips at most
+        # 101 nested containers and silently stringifies anything deeper.
+        # Refuse such a config before the backup so the file stays untouched.
+        $maxJsonDepth = 101
+        $configDepth = Get-JsonObjectDepth -Value $config
+        if ($configDepth -gt $maxJsonDepth) {
+            throw "OpenCode config nests $configDepth levels deep, more than the $maxJsonDepth levels ConvertTo-Json can write without loss; leaving it unchanged: $openCodeConfigFile"
+        }
+        $newText = $config | ConvertTo-Json -Depth 100
+
+        # Verify the rewrite as OpenCode will read it back (JSON.parse key
+        # order, where canonical array-index keys such as '123' run before
+        # '*'): every original pattern that is not being allowed keeps its
+        # effective action, and every requested skill ends up allowed.
+        # Replaying a numeric rule after an allow wildcard could otherwise
+        # silently lift its restriction.
+        $afterRules = & $flattenSkillRules ($newText | ConvertFrom-Json).permission
+        foreach ($pattern in $probePatterns) {
+            if ($candidateNames -icontains $pattern) { continue }
+            $beforeAction = & $evalFlattened $beforeRules $pattern
+            $afterAction = & $evalFlattened $afterRules $pattern
+            if ($beforeAction -ine $afterAction) {
+                throw "Updating OpenCode skill permissions would change the effective action for rule '$pattern' from '$beforeAction' to '$afterAction' (OpenCode evaluates numeric keys first); leaving the config unchanged: $openCodeConfigFile"
+            }
+        }
+        foreach ($candidate in $candidateNames) {
+            $afterAction = & $evalFlattened $afterRules $candidate
+            if ($afterAction -ine 'allow') {
+                throw "Updating OpenCode skill permissions would leave skill '$candidate' at '$afterAction' instead of 'allow'; leaving the config unchanged: $openCodeConfigFile"
+            }
+        }
+
+        # Back up the previous file before rewriting. ConvertTo-Json cannot
+        # round-trip JSONC comments, so the backup is kept (with a warning) when
+        # comments are present and discarded when the file had none.
+        $backupPath = $null
+        if ($configExisted) {
+            $backupPath = '{0}.backup-{1}' -f $openCodeConfigFile, (Get-Date -Format 'yyyyMMddHHmmss')
+            Copy-Item -LiteralPath $openCodeConfigFile -Destination $backupPath -Force -ErrorAction Stop
+        }
+
         Write-Verbose "Writing updated OpenCode config: $openCodeConfigFile"
-        [IO.File]::WriteAllText($openCodeConfigFile, ($config | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($openCodeConfigFile, $newText, [Text.UTF8Encoding]::new($false))
 
         if ($jsoncInfo -and $jsoncInfo.CommentsRemoved) {
             if ($backupPath) {
