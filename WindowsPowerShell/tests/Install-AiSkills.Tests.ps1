@@ -1017,6 +1017,12 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external helper scheme-less authority'; External = $true; Url = 'https:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'internal nested helper scheme-less authority'; External = $false; Url = 'https::https:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external nested helper scheme-less authority'; External = $true; Url = 'https::https:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal digit-initial helper'; External = $false; Url = '3git::https://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal digit-initial scheme'; External = $false; Url = '3git://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal digit-initial helper scheme-less authority'; External = $false; Url = '3git:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external digit-initial helper'; External = $true; Url = '3git::https://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external digit-initial scheme'; External = $true; Url = '3git://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external digit-initial helper scheme-less authority'; External = $true; Url = '3git:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo

@@ -13330,13 +13330,14 @@ function Install-AiSkills {
         $Url = $Url.Trim()
         # An explicit Git remote helper can wrap a URL (https::https://...)
         # or a bare address (https::host/repo), even without user info.
+        # Git accepts helper and scheme names that start with a digit.
         $helper = $null
-        while ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)::') {
+        while ($Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)::') {
             $helper = $Matches[1].ToLowerInvariant()
             $Url = $Url.Substring($Matches[0].Length).TrimStart()
         }
         # Only a leading scheme identifies a URL: an SCP path may contain ://.
-        if ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)://') {
+        if ($Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://') {
             $scheme = $Matches[1].ToLowerInvariant()
             # file:// is checked too: Git logs a file://user:secret@host
             # authority verbatim. file:///C:/dir@x has an empty authority.
