@@ -24,8 +24,9 @@ only). Start one with the task as its first message:
 
     hc run --bg --name <n> --cwd <dir> <harness>-<role> "<task>"
 
-If they are missing or stale, run the installer from this skill's folder
-(it only writes templates for harnesses installed on that machine):
+If they are missing or stale, run the installer from this skill's folder. It
+writes templates only for harnesses installed on that machine, and updates or
+removes only templates it marked as its own; rerunning it is safe:
 
 - Windows: `scripts/Install-HerdrTemplates.ps1` (Windows PowerShell)
 - Linux/macOS: `sh scripts/install-herdr-templates.sh`
@@ -51,7 +52,8 @@ stays false, `hc read <n>` and handle what is on screen:
 - Popups that are not questions about the task (release notes, recaps):
   dismiss with `esc`.
 - Task text left unsubmitted in the input box: `hc keys <n> enter`.
-- Anything else (tool permissions, logins, payments, questions): ask the user.
+- Anything else (tool permissions, Claude's bypass-mode confirmation, logins,
+  payments, questions): ask the user.
 
 Herdr does not resend the first message after a prompt. Send it yourself:
 the template body (the template file below its header, in
@@ -80,8 +82,10 @@ steered.
    `<harness>-review`), run the test suite, and report keep / follow-up /
    revert per commit. Revert or amend only with the user's approval.
 
-On Windows PowerShell 5.1, keep double quotes out of task text (they are
-mangled in native arguments); for long tasks pass `(Get-Content -Raw f).Trim()`.
+On Windows PowerShell 5.1, keep double quotes out of task text, including text
+read from a file (they are mangled in native arguments). For long tasks pass
+`(Get-Content -Raw -Encoding UTF8 f).Trim()`; without `-Encoding UTF8`, 5.1
+reads the file as ANSI and mangles non-ASCII text.
 
 ## 5. Maintenance
 

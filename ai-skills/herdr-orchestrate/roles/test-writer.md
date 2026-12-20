@@ -12,5 +12,7 @@ Add or fix tests for what the task names.
 - Run the tests you touch; commit only passing tests, unless the task asks for
   a failing test that documents a bug.
 - Commit as the task says, one logical change per commit. Never push.
+- Do not change this machine or outside services, and do not start other
+  agents or subagents unless the task allows it.
 - When finished, reply with a short summary of your commits and any bugs found,
   then stop.

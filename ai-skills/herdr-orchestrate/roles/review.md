@@ -11,4 +11,3 @@ Review what the task names.
 - Check claims about library, tool or platform behavior against docs or the
   web rather than memory.
 - Say briefly what you checked and found sound.
-- Do not start other agents or subagents unless the task allows it.
