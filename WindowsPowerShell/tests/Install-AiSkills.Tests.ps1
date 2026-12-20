@@ -1103,7 +1103,10 @@ Describe 'Install-AiSkills' {
             Should -Match ("(?m)^commit=" + @(& git -C $clone rev-parse HEAD)[0] + '$')
 
         # Simulate a branch switch interrupted after reset but before the marker write.
-        $null = & git -C $clone fetch -q --depth 1 origin feature 2>&1
+        # The local fixture does not advertise filtering. Avoid its stderr
+        # warning becoming a terminating error under Windows PowerShell Stop.
+        $null = & git -C $clone fetch -q --no-filter --depth 1 origin feature 2>&1
+        $LASTEXITCODE | Should -Be 0
         $null = & git -C $clone reset -q --hard FETCH_HEAD 2>&1
         Get-Content -LiteralPath (Join-Path $clone 'ai-skills\deep-research\SKILL.md') | Should -Be '# deep-research feature'
         Move-Item -LiteralPath $repo -Destination "$repo-offline"
