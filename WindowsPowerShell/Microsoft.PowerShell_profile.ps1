@@ -6441,6 +6441,59 @@ function Reset-MacAddress {
     }
 }
 
+function Invoke-ImageConversion {
+    <#
+.SYNOPSIS
+    Converts one JPEG or JXL file and removes the source after publishing the result.
+.DESCRIPTION
+    Takes a full filesystem path. Never replaces an existing destination.
+    The script block also runs independently in a background job.
+.OUTPUTS
+    A status object with the source path and any error message.
+#>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Source
+    )
+
+    try {
+        # Resolve once so PowerShell and .NET operate on the same file.
+        $Source = (Get-Item -LiteralPath $Source -ErrorAction Stop).FullName
+        $extension = switch ([IO.Path]::GetExtension($Source)) {
+            '.jpg'  { '.jxl' }
+            '.jpeg' { '.jxl' }
+            '.jxl'  { '.jpg' }
+            default { throw "Unsupported image extension: $Source" }
+        }
+        $destination = [IO.Path]::ChangeExtension($Source, $extension)
+        if (-not $PSCmdlet.ShouldProcess($Source, "Convert to $destination and delete original")) { return }
+        if (Test-Path -LiteralPath $destination -ErrorAction Stop) {
+            throw "Destination already exists: $destination"
+        }
+
+        # Keep the format suffix for ImageMagick. Move without overwrite so
+        # concurrent jobs for photo.jpg and photo.jpeg cannot clobber each other.
+        $temp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Source), ([guid]::NewGuid().ToString() + $extension))
+        try {
+            $null = & magick.exe $Source $temp
+            if ($LASTEXITCODE -ne 0) { throw "ImageMagick exited with code $LASTEXITCODE" }
+            if (-not [IO.File]::Exists($temp) -or [IO.FileInfo]::new($temp).Length -eq 0) {
+                throw 'ImageMagick produced no image.'
+            }
+            [IO.File]::Move($temp, $destination)
+        }
+        finally {
+            [IO.File]::Delete($temp)
+        }
+        Remove-Item -LiteralPath $Source -ErrorAction Stop -Confirm:$false
+        [PSCustomObject]@{ Status = 'Success'; Path = $Source }
+    }
+    catch {
+        [PSCustomObject]@{ Status = 'Error'; Path = $Source; Message = $_.Exception.Message }
+    }
+}
+
 function Convert-JpgToJxl {
     <#
 .SYNOPSIS
@@ -6461,18 +6514,20 @@ function Convert-JpgToJxl {
     Author: jjw(@thejjw)
     Last Edit: 2025-06
     - Compatible with Windows PowerShell and PowerShell Core.
+    - Existing destinations are preserved and the source is skipped.
     - Requires ImageMagick (magick.exe) in PATH.
     - Deletes .jpg/.jpeg only on successful conversion.
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [string]$Path = ".",
+        [ValidateRange(1, 2147483647)]
         [int]$ThrottleLimit = 4
     )
 
     # Collect both extensions explicitly; WinPS 5.1's -Filter does not
     # accept comma-separated values or -Include reliably with -Recurse.
-    $images = @(Get-ChildItem -Path $Path -Filter *.jpg -Recurse -File) + @(Get-ChildItem -Path $Path -Filter *.jpeg -Recurse -File)
+    $images = @(Get-ChildItem -LiteralPath $Path -Filter *.jpg -Recurse -File) + @(Get-ChildItem -LiteralPath $Path -Filter *.jpeg -Recurse -File)
     $total = $images.Count
     if ($total -eq 0) {
         Write-Host "No .jpg or .jpeg files found in $Path"
@@ -6482,28 +6537,13 @@ function Convert-JpgToJxl {
     $jobs = @()
 
     foreach ($image in $images) {
+        if (-not $PSCmdlet.ShouldProcess($image.FullName, 'Convert to JXL and delete original')) { continue }
         # Throttle by polling running-job count; WinPS 5.1 lacks the
         # -ThrottleLimit parameter available in pwsh's Start-Job.
-        while (@(Get-Job -State "Running").Count -ge $ThrottleLimit) {
+        while (@($jobs | Where-Object { $_.State -in 'Running', 'NotStarted' }).Count -ge $ThrottleLimit) {
             Start-Sleep -Milliseconds 200
         }
-        $jobs += Start-Job -ArgumentList $image.FullName -ScriptBlock {
-            param($imgPath)
-            $jxlPath = $imgPath -replace '\.(jpg|jpeg)$', '.jxl'
-            try {
-                & magick.exe $imgPath $jxlPath
-                if (Test-Path $jxlPath) {
-                    Remove-Item $imgPath -Verbose
-                    [PSCustomObject]@{Status = "Success"; Path = $imgPath }
-                }
-                else {
-                    [PSCustomObject]@{Status = "Fail"; Path = $imgPath }
-                }
-            }
-            catch {
-                [PSCustomObject]@{Status = "Error"; Path = $imgPath; Message = $_ }
-            }
-        }
+        $jobs += Start-Job -ArgumentList $image.FullName -ScriptBlock ${function:Invoke-ImageConversion}
     }
 
     # Drain jobs as they complete rather than Wait-Job on the full array,
@@ -6511,7 +6551,7 @@ function Convert-JpgToJxl {
     $completed = 0
     while ($jobs.Count -gt 0) {
         $finishedJobs = Wait-Job -Job $jobs -Any
-        $results = Receive-Job -Job $finishedJobs -AutoRemoveJob
+        $results = Receive-Job -Job $finishedJobs -Wait -AutoRemoveJob
         $jobs = @($jobs | Where-Object { $finishedJobs.Id -notcontains $_.Id })
         foreach ($result in $results) {
             $completed++
@@ -6519,9 +6559,6 @@ function Convert-JpgToJxl {
             $elapsed = (Get-Date) - $startTime
             if ($result.Status -eq "Success") {
                 Write-Host ("[{0}] Converted [{1}] ({2}/{3}, {4}%) ({5} sec elapsed)" -f (Get-Date), $result.Path, $completed, $total, $pct, [math]::Round($elapsed.TotalSeconds, 2))
-            }
-            elseif ($result.Status -eq "Fail") {
-                Write-Warning "Conversion failed for $($result.Path)"
             }
             elseif ($result.Status -eq "Error") {
                 Write-Warning "Error converting $($result.Path): $($result.Message)"
@@ -6532,7 +6569,7 @@ function Convert-JpgToJxl {
 
     $endTime = Get-Date
     $elapsedTime = $endTime - $startTime
-    Write-Host "The script took $($elapsedTime.TotalSeconds) seconds to convert $total images."
+    Write-Host "The script took $($elapsedTime.TotalSeconds) seconds for $total candidate images."
 }
 
 # Sequential variant kept for systems where background jobs are unavailable
@@ -6555,14 +6592,15 @@ function Convert-JpgToJxl-Sequential {
     Author: jjw(@thejjw)
     Last Edit: 2025-06
     - Compatible with Windows PowerShell and PowerShell Core.
+    - Existing destinations are preserved and the source is skipped.
     - Requires ImageMagick (magick.exe) in PATH.
     - Deletes .jpg/.jpeg only on successful conversion.
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [string]$Path = "."
     )
-    $images = @(Get-ChildItem -Path $Path -Filter *.jpg -Recurse -File) + @(Get-ChildItem -Path $Path -Filter *.jpeg -Recurse -File)
+    $images = @(Get-ChildItem -LiteralPath $Path -Filter *.jpg -Recurse -File) + @(Get-ChildItem -LiteralPath $Path -Filter *.jpeg -Recurse -File)
     $total = $images.Count
     if ($total -eq 0) {
         Write-Host "No .jpg or .jpeg files found in $Path"
@@ -6571,32 +6609,21 @@ function Convert-JpgToJxl-Sequential {
     $startTime = Get-Date
     $i = 0
     foreach ($image in $images) {
-        $jxlPath = $image.FullName -replace '\.(jpg|jpeg)$', '.jxl'
-        try {
-            & magick.exe $image.FullName $jxlPath
-            if (Test-Path $jxlPath) {
-                Remove-Item $image.FullName -Verbose
-            }
-            else {
-                Write-Warning "Conversion failed for $($image.FullName)"
-            }
-        }
-        catch {
-            Write-Warning "Error converting $($image.FullName): $_"
+        if (-not $PSCmdlet.ShouldProcess($image.FullName, 'Convert to JXL and delete original')) { continue }
+        $result = Invoke-ImageConversion -Source $image.FullName -Confirm:$false
+        if ($result.Status -eq 'Error') {
+            Write-Warning "Error converting $($result.Path): $($result.Message)"
         }
         $i++
         $pct = [math]::Round($i * 100 / $total, 2)
         $elapsed = (Get-Date) - $startTime
-        Write-Host ("[{0}] Converted {1} of {2} images ({3}%) ({4} sec elapsed)" -f (Get-Date), $i, $total, $pct, [math]::Round($elapsed.TotalSeconds, 2))
+        Write-Host ("[{0}] Processed {1} of {2} images ({3}%) ({4} sec elapsed)" -f (Get-Date), $i, $total, $pct, [math]::Round($elapsed.TotalSeconds, 2))
     }
     $endTime = Get-Date
     $elapsedTime = $endTime - $startTime
-    Write-Host "The script took $($elapsedTime.TotalSeconds) seconds to convert $total images."
+    Write-Host "The script took $($elapsedTime.TotalSeconds) seconds for $total candidate images."
 }
 
-# Reverse conversion utility -- kept separate from the jpg-to-jxl functions
-# because the output extension logic and error semantics differ enough that
-# merging them would add branching complexity for little benefit.
 function Convert-JxlToJpg {
     <#
 .SYNOPSIS
@@ -6615,14 +6642,15 @@ function Convert-JxlToJpg {
     Author: jjw(@thejjw)
     Last Edit: 2025-06
     - Compatible with Windows PowerShell and PowerShell Core.
+    - Existing destinations are preserved and the source is skipped.
     - Requires ImageMagick (magick.exe) in PATH.
     - Deletes .jxl only on successful conversion.
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [string]$Path = "."
     )
-    $images = Get-ChildItem -Path $Path -Filter *.jxl -Recurse -File
+    $images = @(Get-ChildItem -LiteralPath $Path -Filter *.jxl -Recurse -File)
     $total = $images.Count
     if ($total -eq 0) {
         Write-Host "No .jxl files found in $Path"
@@ -6631,27 +6659,19 @@ function Convert-JxlToJpg {
     $startTime = Get-Date
     $i = 0
     foreach ($image in $images) {
-        $jpgPath = $image.FullName -replace '\.jxl$', '.jpg'
-        try {
-            & magick.exe $image.FullName $jpgPath
-            if (Test-Path $jpgPath) {
-                Remove-Item $image.FullName -Verbose
-            }
-            else {
-                Write-Warning "Conversion failed for $($image.FullName)"
-            }
-        }
-        catch {
-            Write-Warning "Error converting $($image.FullName): $_"
+        if (-not $PSCmdlet.ShouldProcess($image.FullName, 'Convert to JPG and delete original')) { continue }
+        $result = Invoke-ImageConversion -Source $image.FullName -Confirm:$false
+        if ($result.Status -eq 'Error') {
+            Write-Warning "Error converting $($result.Path): $($result.Message)"
         }
         $i++
         $pct = [math]::Round($i * 100 / $total, 2)
         $elapsed = (Get-Date) - $startTime
-        Write-Host ("[{0}] Converted {1} of {2} images ({3}%) ({4} sec elapsed)" -f (Get-Date), $i, $total, $pct, [math]::Round($elapsed.TotalSeconds, 2))
+        Write-Host ("[{0}] Processed {1} of {2} images ({3}%) ({4} sec elapsed)" -f (Get-Date), $i, $total, $pct, [math]::Round($elapsed.TotalSeconds, 2))
     }
     $endTime = Get-Date
     $elapsedTime = $endTime - $startTime
-    Write-Host "The script took $($elapsedTime.TotalSeconds) seconds to convert $total images."
+    Write-Host "The script took $($elapsedTime.TotalSeconds) seconds for $total candidate images."
 }
 
 function Split-Image {
