@@ -901,6 +901,11 @@ Describe 'Install-AiSkills' {
         @{ Label = 'internal HTTP token'; External = $false; Url = 'http://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
         @{ Label = 'external FTP token'; External = $true; Url = 'ftp://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
         @{ Label = 'external FTPS token'; External = $true; Url = 'ftps://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
+        @{ Label = 'internal query access_token'; External = $false; Url = 'https://example.invalid/org/repo.git?access_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'external query access_token'; External = $true; Url = 'https://example.invalid/org/repo.git?access_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'external query private_token'; External = $true; Url = 'https://example.invalid/org/repo.git?private_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper without inner scheme'; External = $false; Url = 'https::dummytoken@example.invalid/org/repo.git'; Secret = 'dummytoken' }
+        @{ Label = 'external unknown scheme token'; External = $true; Url = 'persistent-https://dummytoken@example.invalid/org/repo.git'; Secret = 'dummytoken' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -929,8 +934,29 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Get-TestCacheRoot) | Should -BeFalse
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills') | Should -BeFalse
         foreach ($file in @(Get-ChildItem -LiteralPath $env:USERPROFILE -Recurse -File -Force -ErrorAction SilentlyContinue)) {
-            [IO.File]::ReadAllText($file.FullName) | Should -Not -Match $Secret
+            $content = [IO.File]::ReadAllText($file.FullName)
+            $content | Should -Not -Match $Secret
+            $content | Should -Not -Match 'example\.invalid'
         }
+    }
+
+    It 'still accepts <Label> RepoUrl user names without a password' -TestCases @(
+        @{ Label = 'ssh'; Url = 'ssh://git@example.invalid/org/repo.git' }
+        @{ Label = 'SCP-style'; Url = 'git@example.invalid:org/repo.git' }
+        @{ Label = 'ssh helper'; Url = 'ssh::git@example.invalid:org/repo.git' }
+        @{ Label = 'file'; Url = 'file:///C:/repos/repo.git?x=1' }
+        @{ Label = 'drive path'; Url = 'C:\repos\repo.git' }
+    ) {
+        param($Label, $Url)
+        $assertAst = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'), [ref]$null, [ref]$null
+        ).Find({
+                param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                    $node.Name -eq 'Assert-SafeRepoUrl'
+            }, $true)
+        . ([scriptblock]::Create($assertAst.Extent.Text))
+        { Assert-SafeRepoUrl -Url $Url -Label 'Test' } | Should -Not -Throw
     }
 
     It 'keeps a healthy installation when stale backup cleanup fails' {

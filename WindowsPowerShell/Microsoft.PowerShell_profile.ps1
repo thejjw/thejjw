@@ -13309,10 +13309,11 @@ function Install-AiSkills {
     }
 
     # Rejects a Git remote URL that embeds credentials, so they are never
-    # logged, cloned, or persisted in cache markers and receipts. HTTP(S) and
-    # FTP(S) URLs may carry no user info at all (user:pass or a bare token);
-    # SSH and git URLs may name a user (ssh://git@host, git@host:org/repo) but
-    # not a password. The error message never echoes the URL.
+    # logged, cloned, or persisted in cache markers and receipts. Any
+    # scheme:// URL other than file:// may carry no query string (tokens such
+    # as ?access_token=...). SSH and git URLs may name a user (ssh://git@host,
+    # git@host:org/repo) but not a password; every other scheme, known or not,
+    # may carry no user info at all. The error message never echoes the URL.
     function Assert-SafeRepoUrl {
         param(
             [AllowEmptyString()]
@@ -13325,39 +13326,58 @@ function Install-AiSkills {
         if ([string]::IsNullOrEmpty($Url)) { return }
         $scheme = $null
         $userInfo = $null
-        # An explicit Git remote helper can wrap a URL (https::https://...).
+        $hasCredentials = $false
+        $Url = $Url.Trim()
+        # An explicit Git remote helper can wrap a URL (https::https://...)
+        # or a bare address (https::token@host/repo). Strip it only when a
+        # scheme:// or user@ follows, so a drive path (C:\...) or an IPv6
+        # literal ([::1]:...) is never mistaken for one.
+        $helper = $null
+        if ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)::(?=[A-Za-z][A-Za-z0-9+.-]*://|[^/\\]+@)') {
+            $helper = $Matches[1].ToLowerInvariant()
+            $Url = $Url.Substring($Matches[0].Length)
+        }
         # Only a leading scheme identifies a URL: an SCP path may contain ://.
-        $Url = $Url.Trim() -replace '^[A-Za-z][A-Za-z0-9+.-]*::(?=[A-Za-z][A-Za-z0-9+.-]*://)', ''
-        if ($Url -match '^[A-Za-z][A-Za-z0-9+.-]*://') {
-            $uri = $null
-            if ([System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$uri)) {
-                $scheme = $uri.Scheme.ToLowerInvariant()
-                $userInfo = $uri.UserInfo
+        if ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)://') {
+            $scheme = $Matches[1].ToLowerInvariant()
+            if ($scheme -ne 'file') {
+                $uri = $null
+                $parsed = [System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$uri)
+                # Any query may carry a token; check the raw text too, so an
+                # unparseable URL cannot slip past.
+                if (($parsed -and $uri.Query) -or ($Url -split '#', 2)[0].Contains('?')) {
+                    $hasCredentials = $true
+                }
+                if ($parsed) { $userInfo = $uri.UserInfo }
+                if (-not $userInfo -and $Url -match '^[^:]+://([^/?#]*)@') {
+                    # Unparsed or unknown scheme: use the raw authority text.
+                    $userInfo = $Matches[1]
+                }
             }
-            elseif ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)@') {
-                # Unparseable URL: fall back to the raw authority text.
-                $scheme = $Matches[1].ToLowerInvariant()
-                $userInfo = $Matches[2]
-            }
+        }
+        elseif ($helper -and $Url -match '^([^/\\]+)@') {
+            # A helper address without '://' carries the helper's scheme.
+            $scheme = $helper
+            $userInfo = $Matches[1]
         }
         elseif ($Url -match '^([^/\\]+)@[^/\\]*:') {
             # Git treats user@host:path (no '://') as SCP-style SSH.
             $scheme = 'ssh'
             $userInfo = $Matches[1]
         }
-        if (-not $userInfo) { return }
-        $hasCredentials = if ($scheme -in @('http', 'https', 'ftp', 'ftps')) {
-            $true
-        }
-        elseif ($scheme -in @('ssh', 'git', 'git+ssh', 'ssh+git')) {
-            # Uri.UserInfo retains escaped delimiters such as %3A.
-            $userInfo -match ':|%3a'
-        }
-        else {
-            $false
+        if ($userInfo) {
+            if ($scheme -in @('ssh', 'git', 'git+ssh', 'ssh+git')) {
+                # A user name is fine; Uri.UserInfo retains escaped
+                # delimiters such as %3A, so check both forms.
+                if ($userInfo -match ':|%3a') { $hasCredentials = $true }
+            }
+            else {
+                # HTTP(S), FTP(S) and unknown or custom helper schemes.
+                $hasCredentials = $true
+            }
         }
         if ($hasCredentials) {
-            throw "$Label RepoUrl embeds credentials, which would be logged and stored in cache markers and receipts. Remove them from the URL and configure a Git credential helper instead."
+            throw "$Label RepoUrl embeds credentials or a query string, which would be logged and stored in cache markers and receipts. Remove them from the URL and configure a Git credential helper instead."
         }
     }
 
