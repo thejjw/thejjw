@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Arca Live Arcacon Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.2
+// @version      1.0.3
 // @description  Download an Arcacon series as a ZIP from posts, comments or its store page.
 // @author       thejjw
 // @match        https://arca.live/b/*
@@ -188,7 +188,43 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     return;
   }
 
+  const ROW = 'arcacon-zip-row';
   const buttons = new Map();
+
+  // Arca clips collapsed messages at 8rem, so comment buttons live in a row after the message.
+  function commentRow(message) {
+    let row = message.nextElementSibling;
+    if (!row?.classList.contains(ROW)) {
+      row = document.createElement('div');
+      row.className = ROW;
+      row.style.cssText = 'position:relative;height:1.75rem';
+      message.after(row);
+    }
+    return row;
+  }
+
+  // Centers each comment button under its icon, shifting right only to avoid overlap.
+  function align() {
+    const rows = new Map();
+    for (const [icon, { button, message }] of buttons) {
+      if (!message || !button.isConnected) continue;
+      const box = icon.getBoundingClientRect();
+      const list = rows.get(button.parentElement) || [];
+      list.push({ button, center: box.left + box.width / 2 });
+      rows.set(button.parentElement, list);
+    }
+    for (const [row, list] of rows) {
+      const rowBox = row.getBoundingClientRect();
+      let edge = 0;
+      for (const { button, center } of list.sort((a, b) => a.center - b.center)) {
+        const width = button.offsetWidth;
+        const left = Math.max(edge, Math.min(rowBox.width - width, center - rowBox.left - width / 2));
+        button.style.left = left + 'px';
+        edge = left + width + 4;
+      }
+    }
+  }
+
   function scan() {
     const stale = new Set(buttons.keys());
     const tails = new Map();
@@ -196,31 +232,35 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
       const store = icon.dataset.storeId;
       if (!/^\d+$/.test(store || icon.dataset.id)) continue;
       const path = store ? '/e/' + store : '/api/emoticon/shop/' + icon.dataset.id;
-      // Arca clips collapsed messages at 8rem. Keep ZIP controls inside the comment but outside that box.
       const message = icon.closest('.comment-item .content > .message');
-      const anchor = message || icon.closest('.emoticon-wrapper') || icon.closest('a') || icon;
-      const after = tails.get(anchor) || anchor;
       let entry = buttons.get(icon);
       if (entry?.path !== path || entry.message !== message) {
         entry?.button.remove();
         const button = createButton(path);
-        if (message) {
-          button.style.display = 'inline-block';
-          button.style.margin = '0 0 .5rem .5rem';
-        }
+        if (message) Object.assign(button.style, { position: 'absolute', top: '0', margin: '0' });
         entry = { path, button, message };
         buttons.set(icon, entry);
       }
-      if (after.nextElementSibling !== entry.button) {
-        after.after(entry.button);
+      if (message) {
+        const row = commentRow(message);
+        if (entry.button.parentElement !== row) row.append(entry.button);
+      } else {
+        // Article icons: stack buttons directly after the icon's wrapper.
+        const anchor = icon.closest('.emoticon-wrapper') || icon.closest('a') || icon;
+        const after = tails.get(anchor) || anchor;
+        if (after.nextElementSibling !== entry.button) after.after(entry.button);
+        tails.set(anchor, entry.button);
       }
-      tails.set(anchor, entry.button);
       stale.delete(icon);
     }
     for (const icon of stale) {
       buttons.get(icon).button.remove();
       buttons.delete(icon);
     }
+    for (const row of document.querySelectorAll('.' + ROW)) {
+      if (!row.children.length) row.remove();
+    }
+    align();
   }
 
   const article = document.querySelector('.article-wrapper');
@@ -228,11 +268,16 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
   scan();
   let scheduled = false;
   new MutationObserver(records => {
-    if (scheduled || records.every(record => record.target.classList.contains(BUTTON))) return;
+    if (scheduled || records.every(record => record.target.closest('.' + ROW + ', .' + BUTTON))) return;
     scheduled = true;
     requestAnimationFrame(() => {
       scheduled = false;
       scan();
     });
   }).observe(article, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-id', 'data-store-id'] });
+  // Icon positions change with layout width and horizontal scrolling of combo icons.
+  addEventListener('resize', align, { passive: true });
+  document.addEventListener('scroll', event => {
+    if (event.target.classList?.contains('combo_emoticon-wrapper')) align();
+  }, { capture: true, passive: true });
 })();
