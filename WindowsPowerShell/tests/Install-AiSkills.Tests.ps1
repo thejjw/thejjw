@@ -162,7 +162,7 @@ Describe 'Install-AiSkills' {
                 }
                 @($indices | Sort-Object { [uint64]$_.Name }) + $others
             }
-            $action = $null
+            $action = 'ask'
             foreach ($prop in (& $jsOrder $Permission)) {
                 if ('skill' -notmatch (& $toRegex $prop.Name)) { continue }
                 if ($prop.Value -is [string]) { $action = $prop.Value; continue }
@@ -1718,6 +1718,33 @@ Describe 'Install-AiSkills' {
 
         { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw "*effective action for rule '123'*"
 
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'preserves array-index boundaries when an optional inner wildcard forces replay' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        # Only the two canonical indices run before '*', despite file order.
+        $text = '{"permission":{"skill":{"*":"allow","0":"deny","4294967294":"deny","01":"deny","4294967295":"deny"},"s*":{"deep-research *":"ask"}}}'
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+        $before = (ConvertFrom-Json $text).permission
+        Get-EffectiveSkillAction -Permission $before -Name 'deep-research' | Should -Be 'ask'
+        $expected = @{ '0' = 'allow'; '4294967294' = 'allow'; '01' = 'deny'; '4294967295' = 'deny'; 'deep-research extra' = 'ask' }
+        foreach ($name in $expected.Keys) {
+            Get-EffectiveSkillAction -Permission $before -Name $name | Should -Be $expected[$name]
+        }
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $after = (ConvertFrom-Json ([IO.File]::ReadAllText($configPath))).permission
+        foreach ($name in $expected.Keys) {
+            Get-EffectiveSkillAction -Permission $after -Name $name | Should -Be $expected[$name]
+        }
+        Get-EffectiveSkillAction -Permission $after -Name 'deep-research' | Should -Be 'allow'
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
