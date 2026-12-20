@@ -669,15 +669,62 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $base -Force
         Push-Location -LiteralPath $base
         try {
-            Install-AiSkills -RepoUrl $repo -Branch main -CacheDir 'relcache'
-            Install-AiSkills -RepoUrl $repo -Branch main -CacheDir 'relcache'
+            $env:CODEX_HOME = 'relative-codex'
+            Install-AiSkills -RepoUrl $repo -Branch main -CacheDir 'rel[1]'
+            Install-AiSkills -RepoUrl $repo -Branch main -CacheDir 'rel[1]'
         }
         finally {
             Pop-Location
         }
 
-        Test-Path -LiteralPath (Join-Path $base 'relcache\thejjw\.git\aiskills-cache-owner') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $base 'rel[1]\thejjw\.git\aiskills-cache-owner') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $base 'relative-codex\skills\polish-document\.aiskills-receipt.json') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+    }
+
+    It 'cleans staging if the old cache cannot be moved aside' {
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        $root = Get-TestCacheRoot
+        $file = Join-Path $root 'thejjw\ai-skills\deep-research\SKILL.md'
+        $lock = [IO.File]::OpenRead($file)
+        try {
+            { Install-AiSkills -RepoUrl (New-FixtureCopy) -Branch main } | Should -Throw
+        }
+        finally {
+            $lock.Dispose()
+        }
+        Get-Content -LiteralPath $file | Should -Be '# deep-research'
+        @(Get-ChildItem -LiteralPath $root -Force).Name | Should -Be 'thejjw'
+    }
+
+    It 'refuses a damaged cache when Git discovers the parent checkout' {
+        $root = New-FixtureCopy
+        $gitDir = Join-Path $root 'thejjw\.git'
+        $null = New-Item -ItemType Directory -Path $gitDir -Force
+        Set-Content -LiteralPath (Join-Path $gitDir 'aiskills-cache-owner') -Value @(
+            'Install-AiSkills cache clone'
+            "repoUrl=$script:fixtureRepo"
+            'branch=main'
+        )
+
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -CacheDir $root } | Should -Throw '*unexpected Git work tree*'
+    }
+
+    It 'installs only external skills when all internal selections are empty' {
+        $_AiSkillsInternal = $_AiSkillsInternal.Clone()
+        $_AiSkillsInternal.OpenCodeClaudeSkills = @()
+        $_AiSkillsInternal.AntigravitySharedSkills = @()
+        $_AiSkillsInternal.AntigravityCliOnlySkills = @()
+        $_AiSkillsInternal.CodexSkills = @()
+        $_AiSkillsInternal.ExternalSources = @(
+            @{ Name = 'empty'; RepoUrl = $script:rootRepo; Branch = 'main'; Skills = @() }
+            @{ Name = 'external'; RepoUrl = $script:rootRepo; Branch = 'main'; Skills = @('root-skill') }
+        )
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        Test-Path -LiteralPath (Join-Path (Get-TestCacheRoot) 'thejjw') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path (Get-TestCacheRoot) 'empty') | Should -BeFalse
+        Get-Content -LiteralPath (Join-Path $env:CODEX_HOME 'skills\root-skill\SKILL.md') | Should -Be '# root-skill'
     }
 
     It 'warns but does not fail when an external source is unreachable' {
@@ -800,6 +847,8 @@ Describe 'Install-AiSkills' {
         @{ Label = 'a/b'; Names = @('a/b') }
         @{ Label = 'a\b'; Names = @('a\b') }
         @{ Label = 'empty'; Names = @('') }
+        @{ Label = 'device'; Names = @('NUL.txt') }
+        @{ Label = 'port'; Names = @('com1') }
     ) {
         param($Label, $Names)
         $_AiSkillsInternal.ExternalSources = @(
@@ -826,6 +875,9 @@ Describe 'Install-AiSkills' {
         $null = & git -C $checkout -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false commit -m 'local work' 2>&1
         Set-Content -LiteralPath (Join-Path $checkout 'precious.txt') -Value 'untracked work'
 
+        { Install-AiSkills -RepoUrl $repo -Branch main -CacheDir $cacheDir } | Should -Throw '*Refusing to modify*'
+
+        Set-Content -LiteralPath (Join-Path $checkout '.git\aiskills-cache-owner') -Value 'unrelated file'
         { Install-AiSkills -RepoUrl $repo -Branch main -CacheDir $cacheDir } | Should -Throw '*Refusing to modify*'
 
         Get-Content -LiteralPath (Join-Path $checkout 'local-work.txt') | Should -Be 'committed work'

@@ -13172,8 +13172,8 @@ function Install-AiSkills {
     OpenCode, Claude Code, Antigravity App/IDE, Antigravity CLI, and Codex.
     Clones are cached under %TEMP% by default; each cache clone carries an
     ownership marker in its .git directory, and a directory without it is never
-    deleted, reset, or cleaned. When the remote is unreachable, an existing
-    cache is reused with a warning. Each installed skill directory carries a
+    deleted, reset, or cleaned. When the remote is unreachable, a matching
+    cache is reused with a warning. Each cached install writes a per-skill
     receipt (.aiskills-receipt.json) recording the source and Git tree hash,
     so repeat runs skip unchanged copies unless -Force is passed.
     An unavailable external source only warns and is skipped; it never fails
@@ -13195,8 +13195,8 @@ function Install-AiSkills {
 .PARAMETER CacheDir
     Directory used for cached shallow clones. Defaults to
     %TEMP%\Install-AiSkills\cache (or under $env:USERPROFILE\AppData\Local\Temp
-    when %TEMP% is outside $env:USERPROFILE). Existing subdirectories without
-    the Install-AiSkills ownership marker are refused, never replaced.
+    when %TEMP% is outside $env:USERPROFILE). Nonempty subdirectories without
+    a valid Install-AiSkills ownership marker are refused, never replaced.
 .EXAMPLE
     Install-AiSkills
 .EXAMPLE
@@ -13245,6 +13245,7 @@ function Install-AiSkills {
         }
     )
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+    $codexHome = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($codexHome)
     $codexSkillsDir = Join-Path $codexHome $_AiSkillsInternal.CodexSkillsPath
     $openCodeConfigDir = Join-Path $env:USERPROFILE $_AiSkillsInternal.OpenCodeConfigDir
     # Prefer an existing config (opencode.jsonc, then opencode.json); only fall
@@ -13390,22 +13391,28 @@ function Install-AiSkills {
         [IO.File]::WriteAllText((Join-Path $RepoDir $cacheMarkerRelPath), $text, [Text.UTF8Encoding]::new($false))
     }
 
-    # Returns $true when the owned cache's marker records the given branch.
-    function Test-CacheMarkerBranch {
-        param(
-            [Parameter(Mandatory = $true)]
-            [string]$RepoDir,
-            [Parameter(Mandatory = $true)]
-            [string]$TargetBranch
-        )
+    # A marker filename alone is insufficient authority to reset or clean.
+    function Read-CacheMarker {
+        param([string]$RepoDir)
 
-        try {
-            $lines = [IO.File]::ReadAllLines((Join-Path $RepoDir $cacheMarkerRelPath))
+        if (-not (Test-Path -LiteralPath $RepoDir)) { return $null }
+        $marker = Join-Path $RepoDir $cacheMarkerRelPath
+        foreach ($path in @($RepoDir, (Join-Path $RepoDir '.git'), $marker)) {
+            if (-not (Test-Path -LiteralPath $path)) { break }
+            if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Refusing to modify linked cache path '$path'."
+            }
         }
-        catch {
-            return $false
+        if (Test-Path -LiteralPath $marker -PathType Leaf) {
+            $lines = [IO.File]::ReadAllLines($marker)
+            if ($lines.Count -eq 3 -and $lines[0] -ceq 'Install-AiSkills cache clone' -and
+                $lines[1] -cmatch '^repoUrl=.+' -and $lines[2] -cmatch '^branch=.+') {
+                return @{ RepoUrl = $lines[1].Substring(8); Branch = $lines[2].Substring(7) }
+            }
         }
-        return [bool]($lines | Where-Object { $_ -ceq "branch=$TargetBranch" })
+        if (@(Get-ChildItem -LiteralPath $RepoDir -Force -ErrorAction Stop).Count -gt 0) {
+            throw "Refusing to modify '$RepoDir': missing or invalid Install-AiSkills cache marker ($cacheMarkerRelPath). Choose another -CacheDir."
+        }
     }
 
     # Normalizes sparse-checkout paths to sorted unique forward-slash entries.
@@ -13498,21 +13505,21 @@ function Install-AiSkills {
             throw "No sparse skill paths specified for source '$Name'."
         }
 
-        $owned = Test-Path -LiteralPath (Join-Path $repoDir $cacheMarkerRelPath) -PathType Leaf
-        if ((Test-Path -LiteralPath $repoDir) -and -not $owned) {
-            # Only an empty directory may be adopted; anything else may be a
-            # user checkout that -CacheDir happens to point at.
-            if (@(Get-ChildItem -LiteralPath $repoDir -Force -ErrorAction Stop).Count -gt 0) {
-                throw "Refusing to modify '$repoDir': it lacks the Install-AiSkills cache marker ($cacheMarkerRelPath). Delete it or choose another -CacheDir."
-            }
-        }
+        $marker = Read-CacheMarker -RepoDir $repoDir
 
         # Owned cache whose origin matches: eligible for reuse or update.
         $reusable = $false
-        if ($EnableCache -and $owned) {
+        if ($EnableCache -and $marker -and $marker.RepoUrl -ceq $TargetRepoUrl) {
+            # A damaged .git can make Git discover a parent checkout instead.
+            # Check for an empty prefix without decoding a native absolute path.
+            $root = Invoke-GitCommand -Arguments @('-C', $repoDir, 'rev-parse', '--is-inside-work-tree', '--show-prefix')
+            if ($root.ExitCode -ne 0 -or $root.Output.Count -ne 2 -or
+                $root.Output[0] -cne 'true' -or $root.Output[1] -ne '') {
+                throw "Refusing to modify '$repoDir': unexpected Git work tree."
+            }
             $origin = Invoke-GitCommand -Arguments @('-C', $repoDir, 'config', '--get', 'remote.origin.url')
             $originUrl = if ($origin.ExitCode -eq 0 -and $origin.Output.Count -gt 0) { $origin.Output[0].Trim() } else { $null }
-            if ($originUrl -and ($originUrl -ieq $TargetRepoUrl)) {
+            if ($originUrl -and ($originUrl -ceq $TargetRepoUrl)) {
                 $reusable = $true
             }
             else {
@@ -13529,7 +13536,7 @@ function Install-AiSkills {
                 # Remote unreachable: keep the existing cache (only if it holds
                 # the requested branch) instead of attempting a clone that
                 # would fail the same way.
-                if ((Test-CacheMarkerBranch -RepoDir $repoDir -TargetBranch $TargetBranch) -and
+                if (($marker.Branch -ceq $TargetBranch) -and
                     (Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
                     Write-Warning "Could not reach $TargetRepoUrl for '$Name'; using the existing cached clone."
                     return $repoDir
@@ -13537,7 +13544,7 @@ function Install-AiSkills {
             }
             elseif ($localSha -ceq $remoteSha) {
                 if ((Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
-                    if (-not (Test-CacheMarkerBranch -RepoDir $repoDir -TargetBranch $TargetBranch)) {
+                    if ($marker.Branch -cne $TargetBranch) {
                         Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
                     }
                     Write-Host "[cache] Reused '$Name' at $($remoteSha.Substring(0, 7))."
@@ -13594,7 +13601,7 @@ function Install-AiSkills {
                 Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
             }
             if ($reusable -and
-                (Test-CacheMarkerBranch -RepoDir $repoDir -TargetBranch $TargetBranch) -and
+                ($marker.Branch -ceq $TargetBranch) -and
                 (Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
                 Write-Warning "Could not refresh '$Name' from ${TargetRepoUrl}: $($cloneError.Exception.Message); using the existing cached clone."
                 return $repoDir
@@ -13605,11 +13612,14 @@ function Install-AiSkills {
         # Swap: move the old owned (or empty) directory aside, promote the
         # staging clone, then discard the old copy best-effort.
         $retired = $null
-        if (Test-Path -LiteralPath $repoDir) {
-            $retired = Join-Path $CloneRoot ('{0}.old-{1}' -f $Name, [System.IO.Path]::GetRandomFileName().Replace('.', ''))
-            Invoke-FileOpWithRetry -Operation { [System.IO.Directory]::Move($repoDir, $retired) }
-        }
         try {
+            if (Test-Path -LiteralPath $repoDir) {
+                # The directory may have changed during the network operation.
+                $null = Read-CacheMarker -RepoDir $repoDir
+                $oldPath = Join-Path $CloneRoot ('{0}.old-{1}' -f $Name, [System.IO.Path]::GetRandomFileName().Replace('.', ''))
+                Invoke-FileOpWithRetry -Operation { [System.IO.Directory]::Move($repoDir, $oldPath) }
+                $retired = $oldPath
+            }
             Invoke-FileOpWithRetry -Operation { [System.IO.Directory]::Move($staging, $repoDir) }
         }
         catch {
@@ -13758,7 +13768,7 @@ function Install-AiSkills {
 
             Write-Verbose "Staging '$src\*' in '$staging'"
             $null = New-Item -ItemType Directory -Path $staging -Force -ErrorAction Stop
-            Copy-Item -Path (Join-Path $src '*') -Destination $staging -Recurse -Force -ErrorAction Stop
+            Copy-Item -Path ([WildcardPattern]::Escape($src) + '\*') -Destination $staging -Recurse -Force -ErrorAction Stop
             if (-not (Test-Path -LiteralPath (Join-Path $staging 'SKILL.md') -PathType Leaf)) {
                 throw "Copy verification failed for skill '$SkillName': $staging"
             }
@@ -14041,6 +14051,7 @@ function Install-AiSkills {
                 ($extName.Trim('.') -eq '') -or
                 ($extName -ne $extName.Trim()) -or
                 $extName.EndsWith('.') -or
+                ($extName -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(\.|$)') -or
                 ($extName.IndexOfAny($invalidNameChars) -ge 0)) {
                 throw "Invalid external skill source name '$extName': it must be a single non-empty path segment without '..', '/', or '\'."
             }
@@ -14075,26 +14086,29 @@ function Install-AiSkills {
         }
 
         $allInternalSkills = @($openCodeClaudeSkills + $antigravityCliSkills + $codexSkills | Select-Object -Unique)
-        $internalSparsePaths = @($allInternalSkills | ForEach-Object { "$($_AiSkillsInternal.SparsePath)/$_" })
-        $internalCloneDir = Sync-GitSkillRepo `
-            -Name $internalSourceName `
-            -TargetRepoUrl $RepoUrl `
-            -TargetBranch $Branch `
-            -SparsePaths $internalSparsePaths `
-            -CloneRoot $cloneRoot `
-            -EnableCache:$useCache
+        $skillsSourceDir = $null
+        if ($allInternalSkills.Count -gt 0) {
+            $internalSparsePaths = @($allInternalSkills | ForEach-Object { "$($_AiSkillsInternal.SparsePath)/$_" })
+            $internalCloneDir = Sync-GitSkillRepo `
+                -Name $internalSourceName `
+                -TargetRepoUrl $RepoUrl `
+                -TargetBranch $Branch `
+                -SparsePaths $internalSparsePaths `
+                -CloneRoot $cloneRoot `
+                -EnableCache:$useCache
 
-        $skillsSourceDir = Join-Path $internalCloneDir $_AiSkillsInternal.SparsePath
-        if (-not (Test-Path -LiteralPath $skillsSourceDir -PathType Container)) {
-            throw "Sparse checkout did not produce expected directory: $skillsSourceDir"
-        }
-        Write-Verbose "Skill source directory: $skillsSourceDir"
+            $skillsSourceDir = Join-Path $internalCloneDir $_AiSkillsInternal.SparsePath
+            if (-not (Test-Path -LiteralPath $skillsSourceDir -PathType Container)) {
+                throw "Sparse checkout did not produce expected directory: $skillsSourceDir"
+            }
+            Write-Verbose "Skill source directory: $skillsSourceDir"
 
-        $internalTreeHashes = @{}
-        if ($useCache) {
-            foreach ($skill in $allInternalSkills) {
-                $hash = Get-SkillTreeHash -RepoDir $internalCloneDir -RelativeSkillPath "$($_AiSkillsInternal.SparsePath)/$skill"
-                if ($hash) { $internalTreeHashes[$skill] = $hash }
+            $internalTreeHashes = @{}
+            if ($useCache) {
+                foreach ($skill in $allInternalSkills) {
+                    $hash = Get-SkillTreeHash -RepoDir $internalCloneDir -RelativeSkillPath "$($_AiSkillsInternal.SparsePath)/$skill"
+                    if ($hash) { $internalTreeHashes[$skill] = $hash }
+                }
             }
         }
 
@@ -14176,19 +14190,21 @@ function Install-AiSkills {
             $toolInstalled = @()
             $toolSkipped = @()
 
-            $internalOutcome = Install-SkillList `
-                -SourceName $internalSourceName `
-                -SourceRoot $skillsSourceDir `
-                -SourceRepoUrl $RepoUrl `
-                -SourceBranch $Branch `
-                -Skills @($target.Skills) `
-                -DestinationRoot $target.DestinationRoot `
-                -ToolName $target.ToolName `
-                -TreeHashes $internalTreeHashes `
-                -FailureList $failures `
-                -ForceInstall:$Force
-            $toolInstalled += $internalOutcome.Installed
-            $toolSkipped += $internalOutcome.Skipped
+            if ($target.Skills.Count -gt 0) {
+                $internalOutcome = Install-SkillList `
+                    -SourceName $internalSourceName `
+                    -SourceRoot $skillsSourceDir `
+                    -SourceRepoUrl $RepoUrl `
+                    -SourceBranch $Branch `
+                    -Skills @($target.Skills) `
+                    -DestinationRoot $target.DestinationRoot `
+                    -ToolName $target.ToolName `
+                    -TreeHashes $internalTreeHashes `
+                    -FailureList $failures `
+                    -ForceInstall:$Force
+                $toolInstalled += $internalOutcome.Installed
+                $toolSkipped += $internalOutcome.Skipped
+            }
 
             foreach ($ext in $externalInstalls) {
                 $extOutcome = Install-SkillList `
