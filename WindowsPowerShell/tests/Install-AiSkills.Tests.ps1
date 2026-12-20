@@ -849,6 +849,11 @@ Describe 'Install-AiSkills' {
         @{ Label = 'empty'; Names = @('') }
         @{ Label = 'device'; Names = @('NUL.txt') }
         @{ Label = 'port'; Names = @('com1') }
+        @{ Label = 'COM superscript 1'; Names = @("COM$([char]0x00B9)") }
+        @{ Label = 'com superscript 2 with extension'; Names = @("com$([char]0x00B2).txt") }
+        @{ Label = 'LPT superscript 3 with extension'; Names = @("LPT$([char]0x00B3).tar.gz") }
+        @{ Label = 'CONIN$'; Names = @('CONIN$') }
+        @{ Label = 'conout$ with extension'; Names = @('conout$.log') }
     ) {
         param($Label, $Names)
         $_AiSkillsInternal.ExternalSources = @(

@@ -14193,7 +14193,9 @@ function Install-AiSkills {
                 ($extName.Trim('.') -eq '') -or
                 ($extName -ne $extName.Trim()) -or
                 $extName.EndsWith('.') -or
-                ($extName -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(\.|$)') -or
+                # Win32 device names, also with an extension; Windows treats
+                # the Latin-1 superscripts 1-3 as COM/LPT digits.
+                ($extName -match '^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3]) *(\.|$)') -or
                 ($extName.IndexOfAny($invalidNameChars) -ge 0)) {
                 throw "Invalid external skill source name '$extName': it must be a single non-empty path segment without '..', '/', or '\'."
             }
