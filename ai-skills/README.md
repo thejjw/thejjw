@@ -16,6 +16,8 @@ Reusable agent skill documentation for AI coding environments.
   - Intended for OpenCode and Claude Code.
 - `export-chat-codex`: Export a Codex conversation and its execution trace to a chronological Markdown transcript.
   - Intended for Codex only.
+- `herdr-orchestrate`: Drive other coding-agent harnesses (Codex, agy, omp, Claude Code, OpenCode) through Herdr's `hc` CLI, in sequence or in parallel, here or on other machines, then review their commits.
+  - Intended for OpenCode, Claude Code, Antigravity Windows App/IDE, Antigravity CLI, and Codex.
 - `kimi-usage-query`: Check Kimi Code membership usage, quota limits, concurrency, and Extra Usage balance.
   - Intended for OpenCode and Claude Code.
 - `minimax-usage-query`: Query MiniMax token usage, quota limits, and model-specific allowances.
