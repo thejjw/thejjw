@@ -13194,9 +13194,11 @@ function Install-AiSkills {
     next cached run re-copies them.
 .PARAMETER CacheDir
     Directory used for cached shallow clones. Defaults to
-    %TEMP%\Install-AiSkills\cache (or under $env:USERPROFILE\AppData\Local\Temp
+    %TEMP%\Install-AiSkills\cache-v2 (or under $env:USERPROFILE\AppData\Local\Temp
     when %TEMP% is outside $env:USERPROFILE). Nonempty subdirectories without
     a valid Install-AiSkills ownership marker are refused, never replaced.
+    The versioned default leaves unmarked clones in the older
+    Install-AiSkills\cache directory untouched instead of blocking upgrades.
 .EXAMPLE
     Install-AiSkills
 .EXAMPLE
@@ -14237,11 +14239,11 @@ function Install-AiSkills {
             else {
                 $systemTemp = [System.IO.Path]::GetTempPath()
                 if (Test-ChildPath -ParentPath $env:USERPROFILE -ChildPath $systemTemp) {
-                    $cloneRoot = Join-Path $systemTemp 'Install-AiSkills\cache'
+                    $cloneRoot = Join-Path $systemTemp 'Install-AiSkills\cache-v2'
                 }
                 else {
                     # Keeps isolated runs (e.g. tests overriding USERPROFILE) out of real %TEMP%.
-                    $cloneRoot = Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache'
+                    $cloneRoot = Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache-v2'
                 }
             }
             Write-Verbose "Using temp clone cache: $cloneRoot"

@@ -136,7 +136,7 @@ Describe 'Install-AiSkills' {
 
         # Default cache root for the isolated USERPROFILE used by each test.
         function Get-TestCacheRoot {
-            return (Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache')
+            return (Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache-v2')
         }
     }
 
@@ -555,7 +555,7 @@ Describe 'Install-AiSkills' {
 
         Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
 
-        $cacheRoot = Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache'
+        $cacheRoot = Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache-v2'
         $extClone = Join-Path $cacheRoot 'fixture-external'
         Test-Path -LiteralPath (Join-Path $extClone 'external-skills\external-test-skill\SKILL.md') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $extClone 'external-skills\unused-sibling') | Should -BeFalse
@@ -951,6 +951,24 @@ Describe 'Install-AiSkills' {
 
         Get-Content -LiteralPath (Join-Path $checkout 'local-work.txt') | Should -Be 'committed work'
         Get-Content -LiteralPath (Join-Path $checkout 'precious.txt') | Should -Be 'untracked work'
+    }
+
+    It 'leaves an unmarked legacy default cache untouched and unblocking' {
+        $repo = New-FixtureCopy
+        # Unmarked clone as left in the pre-versioned default cache directory.
+        $legacy = Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache\thejjw'
+        $null = & git clone --quiet $repo $legacy 2>&1
+        $LASTEXITCODE | Should -Be 0
+        Set-Content -LiteralPath (Join-Path $legacy 'precious.txt') -Value 'legacy work'
+        $legacyHead = @(& git -C $legacy rev-parse HEAD)[0]
+
+        Install-AiSkills -RepoUrl $repo -Branch main
+
+        Test-Path -LiteralPath (Join-Path (Get-TestCacheRoot) 'thejjw\.git\aiskills-cache-owner') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+        Get-Content -LiteralPath (Join-Path $legacy 'precious.txt') | Should -Be 'legacy work'
+        Test-Path -LiteralPath (Join-Path $legacy '.git\aiskills-cache-owner') | Should -BeFalse
+        @(& git -C $legacy rev-parse HEAD)[0] | Should -Be $legacyHead
     }
 
     It 'grants OpenCode permissions only to installed and up-to-date skills' {
