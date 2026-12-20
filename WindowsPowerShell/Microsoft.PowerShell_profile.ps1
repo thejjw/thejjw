@@ -13338,15 +13338,20 @@ function Install-AiSkills {
         # Only a leading scheme identifies a URL: an SCP path may contain ://.
         if ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)://') {
             $scheme = $Matches[1].ToLowerInvariant()
-            if ($scheme -ne 'file') {
-                $uri = $null
-                $parsed = [System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$uri)
-                if ($parsed) { $userInfo = $uri.UserInfo }
-                if (-not $userInfo -and $Url -match '^[^:]+://([^/?#]*)@') {
-                    # Unparsed or unknown scheme: use the raw authority text.
-                    $userInfo = $Matches[1]
-                }
+            # file:// is checked too: Git logs a file://user:secret@host
+            # authority verbatim. file:///C:/dir@x has an empty authority.
+            $uri = $null
+            $parsed = [System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$uri)
+            if ($parsed) { $userInfo = $uri.UserInfo }
+            if (-not $userInfo -and $Url -match '^[^:]+://([^/?#]*)@') {
+                # Unparsed or unknown scheme: use the raw authority text.
+                $userInfo = $Matches[1]
             }
+        }
+        elseif ($helper -and $Url -match '^//([^/?#]*)@') {
+            # A helper address with a scheme-less authority (https:://u@h/r).
+            $scheme = $helper
+            $userInfo = $Matches[1]
         }
         elseif ($helper -and $Url -match '^([^/\\]+)@') {
             # A helper address without '://' carries the helper's scheme.
@@ -13759,7 +13764,7 @@ function Install-AiSkills {
             $cloneArgs = @(
                 'clone', '--depth', '1', '--single-branch', '--no-tags',
                 '--branch', $TargetBranch, '--filter=blob:none', '--sparse',
-                $TargetRepoUrl, $staging
+                '--', $TargetRepoUrl, $staging
             )
             Write-Verbose "Cloning '$Name' ($TargetBranch) from $TargetRepoUrl"
             $clone = Invoke-GitCommand -ShowOutput -Arguments $cloneArgs

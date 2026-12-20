@@ -675,6 +675,19 @@ Describe 'Install-AiSkills' {
         Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\payload.txt') | Should -Be 'second commit'
     }
 
+    It 'installs from a file:/// URL whose path has @ in a directory segment' {
+        $parent = Join-Path $TestDrive ('dir@home-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $parent -Force
+        $repo = Join-Path $parent 'repo'
+        & $script:copyItemCommand -LiteralPath $script:fixtureRepo -Destination $repo -Recurse -Force
+        $url = 'file:///' + ($repo -replace '\\', '/')
+        $url | Should -Match '^file:///[A-Za-z]:/.*@'
+
+        Install-AiSkills -RepoUrl $url -Branch main
+
+        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -Be '# deep-research'
+    }
+
     It 'applies a changed sparse selection on a warm cache at the same commit' {
         $repo = New-FixtureCopy
         $source = @{
@@ -928,6 +941,14 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external SSH helper fragment'; External = $true; Url = 'ssh::git@example.invalid:org/repo.git#dummysecret'; Secret = 'dummysecret' }
         @{ Label = 'internal SCP query'; External = $false; Url = 'example.invalid:org/repo.git?token=dummysecret'; Secret = 'dummysecret' }
         @{ Label = 'external nested helper token'; External = $true; Url = 'https::custom::other://dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
+        @{ Label = 'internal file authority password'; External = $false; Url = 'file://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external file authority password'; External = $true; Url = 'file://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper-wrapped file password'; External = $false; Url = 'https::file://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external helper-wrapped file password'; External = $true; Url = 'https::file://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper scheme-less authority'; External = $false; Url = 'https:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external helper scheme-less authority'; External = $true; Url = 'https:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal nested helper scheme-less authority'; External = $false; Url = 'https::https:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external nested helper scheme-less authority'; External = $true; Url = 'https::https:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -970,6 +991,10 @@ Describe 'Install-AiSkills' {
         @{ Label = 'drive path'; Url = 'C:\repos\repo.git' }
         @{ Label = 'local hash'; Url = 'C:\repos\repo#1.git' }
         @{ Label = 'bare helper'; Url = 'https::host/repo.git' }
+        @{ Label = 'file with @ in a path segment'; Url = 'file:///C:/dir@home/repo' }
+        @{ Label = 'file localhost'; Url = 'file://localhost/C:/repos/repo.git' }
+        @{ Label = 'UNC path'; Url = '\\server\share\repo.git' }
+        @{ Label = 'forward-slash UNC path'; Url = '//server/share/repo.git' }
     ) {
         param($Label, $Url)
         $assertAst = [System.Management.Automation.Language.Parser]::ParseFile(
