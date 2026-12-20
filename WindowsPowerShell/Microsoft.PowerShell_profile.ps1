@@ -3813,13 +3813,20 @@ function Get-WhoisInfo {
         $WhoisKisaApiKey = $Global:WhoisKisaApiKey
     )
 
-    if ($null -eq $WhoisKisaApiKey) {
-        Write-Host 'Whois API key from KISA (whois.kisa.or.kr) not set. Please configure either -WhoisKisaApiKey parameter or $Global:WhoisKisaApiKey. Exiting...';
-        return;
+    # [string] turns an unset $Global:WhoisKisaApiKey into '', never $null.
+    if ([string]::IsNullOrWhiteSpace($WhoisKisaApiKey)) {
+        Write-Error 'Whois API key from KISA (whois.kisa.or.kr) not set. Please configure either -WhoisKisaApiKey parameter or $Global:WhoisKisaApiKey.'
+        return
     }
-    $DomainOrIp = $DomainOrIp.Trim();
-    Set-Variable -Name queryurl -Value "http://whois.kisa.or.kr/openapi/whois.jsp?query=$DomainOrIp&key=$WhoisKisaApiKey&answer=json" -Option Constant;
-    return (Invoke-WebRequest2 -Uri $queryurl -UseBasicParsing | Select-Object -ExpandProperty Content | ConvertFrom-Json | Select-Object -ExpandProperty whois);
+    $DomainOrIp = $DomainOrIp.Trim()
+    if (-not $DomainOrIp) {
+        Write-Error 'DomainOrIp must not be blank.'
+        return
+    }
+    # Escape both values so '&', '#', '+' or spaces cannot alter the query string.
+    $queryUrl = 'http://whois.kisa.or.kr/openapi/whois.jsp?query={0}&key={1}&answer=json' -f
+        [uri]::EscapeDataString($DomainOrIp), [uri]::EscapeDataString($WhoisKisaApiKey.Trim())
+    return (Invoke-WebRequest2 -Uri $queryUrl -UseBasicParsing | Select-Object -ExpandProperty Content | ConvertFrom-Json | Select-Object -ExpandProperty whois)
 }
 
 function Get-NewPassword {
