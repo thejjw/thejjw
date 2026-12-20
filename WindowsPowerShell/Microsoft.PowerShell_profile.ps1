@@ -14180,9 +14180,14 @@ function Install-AiSkills {
         # rule wins, so an allow followed by a matching non-allow wildcard
         # ('*' any run, '?' one character) is shadowed and must move last.
         # Matching is case-insensitive, as OpenCode's wildcard is on Windows.
+        # Like OpenCode's util/wildcard.ts, a trailing ' *' is optional, so
+        # 'skill *' matches 'skill' as well as 'skill foo'.
         $testWildcard = {
             param([string]$Text, [string]$Pattern)
-            $Text -imatch ('^' + ([regex]::Escape($Pattern) -replace '\\\*', '.*' -replace '\\\?', '.') + '$')
+            $rx = [regex]::Escape($Pattern) -replace '\\\*', '.*' -replace '\\\?', '.'
+            # [regex]::Escape turns a space into '\ '.
+            $rx = $rx -replace '(\\ | )\.\*$', '( .*)?'
+            $Text -imatch ('(?s)^' + $rx + '$')
         }
 
         # OpenCode flattens top-level permission keys in order and matches the

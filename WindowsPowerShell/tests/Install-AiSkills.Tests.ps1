@@ -141,11 +141,17 @@ Describe 'Install-AiSkills' {
 
         # Independent OpenCode evaluator: flattens top-level permission keys in
         # order, matches 'skill' and the skill name as case-insensitive
-        # wildcards, and lets the last matching rule win.
+        # wildcards (a trailing ' *' being optional), and lets the last
+        # matching rule win.
         function Get-EffectiveSkillAction {
             param([object]$Permission, [string]$Name)
             if ($Permission -is [string]) { return $Permission }
-            $toRegex = { param($p) '^' + ([regex]::Escape($p) -replace '\\\*', '.*' -replace '\\\?', '.') + '$' }
+            $toRegex = {
+                param($p)
+                $body = [regex]::Escape($p) -replace '\\\*', '.*' -replace '\\\?', '.'
+                if ($body.EndsWith('\ .*')) { $body = $body.Substring(0, $body.Length - 4) + '( .*)?' }
+                '(?s)^' + $body + '$'
+            }
             $action = $null
             foreach ($prop in $Permission.PSObject.Properties) {
                 if ('skill' -notmatch (& $toRegex $prop.Name)) { continue }
@@ -1646,6 +1652,36 @@ Describe 'Install-AiSkills' {
         Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
 
         [IO.File]::ReadAllText($configPath) | Should -BeExactly $text
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'replays a later top-level "skill *" rule whose trailing space-asterisk is optional (<Label>)' -TestCases @(
+        @{ Label = 'skill object'; Skill = '{ "*": "allow" }' }
+        @{ Label = 'scalar skill'; Skill = '"allow"' }
+    ) {
+        param($Label, $Skill)
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $text = '{ "permission": { "skill": ' + $Skill + ', "skill *": { "deep-*": "ask", "private-*": "deny" } } }'
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+        $before = (ConvertFrom-Json $text).permission
+        Get-EffectiveSkillAction -Permission $before -Name 'deep-research' | Should -Be 'ask'
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
+        @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('skill *', 'skill')
+        Get-EffectiveSkillAction -Permission $permission -Name 'private-secret' | Should -Be 'deny'
+        Get-EffectiveSkillAction -Permission $permission -Name 'deep-other' | Should -Be 'ask'
+        Get-EffectiveSkillAction -Permission $permission -Name 'deep-research' | Should -Be 'allow'
+        foreach ($name in Get-OpenCodeCandidateNames) {
+            Get-EffectiveSkillAction -Permission $permission -Name $name | Should -Be 'allow'
+        }
+
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
 }
