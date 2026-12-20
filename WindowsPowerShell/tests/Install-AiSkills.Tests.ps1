@@ -73,6 +73,30 @@ Describe 'Install-AiSkills' {
         Set-Content -LiteralPath (Join-Path $externalSecond 'SKILL.md') -Value '# external-second-skill' -Encoding UTF8
         $script:removeItemCommand = Get-Command Remove-Item -CommandType Cmdlet
 
+        # Clear repository-local Git variables (restored in AfterAll) so an
+        # inherited GIT_DIR or GIT_WORK_TREE cannot redirect fixture git calls
+        # to a real checkout. The static list is cleared first so the query
+        # itself runs clean, and also covers a failing query.
+        $gitEnvNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($n in @(
+                'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+                'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE',
+                'GIT_PREFIX', 'GIT_SUPER_PREFIX'
+            )) { $null = $gitEnvNames.Add($n) }
+        $script:savedGitEnv = @{}
+        foreach ($n in $gitEnvNames) {
+            $script:savedGitEnv[$n] = [Environment]::GetEnvironmentVariable($n, 'Process')
+            [Environment]::SetEnvironmentVariable($n, $null, 'Process')
+        }
+        $localEnvVars = @()
+        try { $localEnvVars = @(& git rev-parse --local-env-vars 2>$null) } catch { }
+        foreach ($n in $localEnvVars) {
+            if ("$n" -match '^GIT_[A-Z_]+$' -and $gitEnvNames.Add("$n")) {
+                $script:savedGitEnv["$n"] = [Environment]::GetEnvironmentVariable("$n", 'Process')
+                [Environment]::SetEnvironmentVariable("$n", $null, 'Process')
+            }
+        }
+
         & git -C $script:fixtureRepo init --initial-branch=main
         if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the test Git repository.' }
         & git -C $script:fixtureRepo config user.email 'tests@example.invalid'
@@ -132,6 +156,10 @@ Describe 'Install-AiSkills' {
 
     AfterAll {
         $_AiSkillsInternal.ExternalSources = $script:productionExternalSources
+        # Restore the Git variables cleared in BeforeAll.
+        foreach ($n in $script:savedGitEnv.Keys) {
+            [Environment]::SetEnvironmentVariable($n, $script:savedGitEnv[$n], 'Process')
+        }
     }
 
     It 'installs and replaces complete skill directories without leftovers' {
