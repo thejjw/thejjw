@@ -3828,8 +3828,12 @@ function Get-NewPassword {
     Generates a random password with customizable options.
 .DESCRIPTION
     Generates a password of specified length and character classes (upper, lower, digit, special).
-    Ensures no more than a specified number of consecutive identical characters.
+    Ensures no more than a specified number of consecutive identical characters
+    (compared case-sensitively, so 'aA' is not a run) by redrawing the character
+    that would extend a run too far.
     Optionally enforces at least one character from each enabled class and uses Fisher-Yates shuffle.
+    Every random choice comes from System.Security.Cryptography.RandomNumberGenerator
+    with rejection sampling, so characters are uniform and unpredictable.
 .EXAMPLE
     PS C:\> Get-NewPassword -Length 20 -IncludeSpecial $true -MaxConsecutive 2
     Generates a 20-character password with special characters and at most 2 consecutive identical characters.
@@ -3837,9 +3841,9 @@ function Get-NewPassword {
     PS C:\> Get-NewPassword -Length 16 -MoreSecure
     Generates a 16-character password with all enabled classes present and Fisher-Yates shuffle.
 .PARAMETER Length
-    Length of the password to generate (default: 16).
+    Length of the password to generate (default: 16, minimum: 1).
 .PARAMETER MaxConsecutive
-    Maximum allowed consecutive identical characters (default: 2).
+    Maximum allowed consecutive identical characters (default: 2, minimum: 1).
 .PARAMETER IncludeUpper
     Include uppercase letters (default: $true).
 .PARAMETER IncludeLower
@@ -3854,11 +3858,13 @@ function Get-NewPassword {
     System.String. The generated password.
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2025-06
+    Last Edit: 2026-12
     Pure PowerShell implementation, no external dependencies.
 #>
     param(
+        [ValidateRange(1, [int]::MaxValue)]
         [int]$Length = 16,
+        [ValidateRange(1, [int]::MaxValue)]
         [int]$MaxConsecutive = 2,
         [bool]$IncludeUpper = $true,
         [bool]$IncludeLower = $true,
@@ -3885,63 +3891,84 @@ function Get-NewPassword {
         throw "Password length too short for all required classes."
     }
 
-    # Inner functions capture $charPool and $MaxConsecutive from the outer scope
-    function Get-RandomChar {
-        param($set)
-        if ($null -eq $set) { $set = $charPool }
-        return $set[(Get-Random -Minimum 0 -Maximum $set.Length)]
+    # Get-Random is seeded once and is not a CSPRNG; passwords need unpredictable choices.
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $randomBytes = [byte[]]::new(4)
+
+    # Inner functions capture $rng and $randomBytes from the outer scope
+    function Get-SecureIndex([int]$maxExclusive) {
+        # Reject draws from the incomplete top bucket so every index is equally likely.
+        $range = [uint64]4294967296
+        $limit = $range - ($range % $maxExclusive)
+        do {
+            $rng.GetBytes($randomBytes)
+            $value = [BitConverter]::ToUInt32($randomBytes, 0)
+        } while ($value -ge $limit)
+        return [int]($value % $maxExclusive)
     }
 
-    function Test-PasswordCandidate($candidate) {
-        $lastChar = ''
-        $count = 1
-        foreach ($char in $candidate.ToCharArray()) {
-            if ($char -eq $lastChar) {
-                $count++
-                if ($count -gt $MaxConsecutive) {
-                    return $false
-                }
-            }
-            else {
-                $count = 1
-                $lastChar = $char
+    function Get-RandomChar([string]$set) {
+        return $set[(Get-SecureIndex $set.Length)]
+    }
+
+    try {
+        # $sources[i] is the set position i was drawn from, so a redraw below
+        # keeps the -MoreSecure class coverage intact.
+        $passwordChars = [char[]]::new($Length)
+        $sources = [string[]]::new($Length)
+        $start = 0
+        if ($MoreSecure) {
+            # Seed one character from each enabled class to guarantee coverage;
+            # the shuffle below moves them to random positions.
+            foreach ($class in $required) {
+                $sources[$start] = $class
+                $passwordChars[$start] = Get-RandomChar $class
+                $start++
             }
         }
-        return $true
-    }
-
-    # Generate-and-validate loop: build a candidate, reject if it violates MaxConsecutive.
-    # Rejection rate is negligible for reasonable lengths and pool sizes.
-    do {
-        $passwordChars = @()
+        for ($i = $start; $i -lt $Length; $i++) {
+            $sources[$i] = $charPool
+            $passwordChars[$i] = Get-RandomChar $charPool
+        }
         if ($MoreSecure) {
-            # Seed one character from each enabled class to guarantee coverage
-            foreach ($class in $required) {
-                $passwordChars += Get-RandomChar $class
-            }
-            for ($i = $passwordChars.Count; $i -lt $Length; $i++) {
-                $passwordChars += Get-RandomChar $charPool
-            }
             # Fisher-Yates shuffle
-            for ($i = $passwordChars.Count - 1; $i -gt 0; $i--) {
-                $j = Get-Random -Minimum 0 -Maximum ($i + 1)
+            for ($i = $Length - 1; $i -gt 0; $i--) {
+                $j = Get-SecureIndex ($i + 1)
                 $tmp = $passwordChars[$i]
                 $passwordChars[$i] = $passwordChars[$j]
                 $passwordChars[$j] = $tmp
+                $tmp = $sources[$i]
+                $sources[$i] = $sources[$j]
+                $sources[$j] = $tmp
             }
         }
-        else {
-            $passwordChars = for ($i = 0; $i -lt $Length; $i++) {
-                Get-RandomChar $charPool
-            }
-            # Sort-Object { Get-Random } is a quick-and-dirty shuffle (not perfectly
-            # uniform like Fisher-Yates, but acceptable for the non-MoreSecure path)
-            $passwordChars = $passwordChars | Sort-Object { Get-Random }
-        }
-        $password = -join $passwordChars
-    } while (-not (Test-PasswordCandidate $password))
 
-    return $password
+        # Break runs longer than MaxConsecutive by redrawing the offending character.
+        # Redrawing whole candidates instead practically never ends for long passwords
+        # (Length 200, digits only, MaxConsecutive 1: each candidate passes with p < 1e-9).
+        # -ceq because -eq treats 'a' and 'A' as equal even for [char].
+        $run = 1
+        for ($i = 1; $i -lt $Length; $i++) {
+            if (-not ($passwordChars[$i] -ceq $passwordChars[$i - 1])) {
+                $run = 1
+            }
+            elseif ($run -lt $MaxConsecutive) {
+                $run++
+            }
+            else {
+                # Every class has at least ten characters, so this ends quickly.
+                do {
+                    $passwordChars[$i] = Get-RandomChar $sources[$i]
+                } while ($passwordChars[$i] -ceq $passwordChars[$i - 1])
+                $run = 1
+            }
+        }
+    }
+    finally {
+        $rng.Dispose()
+    }
+
+    return -join $passwordChars
 }
 
 function Get-NewPasswordNode {
