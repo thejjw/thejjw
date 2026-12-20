@@ -800,8 +800,13 @@ Describe 'Install-AiSkills' {
         $commitC = @(& git -C $repo rev-parse 'refs/tags/main^{commit}')[0]
         $commitB | Should -Not -Be $commitC
 
-        # Warm update A -> B.
-        Install-AiSkills -RepoUrl $repo -Branch main
+        # Warm update A -> B in place: a staging re-clone would drop the sentinel.
+        $sentinel = Join-Path $clone '.git\warm-update-sentinel'
+        Set-Content -LiteralPath $sentinel -Value 'keep'
+        $warmWarnings = @()
+        Install-AiSkills -RepoUrl $repo -Branch main -WarningVariable warmWarnings
+        ($warmWarnings -join "`n") | Should -Not -Match 're-cloning'
+        Test-Path -LiteralPath $sentinel | Should -BeTrue
         Get-Content -LiteralPath $skillFile | Should -Be '# deep-research B'
         @(& git -C $clone rev-parse HEAD)[0] | Should -Be $commitB
         [IO.File]::ReadAllLines($markerPath)[3] | Should -Be "commit=$commitB"
