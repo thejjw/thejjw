@@ -12,6 +12,8 @@ BeforeAll {
     function Install-OpenCodeSettings {}
     # The end-of-run PATH length check is read-only; Describes mock it to report a long PATH.
     function Get-UserPathReport { param([switch]$Quiet) }
+    # Runs after Winget installs; the stub keeps the registry untouched.
+    function Add-WingetPackagePaths { [CmdletBinding(SupportsShouldProcess = $true)] param() }
 
     # Install-AiTools opens a deferred-note scope; load the real helpers once for every Describe.
     $notesAst = [System.Management.Automation.Language.Parser]::ParseFile(

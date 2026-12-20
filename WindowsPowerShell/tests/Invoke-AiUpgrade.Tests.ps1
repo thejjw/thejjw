@@ -27,6 +27,8 @@ Describe 'Invoke-AiUpgrade managed packages' {
         function winget {
             param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList)
         }
+        # Rebuilds WinGet PATH entries after upgrades; tests mock it, the stub keeps the registry untouched.
+        function Add-WingetPackagePaths { [CmdletBinding(SupportsShouldProcess = $true)] param() }
         # Healthy by default; individual tests mock it to simulate a winget that cannot start.
         function Test-WingetRunnable { param([string]$WingetPath, [int]$TimeoutMs, [scriptblock]$RepairAction) $true }
         function Find-Module { param($Name, $Repository, $ErrorAction) }
@@ -359,6 +361,21 @@ Describe 'Invoke-AiUpgrade managed packages' {
             $Message -eq 'Winget update failed for: MiniMax.MiniMaxCode (exit code 9)'
         }
         @($script:npmCalls | Where-Object { $_.Args[0] -eq 'ls' }).Count | Should -Be 1
+    }
+
+    It 'rebuilds WinGet PATH entries after upgrading, but not in report-only mode' {
+        $script:wingetOutput = @(
+            'Name         Id                    Version Available Source',
+            '-----------------------------------------------------------',
+            'ZCode        ZhipuAI.ZCode          1.0.0   2.0.0     winget'
+        )
+        Mock Add-WingetPackagePaths {}
+
+        Invoke-AiUpgrade
+        Should -Invoke Add-WingetPackagePaths -Times 0 -Exactly
+
+        Invoke-AiUpgrade -Winget
+        Should -Invoke Add-WingetPackagePaths -Times 1 -Exactly
     }
 
     It 'probes on custom binary before invoking CLI upgrade command' {

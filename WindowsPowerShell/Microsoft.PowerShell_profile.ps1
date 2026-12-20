@@ -5794,84 +5794,370 @@ Last Edit: 2026-11
     return $out
 }
 
+function Get-WingetPortablePackage {
+    <#
+.SYNOPSIS
+    Lists user-scope WinGet portable packages from WinGet's own uninstall records.
+.DESCRIPTION
+    WinGet writes an HKCU uninstall entry for every portable package it installs,
+    with WinGetPackageIdentifier, InstallLocation and InstallDirectoryAddedToPath.
+    The last one is 1 when WinGet put the package folder on the user PATH because
+    it could not create symlinks in WinGet\Links (that needs Developer Mode or an
+    elevated install).
+.OUTPUTS
+    Objects with Id, InstallLocation and AddedToPath.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+    See Add-WingetPackagePaths.
+#>
+    [CmdletBinding()]
+    param()
+
+    $root = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (-not (Test-Path -LiteralPath $root)) { return }
+    foreach ($key in Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue) {
+        $p = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+        if (-not $p -or $p.WinGetInstallerType -ne 'portable' -or -not $p.InstallLocation) { continue }
+        [pscustomobject]@{
+            Id              = if ($p.WinGetPackageIdentifier) { [string]$p.WinGetPackageIdentifier } else { $key.PSChildName -replace '_Microsoft\.Winget\.Source_\w+$', '' }
+            InstallLocation = [string]$p.InstallLocation
+            AddedToPath     = [int]$p.InstallDirectoryAddedToPath -eq 1
+        }
+    }
+}
+
+function Get-WingetLinkedCommand {
+    <#
+.SYNOPSIS
+    Maps each command symlink in WinGet\Links to its target file.
+.OUTPUTS
+    A hashtable: lowercase file name (rg.exe) -> target path.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param()
+
+    $linked = @{}
+    $linksDir = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
+    foreach ($link in @(Get-ChildItem -LiteralPath $linksDir -File -Force -ErrorAction SilentlyContinue)) {
+        $target = @($link.Target)[0]
+        if ($target) { $linked[$link.Name.ToLowerInvariant()] = [string]$target }
+    }
+    return $linked
+}
+
+function Get-WingetPackageShortName {
+    <#
+.SYNOPSIS
+    Derives a short, readable folder name from a WinGet package ID.
+.DESCRIPTION
+    Uses the last ID segment, lowercased (junegunn.fzf -> fzf), skipping build
+    or flavor suffixes such as MSVC (BurntSushi.ripgrep.MSVC -> ripgrep).
+.PARAMETER PackageId
+    WinGet package identifier.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageId
+    )
+
+    $generic = @('msvc', 'gnu', 'mingw', 'portable', 'cli', 'x64', 'x86', 'arm64', 'win64', 'win32', 'windows', 'bin', 'app', 'beta', 'preview', 'nightly')
+    $segments = @($PackageId.ToLowerInvariant() -split '\.' | Where-Object { $_ })
+    for ($i = $segments.Count - 1; $i -ge 1; $i--) {
+        if ($generic -notcontains $segments[$i]) { return ($segments[$i] -replace '[^a-z0-9_-]', '-') }
+    }
+    return ($PackageId.ToLowerInvariant() -replace '[^a-z0-9_.-]', '-')
+}
+
+function Get-WingetPackageExeDirectory {
+    <#
+.SYNOPSIS
+    Finds the folders of a WinGet portable package that hold its .exe commands.
+.DESCRIPTION
+    Returns the install folder itself when it contains an .exe. Otherwise returns
+    the shallowest subfolders with an .exe (archives often nest them, as in
+    ffmpeg-<build>\bin). When upgrades leave old version folders with the same
+    command names behind, only the newest folder is returned.
+.PARAMETER InstallLocation
+    The package's InstallLocation from Get-WingetPortablePackage.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$InstallLocation
+    )
+
+    $exeNames = {
+        param([string]$Dir)
+        @(Get-ChildItem -LiteralPath $Dir -Filter *.exe -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name.ToLowerInvariant() } | Sort-Object)
+    }
+    if ((& $exeNames $InstallLocation).Count -gt 0) { return $InstallLocation.TrimEnd('\') }
+
+    $candidates = @(Get-ChildItem -LiteralPath $InstallLocation -Directory -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { (& $exeNames $_.FullName).Count -gt 0 })
+    if ($candidates.Count -eq 0) { return }
+
+    $depth = { param($Dir) ($Dir.FullName.TrimEnd('\') -split '\\').Count }
+    $minDepth = ($candidates | ForEach-Object { & $depth $_ } | Measure-Object -Minimum).Minimum
+    $candidates | Where-Object { (& $depth $_) -eq $minDepth } |
+        Group-Object { (& $exeNames $_.FullName) -join '|' } |
+        ForEach-Object { ($_.Group | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName } |
+        Sort-Object
+}
+
 function Add-WingetPackagePaths {
     <#
 .SYNOPSIS
-    Adds directories containing executables from winget package installs to the user PATH.
+    Rebuilds the user PATH entries for WinGet portable packages, using short junctions.
 
 .DESCRIPTION
-    Scans subdirectories in %LOCALAPPDATA%\Microsoft\WinGet\Packages that contain .exe files,
-    and appends them to the user's PATH environment variable if they are not already present.
+    Without Developer Mode or elevation, WinGet cannot create symlinks in
+    WinGet\Links, so it adds each portable package's folder to the user PATH
+    instead (about 110 characters each). Enough of them push the user PATH past
+    the lengths Windows reliably loads at sign-in (see Get-UserPathReport).
+
+    This function rebuilds those entries:
+    1. Reads the portable packages from WinGet's uninstall records
+       (Get-WingetPortablePackage) and finds each package's .exe folder.
+    2. Skips packages whose commands all have symlinks in WinGet\Links.
+    3. Points one junction per folder at it, under -JunctionRoot
+       (default %USERPROFILE%\.wgp). Short names come first: the junction is
+       named after the package (fzf, ripgrep); the full package ID is used only
+       for the losing side of a name clash, and a package that already owns a
+       short name keeps it. A junction, unlike a file symlink, keeps DLLs next
+       to the .exe loadable, and needs no elevation.
+    4. Clears the old entries with Remove-WingetPackagePaths (long Packages
+       paths and junction paths), then appends the junction paths.
+    Junctions for removed packages are deleted. When an upgrade moves a
+    package to a new version folder, only its junction is retargeted; the PATH
+    entry stays the same. When nothing would change, nothing is written.
+    A backup is saved first (Save-UserPathBackup; undo with Restore-UserPath).
+
+.PARAMETER JunctionRoot
+    Folder holding the junctions. Keep it short; it is part of every entry.
+
+.PARAMETER BackupDirectory
+    Backup folder for the user PATH. Defaults to %LOCALAPPDATA%\thejjw\path-backups.
 
 .EXAMPLE
-    PS C:\> Add-WingetPackagePaths
-     Added the following paths to your user PATH:
-      C:\Users\User\AppData\Local\Microsoft\WinGet\Packages\ExampleTool\bin
-     Updated user PATH:
-      C:\Tools\Bin
-      C:\Users\User\AppData\Local\Microsoft\WinGet\Packages\ExampleTool\bin
-    Adds new executable directories and shows final PATH.
+    PS C:\> Add-WingetPackagePaths -WhatIf
+    Lists the junctions and PATH entries it would create, changing nothing.
+
+.EXAMPLE
+    PS C:\> Add-WingetPackagePaths -Verbose
+    Rebuilds the entries and lists each junction.
 
 .INPUTS
     None
 
 .OUTPUTS
-    Writes status messages to the host; modifies the user PATH environment variable.
+    An object with Entries (Package, Name, Path, Target), Linked (packages
+    skipped because WinGet\Links covers them), Changed and BackupPath.
 
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2025-06
+    Last Edit: 2026-12
 
     Compatible with Windows PowerShell.
-    See Remove-WingetPackagePaths
+    Install-AiTools and Invoke-AiUpgrade (aiu -Winget) call this after WinGet
+    installs or upgrades. See Remove-WingetPackagePaths, Get-UserPathReport.
+    Sources: WinGet falls back to PATH entries when it cannot create symlinks,
+    https://github.com/microsoft/winget-pkgs/issues/151482 ; the symlink
+    privilege check was added in WinGet 1.3,
+    https://github.com/microsoft/winget-cli/releases/tag/v1.3.2091
 #>
-    $wingetPath = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages"
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [string]$JunctionRoot = (Join-Path $env:USERPROFILE '.wgp'),
+        [string]$BackupDirectory = (Join-Path $env:LOCALAPPDATA 'thejjw\path-backups')
+    )
 
-    if (!(Test-Path $wingetPath)) {
-        Write-Host "Winget package directory not found at $wingetPath"
-        return
+    $JunctionRoot = $JunctionRoot.TrimEnd('\')
+    $packagesRoot = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+    # Paths compare expanded, case-insensitive, without \\?\ or \??\ prefixes or a trailing backslash.
+    $norm = { param([string]$Path) ([Environment]::ExpandEnvironmentVariables($Path) -replace '^\\\\\?\\|^\\\?\?\\', '').Trim().TrimEnd('\').ToLowerInvariant() }
+    $isUnder = {
+        param([string]$Child, [string]$Parent)
+        $c = & $norm $Child; $p = & $norm $Parent
+        $c -eq $p -or $c.StartsWith($p + '\')
+    }
+    # Current target of a junction, '' for a dangling or unreadable one, $null when no junction exists.
+    $junctionTarget = {
+        param([string]$Path)
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        if (-not $item -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
+        $target = @($item.Target)[0]
+        if ($target) { return (& $norm $target) } else { return '' }
     }
 
-    # Scan all subdirectories containing .exe files; winget does not use a
-    # standard bin/ layout so we must discover executable dirs heuristically.
-    $binPaths = Get-ChildItem -Path $wingetPath -Directory -Recurse |
-    Where-Object { (Get-ChildItem -Path $_.FullName -Filter *.exe -File -ErrorAction SilentlyContinue).Count -gt 0 } |
-    Select-Object -ExpandProperty FullName
+    $linked = Get-WingetLinkedCommand
 
-    $added = @()
-    foreach ($path in @($binPaths | Sort-Object -Unique)) {
-        $userPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
-        $present = @($userPath -split ';' | Where-Object { $_.TrimEnd('\') -ieq $path.TrimEnd('\') }).Count -gt 0
-        $pathReady = Add-UserPathEntry -Path $path
-        if (-not $present -and $pathReady) {
-            $added += $path
+    # 1. Plan one junction per .exe folder; packages fully covered by Links need none.
+    $plan = [System.Collections.Generic.List[object]]::new()
+    $linkedPackages = @()
+    foreach ($package in @(Get-WingetPortablePackage | Sort-Object Id)) {
+        if (-not (Test-Path -LiteralPath $package.InstallLocation -PathType Container)) { continue }
+        $dirs = @(Get-WingetPackageExeDirectory -InstallLocation $package.InstallLocation)
+        if ($dirs.Count -eq 0) { continue }
+        $unlinked = @($dirs | ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter *.exe -File -ErrorAction SilentlyContinue } | Where-Object {
+                $key = $_.Name.ToLowerInvariant()
+                -not ($linked.ContainsKey($key) -and (& $isUnder $linked[$key] $package.InstallLocation))
+            })
+        if ($unlinked.Count -eq 0) { $linkedPackages += $package.Id; continue }
+
+        $short = Get-WingetPackageShortName -PackageId $package.Id
+        $long = $package.Id.ToLowerInvariant() -replace '[^a-z0-9_.-]', '-'
+        for ($i = 0; $i -lt $dirs.Count; $i++) {
+            # A package with several .exe folders gets <name>-<folder> for the extra ones.
+            $suffix = if ($i -eq 0) { '' } else { '-' + ((Split-Path $dirs[$i] -Leaf).ToLowerInvariant() -replace '[^a-z0-9_.-]', '-') }
+            $plan.Add([pscustomobject]@{
+                    Package  = $package.Id
+                    Location = $package.InstallLocation
+                    Name     = $short + $suffix
+                    LongName = $long + $suffix
+                    Target   = $dirs[$i]
+                    Path     = $null
+                    Action   = $null
+                })
         }
     }
 
-    if ($added.Count -eq 0) {
-        Write-Host "No new paths were added. All executable directories are already in PATH."
-    }
-    else {
-        Write-Host " Added the following paths to your user PATH:"
-        $added | ForEach-Object { Write-Host "  - $_" }
+    # 2. Short names win. On a clash, a package that already owns the junction
+    #    keeps the short name, otherwise the first by ID; the rest use their IDs.
+    foreach ($group in @($plan | Group-Object { $_.Name } | Where-Object { $_.Count -gt 1 })) {
+        $owned = & $junctionTarget (Join-Path $JunctionRoot $group.Name)
+        $keeper = $group.Group | Where-Object { $owned -and (& $isUnder $owned $_.Location) } | Select-Object -First 1
+        if (-not $keeper) { $keeper = $group.Group[0] }
+        foreach ($item in $group.Group) { if ($item -ne $keeper) { $item.Name = $item.LongName } }
     }
 
-    Write-Host "`n Updated user PATH:"
-    [Environment]::GetEnvironmentVariable('PATH', 'User').Split(';') | ForEach-Object { Write-Host "  $_" }
+    # 3. Work out what each junction needs. A real folder or file in the way of
+    #    the short name falls back to the package ID name; if that is taken too,
+    #    the package is left off the PATH with a warning.
+    $wanted = @{}
+    foreach ($item in $plan) {
+        $item.Path = Join-Path $JunctionRoot $item.Name
+        $inTheWay = { param($Path) ($null -eq (& $junctionTarget $Path)) -and (Test-Path -LiteralPath $Path) }
+        if ((& $inTheWay $item.Path) -and $item.Name -ne $item.LongName) {
+            $item.Name = $item.LongName
+            $item.Path = Join-Path $JunctionRoot $item.Name
+        }
+        $wanted[$item.Name.ToLowerInvariant()] = $true
+        $current = & $junctionTarget $item.Path
+        $item.Action = if ($null -ne $current) {
+            if ($current -eq (& $norm $item.Target)) { 'Keep' } else { 'Retarget' }
+        }
+        elseif (Test-Path -LiteralPath $item.Path) { 'Blocked' }
+        else { 'Create' }
+    }
+    foreach ($blocked in @($plan | Where-Object { $_.Action -eq 'Blocked' })) {
+        Write-Warning "$($blocked.Path) exists and is not a junction; $($blocked.Package) is left off the PATH."
+    }
+    $entries = @($plan | Where-Object { $_.Action -ne 'Blocked' })
+    $stale = @(Get-ChildItem -LiteralPath $JunctionRoot -Force -ErrorAction SilentlyContinue | Where-Object {
+            ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not $wanted.ContainsKey($_.Name.ToLowerInvariant())
+        })
+
+    # 4. Target user PATH: every other entry in its place, then the junction paths.
+    #    Managed entries are the ones Remove-WingetPackagePaths clears.
+    $isManaged = { param([string]$Entry) (& $isUnder $Entry $packagesRoot) -or (& $isUnder $Entry $JunctionRoot) }
+    $current = @((Get-UserPathRaw) -split ';' | Where-Object { $_ })
+    $kept = @($current | Where-Object { -not (& $isManaged $_) })
+    $desired = @($kept) + @($entries | ForEach-Object { $_.Path })
+    $pathChanged = ($current -join ';') -ne ($desired -join ';')
+    $junctionsChanged = @($entries | Where-Object { $_.Action -ne 'Keep' }).Count -gt 0 -or $stale.Count -gt 0
+    $result = [pscustomobject]@{
+        Entries    = $entries
+        Linked     = $linkedPackages
+        Changed    = $false
+        BackupPath = $null
+    }
+
+    $chars = (($entries | ForEach-Object { $_.Path.Length + 1 }) | Measure-Object -Sum).Sum
+    $removedChars = (($current | Where-Object { & $isManaged $_ } | ForEach-Object { $_.Length + 1 }) | Measure-Object -Sum).Sum
+    $summary = "WinGet PATH: $($entries.Count) package folder(s) via junctions in $JunctionRoot ($([int]$chars) characters, replacing $([int]$removedChars)); $($linkedPackages.Count) package(s) already in WinGet\Links."
+    if (-not $pathChanged -and -not $junctionsChanged) {
+        Write-Host "$summary Already up to date." -ForegroundColor Green
+        return $result
+    }
+
+    foreach ($item in $entries) {
+        $line = "  {0,-8} {1,-28} -> {2}" -f $item.Action, $item.Name, $item.Target
+        if ($WhatIfPreference) { Write-Host $line } else { Write-Verbose $line }
+    }
+    foreach ($s in $stale) {
+        $line = "  {0,-8} {1}" -f 'Delete', $s.Name
+        if ($WhatIfPreference) { Write-Host $line } else { Write-Verbose $line }
+    }
+    if (-not $PSCmdlet.ShouldProcess("$($entries.Count) WinGet package PATH entries (junctions in $JunctionRoot)", 'Rebuild')) {
+        Write-Host $summary
+        return $result
+    }
+
+    $result.BackupPath = Save-UserPathBackup -Directory $BackupDirectory
+
+    # Junctions first, so the new PATH entries resolve as soon as they are written.
+    if (-not (Test-Path -LiteralPath $JunctionRoot)) { $null = New-Item -ItemType Directory -Path $JunctionRoot -Force }
+    foreach ($s in $stale) { [IO.Directory]::Delete($s.FullName, $false) }
+    foreach ($item in $entries) {
+        # Directory.Delete without recursion removes only the junction, never its target's files.
+        if ($item.Action -eq 'Retarget') { [IO.Directory]::Delete($item.Path, $false) }
+        if ($item.Action -in 'Create', 'Retarget') { $null = New-Item -ItemType Junction -Path $item.Path -Target $item.Target }
+    }
+
+    if ($pathChanged) {
+        # Clear every managed entry (long Packages paths and junction paths), then append the rebuilt set.
+        Remove-WingetPackagePaths -JunctionRoot $JunctionRoot -Confirm:$false 6>$null
+        $afterRemove = @((Get-UserPathRaw) -split ';' | Where-Object { $_ })
+        # Remove-WingetPackagePaths only warns on failure; appending anyway would lengthen the PATH.
+        if (@($afterRemove | Where-Object { & $isManaged $_ }).Count -gt 0) {
+            throw "Remove-WingetPackagePaths did not clear the old WinGet entries; nothing was appended. Restore-UserPath -Latest restores $($result.BackupPath)."
+        }
+        $present = @{}
+        foreach ($e in $afterRemove) { $present[(& $norm $e)] = $true }
+        $added = @($entries | Where-Object { -not $present.ContainsKey((& $norm $_.Path)) } | ForEach-Object { $_.Path })
+        Set-UserPathRaw -Value ((@($afterRemove) + $added) -join ';')
+        Send-EnvironmentChange
+
+        $session = @($env:PATH -split ';' | Where-Object { $_ })
+        $inSession = @{}
+        foreach ($e in $session) { $inSession[(& $norm $e)] = $true }
+        $env:PATH = (@($session) + @($entries | Where-Object { -not $inSession.ContainsKey((& $norm $_.Path)) } | ForEach-Object { $_.Path })) -join ';'
+    }
+
+    $result.Changed = $true
+    Add-DeferredNote -Message "$summary Backup: $($result.BackupPath) (undo with Restore-UserPath -Latest)." -ForegroundColor Green
+    return $result
 }
 
 function Remove-WingetPackagePaths {
     <#
 .SYNOPSIS
-    Removes all user PATH entries under the winget package directory.
+    Removes all user PATH entries for WinGet packages: long Packages paths and junction paths.
 
 .DESCRIPTION
-    Scans the current user PATH for any entries that start with
-    $env:LOCALAPPDATA\Microsoft\WinGet\Packages and removes them.
+    Removes user PATH entries under %LOCALAPPDATA%\Microsoft\WinGet\Packages
+    (added by WinGet or by older versions of Add-WingetPackagePaths) and under
+    -JunctionRoot (added by Add-WingetPackagePaths). The junctions themselves
+    are kept; Add-WingetPackagePaths reconciles them. Other entries keep their
+    order, and the value stays REG_EXPAND_SZ.
+
+.PARAMETER JunctionRoot
+    Junction folder used by Add-WingetPackagePaths. Default %USERPROFILE%\.wgp.
 
 .EXAMPLE
     PS C:\> Remove-WingetPackagePaths
-    [OK] Removed the following winget directories from your user PATH:
+    [OK] Removed the following Winget directories from the user PATH:
       - C:\Users\User\AppData\Local\Microsoft\WinGet\Packages\SomeTool\bin
 
 .INPUTS
@@ -5882,45 +6168,46 @@ function Remove-WingetPackagePaths {
 
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2025-06
+    Last Edit: 2026-12
 
     Compatible with Windows PowerShell.
     See Add-WingetPackagePaths
 #>
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
-    param()
+    param(
+        [string]$JunctionRoot = (Join-Path $env:USERPROFILE '.wgp')
+    )
 
-    $wingetRoot = [IO.Path]::Combine($env:LOCALAPPDATA, "Microsoft\WinGet\Packages")
-    $normalizedRoot = $wingetRoot.TrimEnd('\')
+    $roots = @(
+        [IO.Path]::Combine($env:LOCALAPPDATA, 'Microsoft\WinGet\Packages').TrimEnd('\'),
+        $JunctionRoot.TrimEnd('\')
+    )
+    # Directory boundary match on the expanded entry, so %VAR% entries count too.
     $isWingetPackagePath = {
         param([string]$Candidate)
-        $normalizedCandidate = $Candidate.TrimEnd('\')
-        return $normalizedCandidate -ieq $normalizedRoot -or
-            $normalizedCandidate.StartsWith($normalizedRoot + '\', [StringComparison]::OrdinalIgnoreCase)
+        $normalizedCandidate = [Environment]::ExpandEnvironmentVariables($Candidate).Trim().TrimEnd('\')
+        foreach ($root in $roots) {
+            if ($normalizedCandidate -ieq $root -or
+                $normalizedCandidate.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        }
+        return $false
     }
 
     try {
-        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
-        if (-not $key) { throw 'Could not open HKCU\Environment for writing.' }
-        try {
-            $currentPath = [string]$key.GetValue('PATH', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-            $currentPathArr = @($currentPath -split ';' | Where-Object { $_ })
-            $removed = @($currentPathArr | Where-Object { & $isWingetPackagePath $_ })
-            if ($removed.Count -eq 0) {
-                Write-Host 'No Winget package paths found in the user PATH.'
-                return
-            }
-
-            if (-not $PSCmdlet.ShouldProcess("$($removed.Count) Winget package PATH entries", 'Remove from the user PATH')) {
-                return
-            }
-
-            $filtered = @($currentPathArr | Where-Object { -not (& $isWingetPackagePath $_) })
-            $key.SetValue('PATH', ($filtered -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        # Get-UserPathRaw keeps %VAR% references unexpanded; Set-UserPathRaw writes REG_EXPAND_SZ.
+        $currentPathArr = @((Get-UserPathRaw) -split ';' | Where-Object { $_ })
+        $removed = @($currentPathArr | Where-Object { & $isWingetPackagePath $_ })
+        if ($removed.Count -eq 0) {
+            Write-Host 'No Winget package paths found in the user PATH.'
+            return
         }
-        finally {
-            $key.Dispose()
+
+        if (-not $PSCmdlet.ShouldProcess("$($removed.Count) Winget package PATH entries", 'Remove from the user PATH')) {
+            return
         }
+
+        $filtered = @($currentPathArr | Where-Object { -not (& $isWingetPackagePath $_) })
+        Set-UserPathRaw -Value ($filtered -join ';')
 
         $processPathArr = @($env:PATH -split ';' | Where-Object { $_ })
         $env:PATH = @($processPathArr | Where-Object { -not (& $isWingetPackagePath $_) }) -join ';'
@@ -15636,6 +15923,13 @@ function Install-AiTools {
             else {
                 Write-Host "All packages installed successfully." -ForegroundColor Green
             }
+
+            # New portable packages land on the user PATH as long Packages paths;
+            # swap them for short junction entries (see Add-WingetPackagePaths).
+            if ($installed.Count -gt 0) {
+                try { $null = Add-WingetPackagePaths -Confirm:$false }
+                catch { Write-Warning "Could not rebuild WinGet PATH entries: $($_.Exception.Message)" }
+            }
         }
         else {
             Write-Host "All winget packages already present." -ForegroundColor Green
@@ -16741,6 +17035,11 @@ function Invoke-AiUpgrade {
                     else {
                         Write-Warning "Winget update failed for: $($wingetFailures -join ', ')"
                     }
+
+                    # Upgrades can move a portable package to a new version folder and
+                    # re-add a long PATH entry; retarget the junctions and swap it back.
+                    try { $null = Add-WingetPackagePaths -Confirm:$false }
+                    catch { Write-Warning "Could not rebuild WinGet PATH entries: $($_.Exception.Message)" }
                 }
             }
         }
