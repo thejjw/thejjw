@@ -697,6 +697,42 @@ Describe 'Install-AiSkills' {
         @(Get-ChildItem -LiteralPath $root -Force).Name | Should -Be 'thejjw'
     }
 
+    It 'retries a locked rollback after exhausting cache promotion retries' {
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        $script:swapRoot = Get-TestCacheRoot
+        $marker = Join-Path $script:swapRoot 'thejjw\.git\aiskills-cache-owner'
+        $original = [IO.File]::ReadAllText($marker)
+        $script:swapLocks = @([IO.File]::OpenRead($marker))
+        $script:swapSleeps = 0
+        Mock Start-Sleep {
+            $script:swapSleeps++
+            # Release the old cache so it can retire, but block promotion.
+            if ($script:swapSleeps -eq 1) {
+                $script:swapLocks[0].Dispose()
+                $stage = Get-ChildItem -LiteralPath $script:swapRoot -Directory -Filter 'thejjw.staging-*'
+                $script:swapLocks += [IO.File]::OpenRead((Join-Path $stage.FullName '.git\aiskills-cache-owner'))
+            }
+            # Keep the retired cache locked until the first rollback retry.
+            if ($script:swapSleeps -eq 2) {
+                $old = Get-ChildItem -LiteralPath $script:swapRoot -Directory -Filter 'thejjw.old-*'
+                $script:swapLocks += [IO.File]::OpenRead((Join-Path $old.FullName '.git\aiskills-cache-owner'))
+            }
+            if ($script:swapSleeps -eq 5) {
+                foreach ($lock in $script:swapLocks) { $lock.Dispose() }
+            }
+        }
+        try {
+            { Install-AiSkills -RepoUrl (New-FixtureCopy) -Branch main } | Should -Throw
+        }
+        finally {
+            foreach ($lock in $script:swapLocks) { $lock.Dispose() }
+        }
+
+        $script:swapSleeps | Should -Be 5
+        [IO.File]::ReadAllText($marker) | Should -BeExactly $original
+        @(Get-ChildItem -LiteralPath $script:swapRoot -Force).Name | Should -Be 'thejjw'
+    }
+
     It 'refuses a damaged cache when Git discovers the parent checkout' {
         $root = New-FixtureCopy
         $gitDir = Join-Path $root 'thejjw\.git'
@@ -938,6 +974,22 @@ Describe 'Install-AiSkills' {
         ($offlineWarnings -join "`n") | Should -Match 'existing cached clone'
     }
 
+    It 'requires online validation before using a legacy marker offline' {
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+        $marker = Join-Path (Get-TestCacheRoot) 'thejjw\.git\aiskills-cache-owner'
+        $validated = [IO.File]::ReadAllText($marker)
+        $legacy = $validated -replace 'commit=[0-9a-f]+\n$', ''
+        [IO.File]::WriteAllText($marker, $legacy, [Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $repo -Destination "$repo-offline"
+
+        { Install-AiSkills -RepoUrl $repo -Branch main } | Should -Throw '*git clone failed*'
+        [IO.File]::ReadAllText($marker) | Should -BeExactly $legacy
+        Move-Item -LiteralPath "$repo-offline" -Destination $repo
+        Install-AiSkills -RepoUrl $repo -Branch main
+        [IO.File]::ReadAllText($marker) | Should -BeExactly $validated
+    }
+
     It 'fails offline for a different branch and keeps the existing cache' {
         $repo = New-FixtureCopy
         $null = & git -C $repo branch other 2>&1
@@ -1065,6 +1117,26 @@ Describe 'Install-AiSkills' {
         @(& git -C $other status --porcelain) | Should -BeNullOrEmpty
         Test-Path -LiteralPath (Join-Path (Get-TestCacheRoot) 'thejjw\.git\aiskills-cache-owner') | Should -BeTrue
         Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\payload.txt') | Should -Be 'second'
+    }
+
+    It 'refuses a junction above an otherwise ordinary skill directory' {
+        $script:skillsParent = Join-Path (Get-TestCacheRoot) 'thejjw\ai-skills'
+        $script:realSkills = Join-Path $env:USERPROFILE 'relocated-skills'
+        Mock Write-Host { }
+        Mock Write-Host -ParameterFilter { "$Object" -like "*Installing skill 'deep-research' to OpenCode*" } {
+            [IO.Directory]::Move($script:skillsParent, $script:realSkills)
+            $null = New-Item -ItemType Junction -Path $script:skillsParent -Target $script:realSkills
+        }
+        try {
+            { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } |
+                Should -Throw '*OpenCode/deep-research: Refusing to copy linked skill path*ai-skills*'
+        }
+        finally {
+            if ([IO.Directory]::Exists($script:realSkills) -and [IO.Directory]::Exists($script:skillsParent)) {
+                [IO.Directory]::Delete($script:skillsParent)
+            }
+        }
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\deep-research') | Should -BeFalse
     }
 
     It 'refuses a junction inside a skill source before copying it' {
