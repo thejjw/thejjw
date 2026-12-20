@@ -922,6 +922,12 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external query private_token'; External = $true; Url = 'https://example.invalid/org/repo.git?private_token=dummysecret'; Secret = 'dummysecret' }
         @{ Label = 'internal helper without inner scheme'; External = $false; Url = 'https::dummytoken@example.invalid/org/repo.git'; Secret = 'dummytoken' }
         @{ Label = 'external unknown scheme token'; External = $true; Url = 'persistent-https://dummytoken@example.invalid/org/repo.git'; Secret = 'dummytoken' }
+        @{ Label = 'internal fragment'; External = $false; Url = 'https://example.invalid/repo.git#access_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'external bare helper query'; External = $true; Url = 'https::host/repo.git?access_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper fragment'; External = $false; Url = 'https::https://example.invalid/repo.git#dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'external SSH helper fragment'; External = $true; Url = 'ssh::git@example.invalid:org/repo.git#dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'internal SCP query'; External = $false; Url = 'example.invalid:org/repo.git?token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'external nested helper token'; External = $true; Url = 'https::custom::other://dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -962,6 +968,8 @@ Describe 'Install-AiSkills' {
         @{ Label = 'ssh helper'; Url = 'ssh::git@example.invalid:org/repo.git' }
         @{ Label = 'file'; Url = 'file:///C:/repos/repo.git?x=1' }
         @{ Label = 'drive path'; Url = 'C:\repos\repo.git' }
+        @{ Label = 'local hash'; Url = 'C:\repos\repo#1.git' }
+        @{ Label = 'bare helper'; Url = 'https::host/repo.git' }
     ) {
         param($Label, $Url)
         $assertAst = [System.Management.Automation.Language.Parser]::ParseFile(

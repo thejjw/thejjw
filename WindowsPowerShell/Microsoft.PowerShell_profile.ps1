@@ -13310,7 +13310,7 @@ function Install-AiSkills {
 
     # Rejects a Git remote URL that embeds credentials, so they are never
     # logged, cloned, or persisted in cache markers and receipts. Any
-    # scheme:// URL other than file:// may carry no query string (tokens such
+    # network remote may carry no query string or fragment (tokens such
     # as ?access_token=...). SSH and git URLs may name a user (ssh://git@host,
     # git@host:org/repo) but not a password; every other scheme, known or not,
     # may carry no user info at all. The error message never echoes the URL.
@@ -13329,13 +13329,11 @@ function Install-AiSkills {
         $hasCredentials = $false
         $Url = $Url.Trim()
         # An explicit Git remote helper can wrap a URL (https::https://...)
-        # or a bare address (https::token@host/repo). Strip it only when a
-        # scheme:// or user@ follows, so a drive path (C:\...) or an IPv6
-        # literal ([::1]:...) is never mistaken for one.
+        # or a bare address (https::host/repo), even without user info.
         $helper = $null
-        if ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)::(?=[A-Za-z][A-Za-z0-9+.-]*://|[^/\\]+@)') {
+        while ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)::') {
             $helper = $Matches[1].ToLowerInvariant()
-            $Url = $Url.Substring($Matches[0].Length)
+            $Url = $Url.Substring($Matches[0].Length).TrimStart()
         }
         # Only a leading scheme identifies a URL: an SCP path may contain ://.
         if ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)://') {
@@ -13343,11 +13341,6 @@ function Install-AiSkills {
             if ($scheme -ne 'file') {
                 $uri = $null
                 $parsed = [System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$uri)
-                # Any query may carry a token; check the raw text too, so an
-                # unparseable URL cannot slip past.
-                if (($parsed -and $uri.Query) -or ($Url -split '#', 2)[0].Contains('?')) {
-                    $hasCredentials = $true
-                }
                 if ($parsed) { $userInfo = $uri.UserInfo }
                 if (-not $userInfo -and $Url -match '^[^:]+://([^/?#]*)@') {
                     # Unparsed or unknown scheme: use the raw authority text.
@@ -13365,6 +13358,14 @@ function Install-AiSkills {
             $scheme = 'ssh'
             $userInfo = $Matches[1]
         }
+        elseif ($Url -match '^[^/\\:]+:' -and $Url -notmatch '^[A-Za-z]:') {
+            # SCP-style host:path without a user name, excluding drive paths.
+            $scheme = 'ssh'
+        }
+        # Raw delimiters also catch malformed URLs and bare helper addresses.
+        if (($helper -or ($scheme -and $scheme -ne 'file')) -and $Url -match '[?#]') {
+            $hasCredentials = $true
+        }
         if ($userInfo) {
             if ($scheme -in @('ssh', 'git', 'git+ssh', 'ssh+git')) {
                 # A user name is fine; Uri.UserInfo retains escaped
@@ -13377,7 +13378,7 @@ function Install-AiSkills {
             }
         }
         if ($hasCredentials) {
-            throw "$Label RepoUrl embeds credentials or a query string, which would be logged and stored in cache markers and receipts. Remove them from the URL and configure a Git credential helper instead."
+            throw "$Label RepoUrl embeds credentials, a query string or a fragment, which would be logged and stored in cache markers and receipts. Remove them from the URL and configure a Git credential helper instead."
         }
     }
 
