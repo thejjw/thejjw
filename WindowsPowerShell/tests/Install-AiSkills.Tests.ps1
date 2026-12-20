@@ -827,6 +827,30 @@ Describe 'Install-AiSkills' {
         Get-Content -LiteralPath $skillFile | Should -Be '# deep-research B'
     }
 
+    It 'updates a warm cache in place to the peeled commit of a moved annotated tag' {
+        $repo = New-FixtureCopy
+        $null = & git -C $repo -c tag.gpgsign=false tag -a release -m 'release A' 2>&1
+        $LASTEXITCODE | Should -Be 0
+        Install-AiSkills -RepoUrl $repo -Branch release
+        $clone = Join-Path (Get-TestCacheRoot) 'thejjw'
+        $sentinel = Join-Path $clone '.git\warm-update-sentinel'
+        Set-Content -LiteralPath $sentinel -Value 'keep'
+
+        Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\deep-research\SKILL.md' -Value '# release B'
+        $null = & git -C $repo -c tag.gpgsign=false tag -f -a release -m 'release B' 2>&1
+        $LASTEXITCODE | Should -Be 0
+        $commit = @(& git -C $repo rev-parse 'refs/tags/release^{commit}')[0]
+        $commit | Should -Not -Be @(& git -C $repo rev-parse refs/tags/release)[0]
+
+        Install-AiSkills -RepoUrl $repo -Branch release
+
+        Test-Path -LiteralPath $sentinel | Should -BeTrue
+        @(& git -C $clone rev-parse HEAD)[0] | Should -Be $commit
+        $markerPath = Join-Path $clone '.git\aiskills-cache-owner'
+        [IO.File]::ReadAllLines($markerPath)[3] | Should -Be "commit=$commit"
+        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -Be '# release B'
+    }
+
     It 'keeps the owned cache intact when a replacement clone fails' {
         $repo = New-FixtureCopy
         Install-AiSkills -RepoUrl $repo -Branch main
