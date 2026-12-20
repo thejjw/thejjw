@@ -14063,6 +14063,10 @@ function Install-AiSkills {
         # Collect only the permissions that are actually missing or wrong, so a
         # config that is already correct is left byte-for-byte untouched (no
         # needless write and no backup litter on every run).
+        # OpenCode evaluates permission rules in order and the last matching
+        # rule wins, so an allow followed by a matching non-allow wildcard
+        # ('*' any run, '?' one character) is shadowed and must move last.
+        $skillRules = @($config.permission.skill.PSObject.Properties)
         $namesToAllow = New-Object System.Collections.Generic.List[string]
         foreach ($skill in $SkillNames) {
             $candidates = @($skill)
@@ -14070,8 +14074,19 @@ function Install-AiSkills {
             # Explicitly allow 'design-taste-frontend' so permissions apply under both identifiers.
             if ($skill -eq 'taste-skill') { $candidates += 'design-taste-frontend' }
             foreach ($candidate in $candidates) {
-                $existing = $config.permission.skill.PSObject.Properties[$candidate]
-                if (-not $existing -or $existing.Value -ne 'allow') { $namesToAllow.Add($candidate) }
+                if ($namesToAllow.Contains($candidate)) { continue }
+                $index = -1
+                for ($i = 0; $i -lt $skillRules.Count; $i++) {
+                    if ($skillRules[$i].Name -ceq $candidate) { $index = $i }
+                }
+                $needsAllow = ($index -lt 0) -or ($skillRules[$index].Value -ne 'allow')
+                for ($i = $index + 1; -not $needsAllow -and $i -lt $skillRules.Count; $i++) {
+                    $rule = $skillRules[$i]
+                    if ($rule.Value -eq 'allow' -or $rule.Name -notmatch '[*?]') { continue }
+                    $pattern = '^' + ([regex]::Escape($rule.Name) -replace '\\\*', '.*' -replace '\\\?', '.') + '$'
+                    if ($candidate -cmatch $pattern) { $needsAllow = $true }
+                }
+                if ($needsAllow) { $namesToAllow.Add($candidate) }
             }
         }
         if ($namesToAllow.Count -eq 0) {
@@ -14085,11 +14100,13 @@ function Install-AiSkills {
         $backupPath = $null
         if ($configExisted) {
             $backupPath = '{0}.backup-{1}' -f $openCodeConfigFile, (Get-Date -Format 'yyyyMMddHHmmss')
-            Copy-Item -LiteralPath $openCodeConfigFile -Destination $backupPath -Force
+            Copy-Item -LiteralPath $openCodeConfigFile -Destination $backupPath -Force -ErrorAction Stop
         }
 
         foreach ($nameToAllow in $namesToAllow) {
             Write-Verbose "Allowing OpenCode skill permission: $nameToAllow"
+            # Remove first so the rule is re-appended after any wildcard.
+            $config.permission.skill.PSObject.Properties.Remove($nameToAllow)
             $config.permission.skill | Add-Member -NotePropertyName $nameToAllow -NotePropertyValue 'allow' -Force
         }
 

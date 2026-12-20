@@ -1069,4 +1069,38 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\deep-research') | Should -BeFalse
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research') | Should -BeFalse
     }
+
+    It 'moves an OpenCode allow rule shadowed by a later wildcard to the end' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $skillRules = [ordered]@{}
+        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+            $skillRules[$skill] = 'allow'
+            if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
+        }
+        $skillRules['deep-*'] = 'ask'
+        $skillRules['*'] = 'deny'
+        $skillRules['other-?'] = 'allow'
+        $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules } } | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $rules = @((Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission.skill.PSObject.Properties)
+        $names = @($rules | ForEach-Object { $_.Name })
+        $wildcardIndex = [array]::IndexOf($names, '*')
+        ($rules | Where-Object { $_.Name -eq '*' }).Value | Should -Be 'deny'
+        ($rules | Where-Object { $_.Name -eq 'deep-*' }).Value | Should -Be 'ask'
+        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+            [array]::IndexOf($names, $skill) | Should -BeGreaterThan $wildcardIndex
+            ($rules | Where-Object { $_.Name -eq $skill }).Value | Should -Be 'allow'
+        }
+
+        # Now properly ordered: a second run must not rewrite the file.
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
 }
