@@ -773,6 +773,61 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
     }
 
+    It 'reuses a warm cache and falls back offline for a relative -RepoUrl' {
+        $parent = Join-Path $TestDrive ('rel-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $parent
+        $absolute = Join-Path $parent 'fixture-repo'
+        & $script:copyItemCommand -LiteralPath $script:fixtureRepo -Destination $absolute -Recurse -Force
+        $_AiSkillsInternal.ExternalSources = @(
+            @{ Name = 'rel-external'; RepoUrl = '.\fixture-repo'; Branch = 'main'; SparsePath = 'external-skills'; Skills = @('external-test-skill') }
+        )
+        $clones = @('thejjw', 'rel-external' | ForEach-Object { Join-Path (Get-TestCacheRoot) $_ })
+        $skillFile = Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md'
+        $extSkillFile = Join-Path $env:USERPROFILE '.claude\skills\external-test-skill\SKILL.md'
+
+        Push-Location -LiteralPath $parent
+        try {
+            Install-AiSkills -RepoUrl '.\fixture-repo' -Branch main
+            foreach ($clone in $clones) {
+                # Marker and origin both hold the absolute path, so they match.
+                [IO.File]::ReadAllLines((Join-Path $clone '.git\aiskills-cache-owner'))[1] | Should -BeExactly "repoUrl=$absolute"
+                @(& git -C $clone config --get remote.origin.url)[0] | Should -BeExactly $absolute
+                Set-Content -LiteralPath (Join-Path $clone '.git\warm-update-sentinel') -Value 'keep'
+            }
+
+            # Warm repeat run: reused in place, and receipts skip every copy.
+            $script:copyCalls = 0
+            Mock Copy-Item {
+                param($Path, $Destination, $Recurse, $Force)
+                $script:copyCalls++
+                & $script:copyItemCommand -Path $Path -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
+            }
+            $warmWarnings = @()
+            $verbose = @(Install-AiSkills -RepoUrl '.\fixture-repo' -Branch main -Verbose -WarningVariable warmWarnings 4>&1)
+            (@($warmWarnings) + @($verbose) | ForEach-Object { "$_" }) -join "`n" | Should -Not -Match 're-clon|Cloning'
+            $script:copyCalls | Should -Be 0
+            foreach ($clone in $clones) {
+                Test-Path -LiteralPath (Join-Path $clone '.git\warm-update-sentinel') | Should -BeTrue
+            }
+
+            # Offline: the same relative spelling still names the cached clones.
+            Move-Item -LiteralPath $absolute -Destination "$absolute-offline"
+            Remove-Item -LiteralPath $skillFile, $extSkillFile -Force
+            $warnings = @()
+            Install-AiSkills -RepoUrl '.\fixture-repo' -Branch main -Force -WarningVariable warnings
+            @($warnings | Where-Object { "$_" -match 'existing cached clone' }).Count | Should -Be 2
+            ($warnings -join "`n") | Should -Not -Match 'unavailable'
+            Get-Content -LiteralPath $skillFile | Should -Be '# deep-research'
+            Test-Path -LiteralPath $extSkillFile | Should -BeTrue
+            foreach ($clone in $clones) {
+                Test-Path -LiteralPath (Join-Path $clone '.git\warm-update-sentinel') | Should -BeTrue
+            }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+
     It 'fails on a missing branch instead of reusing another cached branch' {
         $repo = New-FixtureCopy
         Install-AiSkills -RepoUrl $repo -Branch main

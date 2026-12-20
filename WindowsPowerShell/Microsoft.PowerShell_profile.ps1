@@ -13388,6 +13388,31 @@ function Install-AiSkills {
         }
     }
 
+    # Returns the remote a clone should use and record. URLs (with or without
+    # a remote helper) and SCP-style remotes are only trimmed; a local path,
+    # relative or absolute, becomes an absolute path resolved against $PWD.
+    # Git stores an absolute local path verbatim as remote.origin.url, so the
+    # cache marker and origin then agree, and a relative path keeps naming
+    # the same cache even when the source directory is absent offline.
+    function Resolve-RepoUrl {
+        param(
+            [AllowEmptyString()]
+            [AllowNull()]
+            [string]$Url
+        )
+
+        if ([string]::IsNullOrWhiteSpace($Url)) { return $Url }
+        $Url = $Url.Trim()
+        if ($Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)::' -or
+            $Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://' -or
+            $Url -match '^([^/\\]+)@[^/\\]*:' -or
+            ($Url -match '^[^/\\:]+:' -and $Url -notmatch '^[A-Za-z]:')) {
+            return $Url
+        }
+        # Unlike Resolve-Path, this also works when the path does not exist.
+        return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Url)
+    }
+
     # Retries transient Windows file/directory lock errors (e.g. Defender or
     # editor watchers holding a handle briefly during swap/cleanup).
     function Invoke-FileOpWithRetry {
@@ -14561,8 +14586,12 @@ function Install-AiSkills {
         # Credential-bearing remotes are refused up front, before any URL is
         # logged, cloned, warned about, or written to a marker or receipt.
         Assert-SafeRepoUrl -Url $RepoUrl -Label 'Internal'
+        $RepoUrl = Resolve-RepoUrl -Url $RepoUrl
         $externalSources = @($_AiSkillsInternal.ExternalSources | Where-Object { $null -ne $_ })
         $sourceNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        # Resolved external RepoUrls by source name, so the caller's source
+        # definitions stay unmodified.
+        $externalUrls = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::OrdinalIgnoreCase)
         $null = $sourceNames.Add($internalSourceName)
         $invalidNameChars = [System.IO.Path]::GetInvalidFileNameChars()
         foreach ($source in $externalSources) {
@@ -14580,7 +14609,9 @@ function Install-AiSkills {
             if (-not $sourceNames.Add($extName)) {
                 throw "External skill source name '$extName' is duplicated or reserved; each name must be unique and differ from '$internalSourceName'."
             }
-            Assert-SafeRepoUrl -Url ([string](Get-SourceField -Source $source -Field 'RepoUrl')) -Label "External skill source '$extName'"
+            $extUrl = [string](Get-SourceField -Source $source -Field 'RepoUrl')
+            Assert-SafeRepoUrl -Url $extUrl -Label "External skill source '$extName'"
+            $externalUrls[$extName] = Resolve-RepoUrl -Url $extUrl
         }
 
         if ($useCache) {
@@ -14642,7 +14673,7 @@ function Install-AiSkills {
         $externalInstalls = @()
         foreach ($source in $externalSources) {
             $extName = [string](Get-SourceField -Source $source -Field 'Name')
-            $extUrl = [string](Get-SourceField -Source $source -Field 'RepoUrl')
+            $extUrl = $externalUrls[$extName]
             try {
                 $extBranch = [string](Get-SourceField -Source $source -Field 'Branch')
                 $extSparse = [string](Get-SourceField -Source $source -Field 'SparsePath')
