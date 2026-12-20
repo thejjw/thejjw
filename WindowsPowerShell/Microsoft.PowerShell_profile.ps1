@@ -7791,20 +7791,24 @@ Locks down the file Secret.txt so that no one has access.
 Author: jjw(@thejjw)
 Last Edit: Sept 2025
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param (
         [Parameter(Mandatory = $true)]
         [string]$Path
     )
 
-    if (-not (Test-Path $Path)) {
+    if (-not (Test-Path -LiteralPath $Path)) {
         Write-Error "The file '$Path' does not exist."
+        return
+    }
+
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Remove all access rules')) {
         return
     }
 
     try {
         # Get current ACL
-        $acl = Get-Acl $Path
+        $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
 
         # Disable inheritance and remove inherited rules
         $acl.SetAccessRuleProtection($true, $false)
@@ -7815,11 +7819,11 @@ Last Edit: Sept 2025
         }
 
         # Apply the stripped ACL back to the file
-        Set-Acl -Path $Path -AclObject $acl
+        Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
 
         Write-Output "File '$Path' has been locked down. Current access rules:"
 
-        $rules = (Get-Acl $Path).Access
+        $rules = @((Get-Acl -LiteralPath $Path -ErrorAction Stop).Access)
         if ($rules.Count -eq 0) {
             Write-Output "  [Empty: no access rules](expected result)"
         }
