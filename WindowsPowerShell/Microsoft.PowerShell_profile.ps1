@@ -8883,7 +8883,7 @@ function Install-ClaudeGlobalSettings {
     Author: jjw(@thejjw)
     Last Edit: 2026-06
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [switch]$Force
     )
@@ -8897,6 +8897,11 @@ function Install-ClaudeGlobalSettings {
         return
     }
 
+    $settingsJson = Join-Path $claudeDir 'settings.json'
+    if (-not $PSCmdlet.ShouldProcess($settingsJson, 'Configure Claude global settings')) {
+        return
+    }
+
     if (-not (Test-Path -LiteralPath $claudeBinDir)) {
         $null = New-Item -ItemType Directory -Path $claudeBinDir -Force
     }
@@ -8904,32 +8909,51 @@ function Install-ClaudeGlobalSettings {
     $targetStatusLine = Join-Path $claudeBinDir 'cc_statusline.sh'
 
     try {
-        Invoke-RestMethod -Uri $_AiToolsInternal.Urls.CcStatusline -OutFile $targetStatusLine
+        Invoke-RestMethod -Uri $_AiToolsInternal.Urls.CcStatusline -OutFile $targetStatusLine -ErrorAction Stop
     } catch {
         Write-Warning "claude: download failure caused setup to stop ($($_)). Please check internet availability and run the command again."
         return
     }
 
-    $settingsJson = Join-Path $claudeDir 'settings.json'
-
     if (Test-Path -LiteralPath $settingsJson) {
-        $settings = Get-Content -LiteralPath $settingsJson -Raw | ConvertFrom-Json
+        try {
+            $settings = [IO.File]::ReadAllText($settingsJson) | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            throw "claude: unable to parse settings file '$settingsJson': $($_.Exception.Message)"
+        }
     }
     else {
         $settings = [pscustomobject]@{}
     }
 
+    if ($null -eq $settings -or $settings.GetType() -ne [System.Management.Automation.PSCustomObject]) {
+        throw "claude: settings file '$settingsJson' must contain a JSON object."
+    }
+
     $settings | Add-Member -NotePropertyName 'attribution' -NotePropertyValue ([pscustomobject]@{ commit = ''; pr = ''; sessionUrl = $false }) -Force
 
-    # Prefer PowerShell tool over Bash on Windows
-    $settings | Add-Member -NotePropertyName 'env' -NotePropertyValue ([pscustomobject]@{ CLAUDE_CODE_USE_POWERSHELL_TOOL = '1' }) -Force
+    # Prefer PowerShell tool over Bash on Windows while preserving existing env keys.
+    $envProperty = $settings.PSObject.Properties['env']
+    if ($envProperty -and $null -ne $envProperty.Value -and $envProperty.Value.GetType() -ne [System.Management.Automation.PSCustomObject]) {
+        Write-Warning 'claude: env must be a JSON object; settings were not changed.'
+        return
+    }
+    if ($envProperty -and $null -ne $envProperty.Value -and $envProperty.Value.GetType() -eq [System.Management.Automation.PSCustomObject]) {
+        $envSettings = $envProperty.Value
+    }
+    else {
+        $envSettings = [pscustomobject]@{}
+        $settings | Add-Member -NotePropertyName 'env' -NotePropertyValue $envSettings -Force
+    }
+    $envSettings | Add-Member -NotePropertyName 'CLAUDE_CODE_USE_POWERSHELL_TOOL' -NotePropertyValue '1' -Force
 
     if (Test-Path -LiteralPath $targetStatusLine) {
         # On Windows, .sh files are not directly executable; locate Git bash and
         # write a .cmd wrapper so Claude Code can invoke the script without PATH issues.
         $bashExe = $null
         foreach ($candidate in @('C:\Program Files\Git\bin\bash.exe', 'C:\Program Files\Git\usr\bin\bash.exe')) {
-            if (Test-Path $candidate) { $bashExe = $candidate; break }
+            if (Test-Path -LiteralPath $candidate) { $bashExe = $candidate; break }
         }
         if (-not $bashExe) {
             $bashCmd = Get-Command bash.exe -ErrorAction SilentlyContinue
@@ -9000,7 +9024,7 @@ function Install-AgySettings {
     $settingsJson = Join-Path $agyDir 'settings.json'
 
     if (Test-Path -LiteralPath $settingsJson) {
-        $settings = Get-Content -LiteralPath $settingsJson -Raw | ConvertFrom-Json
+        $settings = [IO.File]::ReadAllText($settingsJson) | ConvertFrom-Json
     }
     else {
         $settings = [pscustomobject]@{}
@@ -9232,7 +9256,7 @@ function Install-QwenSettings {
     Settings reference (review when updating these defaults):
     https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [switch]$Force
     )
@@ -9246,13 +9270,17 @@ function Install-QwenSettings {
         return
     }
 
+    if (-not $PSCmdlet.ShouldProcess($settingsJson, 'Configure Qwen privacy and telemetry settings')) {
+        return
+    }
+
     if (-not (Test-Path -LiteralPath $qwenDir)) {
         $null = New-Item -ItemType Directory -Path $qwenDir -Force
     }
 
     if (Test-Path -LiteralPath $settingsJson) {
         try {
-            $settings = Get-Content -LiteralPath $settingsJson -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $settings = [IO.File]::ReadAllText($settingsJson) | ConvertFrom-Json -ErrorAction Stop
         }
         catch {
             throw "qwen: unable to parse settings file '$settingsJson': $($_.Exception.Message)"
@@ -9262,13 +9290,13 @@ function Install-QwenSettings {
         $settings = [pscustomobject]@{}
     }
 
-    if ($null -eq $settings -or $settings -isnot [pscustomobject]) {
+    if ($null -eq $settings -or $settings.GetType() -ne [System.Management.Automation.PSCustomObject]) {
         throw "qwen: settings file '$settingsJson' must contain a JSON object."
     }
 
     foreach ($sectionName in @('privacy', 'ui', 'telemetry')) {
         $section = $settings.PSObject.Properties[$sectionName]
-        if ($null -eq $section -or $null -eq $section.Value -or $section.Value -isnot [pscustomobject]) {
+        if ($null -eq $section -or $null -eq $section.Value -or $section.Value.GetType() -ne [System.Management.Automation.PSCustomObject]) {
             $settings | Add-Member -NotePropertyName $sectionName -NotePropertyValue ([pscustomobject]@{}) -Force
         }
     }
@@ -13184,7 +13212,7 @@ function Install-AiSkills {
         }
 
         Write-Verbose "Reading OpenCode config: $openCodeConfigFile"
-        $rawConfig = Get-Content -LiteralPath $openCodeConfigFile -Raw
+        $rawConfig = [IO.File]::ReadAllText($openCodeConfigFile)
         $jsoncInfo = $null
         try {
             $config = $rawConfig | ConvertFrom-Json

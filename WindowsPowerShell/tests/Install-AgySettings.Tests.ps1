@@ -124,4 +124,17 @@ Describe 'Install-AgySettings' {
             $Message -eq 'agy: permissions must be a JSON object; settings were not changed.'
         }
     }
+
+    It 'preserves BOMless UTF-8 non-ASCII values and writes BOMless UTF-8' {
+        $label = [string]([char]0xD55C) + [char]0xAE00 + '-' + [char]0x00E9
+        $existing = @{ note = $label } | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText($script:settingsJson, $existing, [Text.UTF8Encoding]::new($false))
+
+        Install-AgySettings -Force
+
+        $bytes = [IO.File]::ReadAllBytes($script:settingsJson)
+        @($bytes | Select-Object -First 3) | Should -Not -Be @(0xEF, 0xBB, 0xBF)
+        $settings = [IO.File]::ReadAllText($script:settingsJson) | ConvertFrom-Json
+        ($settings.note -ceq $label) | Should -BeTrue
+    }
 }

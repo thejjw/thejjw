@@ -362,4 +362,21 @@ Describe 'Install-AiSkills' {
         Get-Content -LiteralPath $configPath -Raw | Should -BeExactly $existingText
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.jsonc.backup-*').Count | Should -Be 0
     }
+
+    It 'preserves BOMless UTF-8 non-ASCII values in opencode.jsonc' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.jsonc'
+        $label = [string]([char]0xD55C) + [char]0xAE00 + '-' + [char]0x00E9
+        $jsonc = @{ note = $label } | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText($configPath, $jsonc, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        @($bytes | Select-Object -First 3) | Should -Not -Be @(0xEF, 0xBB, 0xBF)
+        $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
+        ($config.note -ceq $label) | Should -BeTrue
+        $config.permission.skill.'deep-research' | Should -Be 'allow'
+    }
 }
