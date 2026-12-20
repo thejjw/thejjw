@@ -13331,12 +13331,13 @@ function Get-UserPathReport {
       on the environment block, so neither threshold is documented for
       Windows 10/11.
       https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables
-    - Observed on Windows 11 (2026-12-20): with a 4,670-character user Path
-      (about 5,250 combined), the Paseo desktop app, started from Explorer
-      shortly after sign-in, logged a PATH with only the machine entries
-      (%APPDATA%\Paseo\logs\main.log, "[login-shell-env]" beforePath). After
-      Explorer received a later WM_SETTINGCHANGE, programs it launched got the
-      full PATH again. The threshold that triggers this was not pinned down.
+    - Observed on Windows 11 (2026-12-20): after sign-in with a 4,670- and
+      again with a 4,206-character user Path (REG_EXPAND_SZ), the desktop
+      explorer.exe held only the 580-character machine PATH, read directly
+      from its process environment block. Every app started from the Start
+      menu or taskbar (Paseo, Chrome, Herdr) inherited that, and a
+      WM_SETTINGCHANGE broadcast did not repair it. The exact threshold
+      (4095 or 2047, raw or expanded) was not pinned down.
 #>
     [CmdletBinding()]
     param(
