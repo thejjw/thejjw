@@ -13410,7 +13410,12 @@ function Install-AiSkills {
             return $Url
         }
         # Unlike Resolve-Path, this also works when the path does not exist.
-        return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Url)
+        $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Url)
+        # Keep the cache key stable when tab completion adds a separator.
+        # A drive root must retain its separator (C:\ is different from C:).
+        $root = [IO.Path]::GetPathRoot($path)
+        if ($path.Length -gt $root.Length) { return $path.TrimEnd('\', '/') }
+        return $path
     }
 
     # Retries transient Windows file/directory lock errors (e.g. Defender or

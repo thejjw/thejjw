@@ -817,18 +817,18 @@ Describe 'Install-AiSkills' {
                 & $script:copyItemCommand -Path $Path -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
             }
             $warmWarnings = @()
-            $verbose = @(Install-AiSkills -RepoUrl '.\fixture-repo' -Branch main -Verbose -WarningVariable warmWarnings 4>&1)
+            $verbose = @(Install-AiSkills -RepoUrl './fixture-repo/' -Branch main -Verbose -WarningVariable warmWarnings 4>&1)
             (@($warmWarnings) + @($verbose) | ForEach-Object { "$_" }) -join "`n" | Should -Not -Match 're-clon|Cloning'
             $script:copyCalls | Should -Be 0
             foreach ($clone in $clones) {
                 Test-Path -LiteralPath (Join-Path $clone '.git\warm-update-sentinel') | Should -BeTrue
             }
 
-            # Offline: the same relative spelling still names the cached clones.
+            # Offline: a trailing separator still names the same cached clone.
             Move-Item -LiteralPath $absolute -Destination "$absolute-offline"
             Remove-Item -LiteralPath $skillFile, $extSkillFile -Force
             $warnings = @()
-            Install-AiSkills -RepoUrl '.\fixture-repo' -Branch main -Force -WarningVariable warnings
+            Install-AiSkills -RepoUrl '.\fixture-repo\' -Branch main -Force -WarningVariable warnings
             @($warnings | Where-Object { "$_" -match 'existing cached clone' }).Count | Should -Be 2
             ($warnings -join "`n") | Should -Not -Match 'unavailable'
             Get-Content -LiteralPath $skillFile | Should -Be '# deep-research'
