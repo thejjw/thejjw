@@ -4245,7 +4245,7 @@ function Save-Download {
         $download = Invoke-WebRequest2 -Uri "https://go.microsoft.com/fwlink/?linkid=2109047&Channel=Stable&language=en&consent=1"
         $download | Save-Download 
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param (
         [Parameter(Mandatory = $true, ValueFromPipeline)]
         [Microsoft.PowerShell.Commands.WebResponseObject]
@@ -4256,37 +4256,75 @@ function Save-Download {
         $Directory = "."
     )
 
-    $errorMessage = "Cannot determine filename for download."
+    process {
+        $errorMessage = "Cannot determine filename for download."
 
-    if (!($WebResponse.Headers.ContainsKey("Content-Disposition"))) {
-        Write-Error $errorMessage -ErrorAction Stop
-    }
+        $dispositionKey = $WebResponse.Headers.Keys | Where-Object { $_ -ieq 'Content-Disposition' } | Select-Object -First 1
+        if (-not $dispositionKey) {
+            Write-Error $errorMessage -ErrorAction Stop
+        }
 
-    # Parse Content-Disposition with the framework class rather than regex to handle
-    # quoted filenames, charset parameters, and RFC 6266 edge cases correctly
-    $content = [System.Net.Mime.ContentDisposition]::new($WebResponse.Headers["Content-Disposition"])
-    
-    $fileName = $content.FileName
+        # Parse Content-Disposition with the framework class rather than regex to handle
+        # quoted filenames, charset parameters, and RFC 6266 edge cases correctly
+        $content = [System.Net.Mime.ContentDisposition]::new([string]$WebResponse.Headers[$dispositionKey])
 
-    if (!$fileName) {
-        Write-Error $errorMessage -ErrorAction Stop
-    }
+        $fileName = $content.FileName
+        if ([string]::IsNullOrWhiteSpace($fileName)) {
+            Write-Error $errorMessage -ErrorAction Stop
+        }
 
-    if (!(Test-Path -Path $Directory)) {
-        New-Item -Path $Directory -ItemType Directory
-    }
-    
-    $fullPath = Join-Path -Path $Directory -ChildPath $fileName
+        $leafName = [System.IO.Path]::GetFileName(($fileName -replace '/', '\'))
+        $invalidChars = [System.IO.Path]::GetInvalidFileNameChars()
+        if ([string]::IsNullOrWhiteSpace($leafName) -or
+            $leafName -eq '.' -or
+            $leafName -eq '..' -or
+            $leafName.IndexOf(':') -ge 0 -or
+            $leafName.IndexOfAny($invalidChars) -ge 0) {
+            Write-Error $errorMessage -ErrorAction Stop
+        }
 
-    Write-Verbose "Downloading to $fullPath"
+        $resolvedDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Directory)
+        $fullPath = Join-Path -Path $resolvedDir -ChildPath $leafName
 
-    # Write via FileStream instead of Set-Content/Out-File because the response
-    # body is a raw byte array; converting to string would corrupt binary downloads
-    $file = [System.IO.FileStream]::new($fullPath, [System.IO.FileMode]::Create)
-    try {
-        $file.Write($WebResponse.Content, 0, $WebResponse.RawContentLength)
-    } finally {
-        $file.Close()
+        $fullDirPrefix = [System.IO.Path]::GetFullPath($resolvedDir).TrimEnd('\') + '\'
+        $canonicalFullPath = [System.IO.Path]::GetFullPath($fullPath)
+        if (-not $canonicalFullPath.StartsWith($fullDirPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            Write-Error $errorMessage -ErrorAction Stop
+        }
+
+        if (-not $PSCmdlet.ShouldProcess($canonicalFullPath, 'Save downloaded file')) {
+            return
+        }
+
+        if (-not (Test-Path -LiteralPath $resolvedDir)) {
+            $null = New-Item -Path $resolvedDir -ItemType Directory -Force
+        }
+
+        Write-Verbose "Downloading to $canonicalFullPath"
+
+        # Write via FileStream instead of Set-Content/Out-File because the response
+        # body may be raw binary bytes; prefer RawContentStream so chunked (-1) or
+        # decompressed responses never truncate or fail on RawContentLength.
+        $file = [System.IO.FileStream]::new($canonicalFullPath, [System.IO.FileMode]::Create)
+        try {
+            if ($WebResponse.RawContentStream -and $WebResponse.RawContentStream.CanRead -and
+                ($WebResponse.RawContentStream.Length -gt 0 -or $null -eq $WebResponse.Content)) {
+                if ($WebResponse.RawContentStream.CanSeek) {
+                    $WebResponse.RawContentStream.Position = 0
+                }
+                $WebResponse.RawContentStream.CopyTo($file)
+            }
+            elseif ($WebResponse.Content -is [byte[]]) {
+                $file.Write($WebResponse.Content, 0, $WebResponse.Content.Length)
+            }
+            elseif ($WebResponse.Content -is [string]) {
+                $textBytes = [System.Text.Encoding]::UTF8.GetBytes($WebResponse.Content)
+                $file.Write($textBytes, 0, $textBytes.Length)
+            }
+        }
+        finally {
+            $file.Dispose()
+        }
     }
 }
 
