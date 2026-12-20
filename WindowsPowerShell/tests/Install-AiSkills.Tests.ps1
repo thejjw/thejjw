@@ -940,4 +940,55 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path (Get-TestCacheRoot) 'thejjw\.git\aiskills-cache-owner') | Should -BeTrue
         Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\payload.txt') | Should -Be 'second'
     }
+
+    It 'refuses a junction inside a skill source before copying it' {
+        $outside = Join-Path $TestDrive ('outside-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $outside -Force
+        Set-Content -LiteralPath (Join-Path $outside 'secret.txt') -Value 'secret'
+        $script:junctionTarget = $outside
+        $script:plantedLink = Join-Path (Get-TestCacheRoot) 'thejjw\ai-skills\deep-research\linked'
+        $script:deepResearchCopies = 0
+        # Plant the link after the cache is validated, right before the copy.
+        Mock Write-Host { }
+        Mock Write-Host -ParameterFilter { "$Object" -like "*Installing skill 'deep-research' to OpenCode*" } {
+            if (-not (Test-Path -LiteralPath $script:plantedLink)) {
+                $null = New-Item -ItemType Junction -Path $script:plantedLink -Target $script:junctionTarget
+            }
+        }
+        Mock Copy-Item {
+            param($Path, $Destination, $Recurse, $Force)
+            if ($Destination -like '*deep-research.tmp-install') { $script:deepResearchCopies++ }
+            & $script:copyItemCommand -Path $Path -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
+        }
+
+        try {
+            { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*OpenCode/deep-research: Refusing to copy linked skill path*'
+        }
+        finally {
+            if (Test-Path -LiteralPath $script:plantedLink) { [IO.Directory]::Delete($script:plantedLink) }
+        }
+
+        $script:deepResearchCopies | Should -Be 0
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\deep-research') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\deep-research.tmp-install') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
+        Get-Content -LiteralPath (Join-Path $outside 'secret.txt') | Should -Be 'secret'
+    }
+
+    It 'checks out committed symlinks as plain files' {
+        $repo = New-FixtureCopy
+        $blob = @('../../outside-secret' | & git -C $repo hash-object -w --stdin)[0]
+        & git -C $repo update-index --add --cacheinfo "120000,$blob,ai-skills/deep-research/link"
+        $null = & git -C $repo -c commit.gpgsign=false commit -m 'add symlink' 2>&1
+        $LASTEXITCODE | Should -Be 0
+
+        Install-AiSkills -RepoUrl $repo -Branch main
+
+        $installed = Join-Path $env:USERPROFILE '.claude\skills\deep-research\link'
+        Test-Path -LiteralPath $installed -PathType Leaf | Should -BeTrue
+        ([IO.File]::GetAttributes($installed) -band [IO.FileAttributes]::ReparsePoint) | Should -Be 0
+        # PowerShell piping appends a newline to the link target blob.
+        [IO.File]::ReadAllText($installed).TrimEnd() | Should -BeExactly '../../outside-secret'
+    }
 }

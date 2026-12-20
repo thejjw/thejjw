@@ -13341,6 +13341,7 @@ function Install-AiSkills {
     # Repository-local Git environment variables (GIT_DIR, GIT_WORK_TREE, ...)
     # inherited from the caller are cleared for the child process and restored
     # afterwards, so they can never redirect cache operations to another repo.
+    # core.symlinks=false makes every checkout write links as plain files.
     function Invoke-GitCommand {
         param(
             [Parameter(Mandatory = $true)]
@@ -13373,7 +13374,7 @@ function Install-AiSkills {
         }
         try {
             foreach ($n in $gitEnvState.Names) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
-            $gitArgs = $Arguments
+            $gitArgs = @('-c', 'core.symlinks=false') + $Arguments
             $lines = @()
             if ($ShowOutput) {
                 & git @gitArgs | Out-Host
@@ -13729,6 +13730,39 @@ function Install-AiSkills {
         }
     }
 
+    # Throws when the skill directory, any parent up to the repository root,
+    # or any entry inside the skill tree is a symlink, junction, or other
+    # reparse point. Links are detected by attribute and never followed.
+    function Assert-NoLinkedSkillPath {
+        param(
+            [Parameter(Mandatory = $true)]
+            [string]$SkillPath,
+            [string]$RepoRoot
+        )
+
+        $reparse = [IO.FileAttributes]::ReparsePoint
+        $current = [IO.Path]::GetFullPath($SkillPath).TrimEnd('\')
+        $rootFull = if ($RepoRoot) { [IO.Path]::GetFullPath($RepoRoot).TrimEnd('\') } else { $current }
+        while ($current) {
+            if ([IO.File]::GetAttributes($current) -band $reparse) {
+                throw "Refusing to copy linked skill path '$current'."
+            }
+            if ($current -ieq $rootFull -or -not (Test-ChildPath -ParentPath $rootFull -ChildPath $current)) { break }
+            $current = [IO.Path]::GetDirectoryName($current)
+        }
+
+        $pending = New-Object System.Collections.Generic.Stack[System.IO.DirectoryInfo]
+        $pending.Push([IO.DirectoryInfo]::new($SkillPath))
+        while ($pending.Count -gt 0) {
+            foreach ($entry in $pending.Pop().EnumerateFileSystemInfos()) {
+                if ($entry.Attributes -band $reparse) {
+                    throw "Refusing to copy linked skill path '$($entry.FullName)'."
+                }
+                if ($entry -is [IO.DirectoryInfo]) { $pending.Push($entry) }
+            }
+        }
+    }
+
     # Installs one skill directory through a staging sibling and a recoverable
     # backup. The receipt is written into staging before promotion, so it is
     # replaced atomically with the content; an install without a tree hash
@@ -13746,6 +13780,7 @@ function Install-AiSkills {
             [string]$ExpectedTreeHash,
             [string]$SourceRepoUrl,
             [string]$SourceBranch,
+            [string]$SourceRepoRoot,
             [switch]$ForceInstall
         )
 
@@ -13774,6 +13809,8 @@ function Install-AiSkills {
         }
 
         Write-Host "[info] Installing skill '$SkillName' to $ToolName"
+        # Copy-Item would follow a link out of the clone; refuse before staging.
+        Assert-NoLinkedSkillPath -SkillPath $src -RepoRoot $SourceRepoRoot
         if (-not (Test-Path -LiteralPath $DestinationRoot)) {
             Write-Verbose "Creating skill root: $DestinationRoot"
             $null = New-Item -ItemType Directory -Path $DestinationRoot -Force -ErrorAction Stop
@@ -14037,6 +14074,7 @@ function Install-AiSkills {
             [Parameter(Mandatory = $true)]
             [string]$ToolName,
             [hashtable]$TreeHashes,
+            [string]$SourceRepoRoot,
             [System.Collections.Generic.List[object]]$FailureList,
             [switch]$ForceInstall
         )
@@ -14054,6 +14092,7 @@ function Install-AiSkills {
                     -ExpectedTreeHash $treeHash `
                     -SourceRepoUrl $SourceRepoUrl `
                     -SourceBranch $SourceBranch `
+                    -SourceRepoRoot $SourceRepoRoot `
                     -ForceInstall:$ForceInstall
                 if ($result -eq 'Skipped') {
                     $skipped += $skill
@@ -14133,6 +14172,7 @@ function Install-AiSkills {
 
         $allInternalSkills = @($openCodeClaudeSkills + $antigravityCliSkills + $codexSkills | Select-Object -Unique)
         $skillsSourceDir = $null
+        $internalCloneDir = $null
         if ($allInternalSkills.Count -gt 0) {
             $internalSparsePaths = @($allInternalSkills | ForEach-Object { "$($_AiSkillsInternal.SparsePath)/$_" })
             $internalCloneDir = Sync-GitSkillRepo `
@@ -14206,6 +14246,7 @@ function Install-AiSkills {
                     RepoUrl    = $extUrl
                     Branch     = $extBranch
                     SourceDir  = $extSourceDir
+                    CloneDir   = $extCloneDir
                     Skills     = $extSkills
                     TreeHashes = $extTreeHashes
                 }
@@ -14246,6 +14287,7 @@ function Install-AiSkills {
                     -DestinationRoot $target.DestinationRoot `
                     -ToolName $target.ToolName `
                     -TreeHashes $internalTreeHashes `
+                    -SourceRepoRoot $internalCloneDir `
                     -FailureList $failures `
                     -ForceInstall:$Force
                 $toolInstalled += $internalOutcome.Installed
@@ -14262,6 +14304,7 @@ function Install-AiSkills {
                     -DestinationRoot $target.DestinationRoot `
                     -ToolName $target.ToolName `
                     -TreeHashes $ext.TreeHashes `
+                    -SourceRepoRoot $ext.CloneDir `
                     -FailureList $failures `
                     -ForceInstall:$Force
                 $toolInstalled += $extOutcome.Installed
