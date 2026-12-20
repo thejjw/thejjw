@@ -13297,10 +13297,10 @@ function Get-UserPathReport {
       Missing        folder does not exist
       NoExecutables  folder holds no file with a PATHEXT or .ps1 extension
       Ok             everything else
-    Windows has documented trouble with very long PATH values: past about 2047
-    or 4095 characters, programs started right after sign-in can get no user
-    PATH at all. The report compares the expanded machine + user length with
-    those limits. Read-only; Optimize-UserPath does the trimming.
+    The report also compares the expanded machine + user length with two
+    warning thresholds, 2047 and 4095 characters. These are heuristics, not
+    documented Windows 11 limits; see NOTES for where they come from.
+    Read-only; Optimize-UserPath does the trimming.
 .PARAMETER Quiet
     Return the report without printing it.
 .OUTPUTS
@@ -13313,12 +13313,39 @@ function Get-UserPathReport {
     Author: jjw(@thejjw)
     Last Edit: 2026-12
     See Optimize-UserPath, Restore-UserPath.
+
+    Where the 2047 / 4095 thresholds come from (sources checked 2026-12-20):
+    - Microsoft KB2685893 (Vista, 7, Server 2008/R2): during WM_SETTINGCHANGE
+      handling, "The enumerating function assumes that the environment variable
+      is limited to 2048 characters"; its hotfix raises the maximum "from 2047
+      characters to 4095 characters".
+      https://support.microsoft.com/kb/2685893
+    - Raymond Chen, The Old New Thing (2010): building the environment block
+      from the Environment registry key hits "a 2048-character limit in the
+      code that parses that registry key".
+      https://devblogs.microsoft.com/oldnewthing/20100203-00/?p=15083
+    - Basler knowledge base, Windows 7: "No environment variable should be
+      longer than 2047 characters."
+      https://docs.baslerweb.com/knowledge/windows-unusable-after-extending-the-environment-variable-to-more-than-2047-characters
+    - Current Microsoft docs give 32,767 characters per variable and no limit
+      on the environment block, so neither threshold is documented for
+      Windows 10/11.
+      https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables
+    - Observed on Windows 11 (2026-12-20): with a 4,670-character user Path
+      (about 5,250 combined), the Paseo desktop app, started from Explorer
+      shortly after sign-in, logged a PATH with only the machine entries
+      (%APPDATA%\Paseo\logs\main.log, "[login-shell-env]" beforePath). After
+      Explorer received a later WM_SETTINGCHANGE, programs it launched got the
+      full PATH again. The threshold that triggers this was not pinned down.
 #>
     [CmdletBinding()]
     param(
         [switch]$Quiet
     )
 
+    # Warning thresholds, not enforced limits; see NOTES above for sources.
+    # 2047: the pre-hotfix limit in KB2685893 and Raymond Chen's registry parser.
+    # 4095: the KB2685893 hotfix limit.
     $softLimit = 2047
     $hardLimit = 4095
     # Statuses Optimize-UserPath removes by default; NoExecutables is opt-in there.
@@ -13408,7 +13435,7 @@ function Get-UserPathReport {
             Write-Host "WinGet package folders: $($wingetEntries.Count) entries, $wingetChars characters." -ForegroundColor Gray
         }
         $color = switch ($status) { 'Ok' { 'Green' } 'OverSoftLimit' { 'Yellow' } default { 'Red' } }
-        Write-Host ("User PATH: {0} entries, {1} characters stored, {2} expanded; machine + user: {3} (limits ~{4} / ~{5})." -f `
+        Write-Host ("User PATH: {0} entries, {1} characters stored, {2} expanded; machine + user: {3} (warning thresholds {4} / {5}; see Get-Help Get-UserPathReport -Full)." -f `
                 $report.EntryCount, $report.RawLength, $report.ExpandedLength, $combinedLength, $softLimit, $hardLimit) -ForegroundColor $color
         if ($report.RemovableCount -gt 0) {
             Write-Host "Optimize-UserPath can remove $($report.RemovableCount) of these entries (try -WhatIf first)." -ForegroundColor Cyan
@@ -15847,8 +15874,10 @@ try { irm '__URL__' | iex } catch {
             Write-Host "Created docker alias (docker.bat) for podman in Winget Links directory." -ForegroundColor Green
         }
 
-        # Installs above can lengthen the user PATH; past ~2047/4095 characters,
-        # programs started right after sign-in may get no user PATH at all.
+        # Installs above can lengthen the user PATH. Past the 2047/4095 thresholds
+        # (KB2685893 and Raymond Chen; heuristics on Windows 11, see the NOTES of
+        # Get-UserPathReport), programs started right after sign-in were seen
+        # with no user PATH at all.
         try {
             $pathReport = Get-UserPathReport -Quiet
             if ($pathReport -and $pathReport.Status -ne 'Ok') {
