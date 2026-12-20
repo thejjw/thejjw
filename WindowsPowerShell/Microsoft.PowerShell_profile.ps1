@@ -13170,11 +13170,17 @@ function Install-AiSkills {
     history) to fetch only the requested skill directories from the thejjw
     repository and $_AiSkillsInternal.ExternalSources, then installs them into
     OpenCode, Claude Code, Antigravity App/IDE, Antigravity CLI, and Codex.
-    Clones and per-skill tree hashes are cached under %TEMP% by default so
-    repeat runs skip unchanged downloads and copies unless -Force is passed.
-    Transient Windows directory-lock errors are retried briefly, and per-skill
-    failures are collected and reported together at the end without stopping
-    the rest of the run.
+    Clones are cached under %TEMP% by default; each cache clone carries an
+    ownership marker in its .git directory, and a directory without it is never
+    deleted, reset, or cleaned. When the remote is unreachable, an existing
+    cache is reused with a warning. Each installed skill directory carries a
+    receipt (.aiskills-receipt.json) recording the source and Git tree hash,
+    so repeat runs skip unchanged copies unless -Force is passed.
+    An unavailable external source only warns and is skipped; it never fails
+    the run. Per-skill copy/install failures and OpenCode permission failures
+    are collected, the rest of the run continues, and a single aggregated
+    error is thrown at the end. Transient Windows directory-lock errors are
+    retried briefly.
 .PARAMETER RepoUrl
     Git repository URL that contains the ai-skills directory.
 .PARAMETER Branch
@@ -13182,13 +13188,15 @@ function Install-AiSkills {
 .PARAMETER KeepTemp
     Preserves the temporary clone root when -NoCache is specified.
 .PARAMETER Force
-    Re-copies skills even when their cached tree hash matches the installed copy.
+    Re-copies skills even when their receipt matches the source tree hash.
 .PARAMETER NoCache
-    Bypasses the temp-directory clone cache and install state tracking.
+    Bypasses the clone cache. Skills are installed without a receipt, so the
+    next cached run re-copies them.
 .PARAMETER CacheDir
-    Directory used for cached shallow clones and install state. Defaults to
+    Directory used for cached shallow clones. Defaults to
     %TEMP%\Install-AiSkills\cache (or under $env:USERPROFILE\AppData\Local\Temp
-    when %TEMP% is outside $env:USERPROFILE).
+    when %TEMP% is outside $env:USERPROFILE). Existing subdirectories without
+    the Install-AiSkills ownership marker are refused, never replaced.
 .EXAMPLE
     Install-AiSkills
 .EXAMPLE
@@ -13209,16 +13217,18 @@ function Install-AiSkills {
 
     $tmpDir = $null
     $useCache = -not $NoCache
-    $stateDirty = $false
-    $statePath = $null
-    $installState = [hashtable]::new([StringComparer]::OrdinalIgnoreCase)
     $failures = New-Object System.Collections.Generic.List[object]
+    $sourceWarnings = New-Object System.Collections.Generic.List[string]
     $aggregatedFailureReported = $false
+    $internalSourceName = 'thejjw'
+    # Lives inside .git so `git clean -fdx` and `git status` never see it.
+    $cacheMarkerRelPath = '.git\aiskills-cache-owner'
+    $receiptName = '.aiskills-receipt.json'
 
-    $openCodeClaudeSkills = $_AiSkillsInternal.OpenCodeClaudeSkills
-    $antigravitySharedSkills = $_AiSkillsInternal.AntigravitySharedSkills
-    $antigravityCliSkills = @($antigravitySharedSkills + $_AiSkillsInternal.AntigravityCliOnlySkills | Select-Object -Unique)
-    $codexSkills = $_AiSkillsInternal.CodexSkills
+    $openCodeClaudeSkills = @($_AiSkillsInternal.OpenCodeClaudeSkills)
+    $antigravitySharedSkills = @($_AiSkillsInternal.AntigravitySharedSkills)
+    $antigravityCliSkills = @($antigravitySharedSkills + @($_AiSkillsInternal.AntigravityCliOnlySkills) | Select-Object -Unique)
+    $codexSkills = @($_AiSkillsInternal.CodexSkills)
 
     $openCodeSkillsDir = Join-Path $env:USERPROFILE $_AiSkillsInternal.OpenCodeSkillsPath
     $claudeSkillsDir = Join-Path $env:USERPROFILE $_AiSkillsInternal.ClaudeSkillsPath
@@ -13261,6 +13271,25 @@ function Install-AiSkills {
         return $childFull.StartsWith("$parentFull\", [System.StringComparison]::OrdinalIgnoreCase)
     }
 
+    # Reads an optional field from a hashtable or object source definition
+    # without tripping Set-StrictMode on a missing key or property.
+    function Get-SourceField {
+        param(
+            [Parameter(Mandatory = $true)]
+            [object]$Source,
+            [Parameter(Mandatory = $true)]
+            [string]$Field
+        )
+
+        if ($Source -is [System.Collections.IDictionary]) {
+            if ($Source.Contains($Field)) { return $Source[$Field] }
+            return $null
+        }
+        $prop = $Source.PSObject.Properties[$Field]
+        if ($prop) { return $prop.Value }
+        return $null
+    }
+
     # Retries transient Windows file/directory lock errors (e.g. Defender or
     # editor watchers holding a handle briefly during swap/cleanup).
     function Invoke-FileOpWithRetry {
@@ -13290,7 +13319,34 @@ function Install-AiSkills {
         }
     }
 
-    # Resolves the remote tip commit SHA without fetching pack data.
+    # Runs git and returns its stdout lines and exit code. ErrorActionPreference
+    # is Continue locally so expected stderr from a non-zero exit never becomes
+    # a terminating NativeCommandError under a caller's -ErrorAction Stop
+    # (Windows PowerShell 5.1); callers must inspect ExitCode instead.
+    # -ShowOutput streams stdout to the host instead of capturing it.
+    function Invoke-GitCommand {
+        param(
+            [Parameter(Mandatory = $true)]
+            [string[]]$Arguments,
+            [switch]$ShowOutput
+        )
+
+        $ErrorActionPreference = 'Continue'
+        $lines = @()
+        if ($ShowOutput) {
+            & git @Arguments | Out-Host
+        }
+        else {
+            $lines = @(& git @Arguments 2>$null)
+        }
+        return [pscustomobject]@{
+            ExitCode = $LASTEXITCODE
+            Output   = @($lines | ForEach-Object { [string]$_ })
+        }
+    }
+
+    # Resolves the remote tip commit SHA without fetching pack data, or $null
+    # when the remote is unreachable or lacks the ref.
     function Get-RemoteTipCommit {
         param(
             [Parameter(Mandatory = $true)]
@@ -13299,12 +13355,12 @@ function Install-AiSkills {
             [string]$TargetBranch
         )
 
-        $lines = @(& git ls-remote -- $TargetRepoUrl "refs/heads/$TargetBranch" "refs/tags/$TargetBranch" "refs/tags/$TargetBranch^{}" 2>$null)
-        if ($LASTEXITCODE -ne 0 -or $lines.Count -eq 0) {
+        $result = Invoke-GitCommand -Arguments @('ls-remote', '--', $TargetRepoUrl, "refs/heads/$TargetBranch", "refs/tags/$TargetBranch", "refs/tags/$TargetBranch^{}")
+        if ($result.ExitCode -ne 0 -or $result.Output.Count -eq 0) {
             return $null
         }
         $refs = @{}
-        foreach ($line in $lines) {
+        foreach ($line in $result.Output) {
             if ($line -match '^([0-9a-fA-F]{40})\s+(\S+)$') {
                 $refs[$Matches[2]] = $Matches[1].ToLowerInvariant()
             }
@@ -13318,6 +13374,7 @@ function Install-AiSkills {
     }
 
     # Normalizes sparse-checkout paths to sorted unique forward-slash entries.
+    # Emits the entries through the pipeline; wrap calls in @() for an array.
     function Get-NormalizedSparsePaths {
         param(
             [string[]]$Paths
@@ -13330,11 +13387,57 @@ function Install-AiSkills {
             Where-Object { $_ } |
             Sort-Object -Unique
         )
-        return ,$normalized
+        return $normalized
+    }
+
+    # Applies the desired sparse-checkout selection unless it already matches.
+    # Returns $true on success.
+    function Set-RepoSparsePaths {
+        param(
+            [Parameter(Mandatory = $true)]
+            [string]$RepoDir,
+            [Parameter(Mandatory = $true)]
+            [string[]]$DesiredPaths
+        )
+
+        $current = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'sparse-checkout', 'list')
+        $currentPaths = @(Get-NormalizedSparsePaths -Paths $current.Output)
+        if ($current.ExitCode -eq 0 -and (($currentPaths -join "`n") -ceq ($DesiredPaths -join "`n"))) {
+            return $true
+        }
+        Write-Verbose "Setting sparse-checkout paths in '$RepoDir': $($DesiredPaths -join ', ')"
+        $set = Invoke-GitCommand -ShowOutput -Arguments (@('-C', $RepoDir, 'sparse-checkout', 'set', '--') + $DesiredPaths)
+        return ($set.ExitCode -eq 0)
+    }
+
+    # Ensures a cached working tree exactly matches HEAD (no modified, deleted,
+    # untracked, or ignored files) so it is safe to copy under its tree hash.
+    # Uses only local operations. Returns $true when the tree is clean.
+    function Repair-CachedWorkTree {
+        param(
+            [Parameter(Mandatory = $true)]
+            [string]$RepoDir
+        )
+
+        $statusArgs = @('-C', $RepoDir, 'status', '--porcelain', '--ignored', '--untracked-files=all')
+        $status = Invoke-GitCommand -Arguments $statusArgs
+        if ($status.ExitCode -ne 0) { return $false }
+        if ($status.Output.Count -eq 0) { return $true }
+
+        Write-Warning "Cached clone '$RepoDir' has local changes; restoring it to HEAD."
+        $reset = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'reset', '--hard', '--quiet', 'HEAD')
+        $clean = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'clean', '-fdxq')
+        if ($reset.ExitCode -ne 0 -or $clean.ExitCode -ne 0) { return $false }
+        $status = Invoke-GitCommand -Arguments $statusArgs
+        return ($status.ExitCode -eq 0 -and $status.Output.Count -eq 0)
     }
 
     # Clones or updates a shallow, blobless, narrowed sparse repository at tip.
-    # Reuses the cached clone without fetching when HEAD matches remote tip.
+    # Reuses an owned cached clone without fetching when HEAD matches remote
+    # tip. Fresh clones are made in a sibling staging directory and swapped in
+    # only after clone and sparse-checkout succeed, so a network failure keeps
+    # the existing cache (with a warning). A directory lacking the ownership
+    # marker is never deleted, reset, or cleaned.
     function Sync-GitSkillRepo {
         param(
             [Parameter(Mandatory = $true)]
@@ -13344,6 +13447,7 @@ function Install-AiSkills {
             [Parameter(Mandatory = $true)]
             [string]$TargetBranch,
             [Parameter(Mandatory = $true)]
+            [AllowEmptyCollection()]
             [string[]]$SparsePaths,
             [Parameter(Mandatory = $true)]
             [string]$CloneRoot,
@@ -13359,80 +13463,125 @@ function Install-AiSkills {
             throw "No sparse skill paths specified for source '$Name'."
         }
 
-        if ($EnableCache -and (Test-Path -LiteralPath (Join-Path $repoDir '.git'))) {
-            $originLines = @(& git -C $repoDir config --get remote.origin.url 2>$null)
-            $originUrl = if ($LASTEXITCODE -eq 0 -and $originLines.Count -gt 0) { [string]$originLines[0] } else { $null }
-            $localLines = @(& git -C $repoDir rev-parse HEAD 2>$null)
-            $localSha = if ($LASTEXITCODE -eq 0 -and $localLines.Count -gt 0) { [string]$localLines[0] } else { $null }
-            $remoteSha = Get-RemoteTipCommit -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
-            $currentPaths = @(Get-NormalizedSparsePaths -Paths @(& git -C $repoDir sparse-checkout list 2>$null))
-            $samePaths = (($currentPaths -join "`n") -ceq ($desiredPaths -join "`n"))
+        $owned = Test-Path -LiteralPath (Join-Path $repoDir $cacheMarkerRelPath) -PathType Leaf
+        if ((Test-Path -LiteralPath $repoDir) -and -not $owned) {
+            # Only an empty directory may be adopted; anything else may be a
+            # user checkout that -CacheDir happens to point at.
+            if (@(Get-ChildItem -LiteralPath $repoDir -Force -ErrorAction Stop).Count -gt 0) {
+                throw "Refusing to modify '$repoDir': it lacks the Install-AiSkills cache marker ($cacheMarkerRelPath). Delete it or choose another -CacheDir."
+            }
+        }
 
-            if ($originUrl -and ($originUrl.Trim() -ieq $TargetRepoUrl)) {
-                if ($remoteSha -and $localSha -and ($localSha.Trim().ToLowerInvariant() -ceq $remoteSha)) {
-                    if (-not $samePaths) {
-                        Write-Verbose "Updating sparse-checkout paths for cached repo '$Name'"
-                        & git -C $repoDir sparse-checkout set -- @desiredPaths | Out-Host
-                        if ($LASTEXITCODE -eq 0) {
-                            Write-Host "[cache] Reused '$Name' at $($remoteSha.Substring(0, 7)) (sparse paths updated)."
-                            return $repoDir
-                        }
-                    }
-                    else {
-                        Write-Host "[cache] Reused '$Name' at $($remoteSha.Substring(0, 7))."
-                        return $repoDir
-                    }
-                }
-                else {
-                    Write-Verbose "Updating cached shallow repo '$Name' ($TargetBranch) from $TargetRepoUrl"
-                    $updateOk = $true
-                    & git -C $repoDir fetch --depth 1 --no-tags origin $TargetBranch | Out-Host
-                    if ($LASTEXITCODE -ne 0) { $updateOk = $false }
-                    if ($updateOk -and -not $samePaths) {
-                        & git -C $repoDir sparse-checkout set -- @desiredPaths | Out-Host
-                        if ($LASTEXITCODE -ne 0) { $updateOk = $false }
-                    }
-                    if ($updateOk) {
-                        & git -C $repoDir reset --hard FETCH_HEAD | Out-Host
-                        if ($LASTEXITCODE -ne 0) { $updateOk = $false }
-                    }
-                    if ($updateOk) {
-                        & git -C $repoDir clean -fdx | Out-Host
-                        if ($LASTEXITCODE -ne 0) { $updateOk = $false }
-                    }
-                    if ($updateOk) {
-                        return $repoDir
-                    }
-                    Write-Warning "Cached clone for '$Name' failed to update; re-cloning cleanly."
-                }
+        # Owned cache whose origin matches: eligible for reuse or update.
+        $reusable = $false
+        if ($EnableCache -and $owned) {
+            $origin = Invoke-GitCommand -Arguments @('-C', $repoDir, 'config', '--get', 'remote.origin.url')
+            $originUrl = if ($origin.ExitCode -eq 0 -and $origin.Output.Count -gt 0) { $origin.Output[0].Trim() } else { $null }
+            if ($originUrl -and ($originUrl -ieq $TargetRepoUrl)) {
+                $reusable = $true
             }
             else {
                 Write-Verbose "Cached repo '$Name' points to a different origin; re-cloning."
             }
         }
 
-        if (Test-Path -LiteralPath $repoDir) {
-            Invoke-FileOpWithRetry -Operation {
-                Remove-Item -LiteralPath $repoDir -Recurse -Force -ErrorAction Stop
+        if ($reusable) {
+            $local = Invoke-GitCommand -Arguments @('-C', $repoDir, 'rev-parse', 'HEAD')
+            $localSha = if ($local.ExitCode -eq 0 -and $local.Output.Count -gt 0) { $local.Output[0].Trim().ToLowerInvariant() } else { $null }
+            $remoteSha = Get-RemoteTipCommit -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
+
+            if (-not $remoteSha) {
+                # Remote unreachable: keep the existing cache instead of
+                # attempting a clone that would fail the same way.
+                if ((Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
+                    Write-Warning "Could not reach $TargetRepoUrl for '$Name'; using the existing cached clone."
+                    return $repoDir
+                }
+            }
+            elseif ($localSha -ceq $remoteSha) {
+                if ((Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
+                    Write-Host "[cache] Reused '$Name' at $($remoteSha.Substring(0, 7))."
+                    return $repoDir
+                }
+                Write-Warning "Cached clone for '$Name' could not be reused; re-cloning."
+            }
+            else {
+                Write-Verbose "Updating cached shallow repo '$Name' ($TargetBranch) from $TargetRepoUrl"
+                $fetch = Invoke-GitCommand -ShowOutput -Arguments @('-C', $repoDir, 'fetch', '--depth', '1', '--no-tags', 'origin', $TargetBranch)
+                $updateOk = ($fetch.ExitCode -eq 0)
+                if ($updateOk) {
+                    $updateOk = Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths
+                }
+                if ($updateOk) {
+                    $reset = Invoke-GitCommand -Arguments @('-C', $repoDir, 'reset', '--hard', '--quiet', 'FETCH_HEAD')
+                    $updateOk = ($reset.ExitCode -eq 0)
+                }
+                if ($updateOk) {
+                    $clean = Invoke-GitCommand -Arguments @('-C', $repoDir, 'clean', '-fdxq')
+                    $updateOk = ($clean.ExitCode -eq 0) -and (Repair-CachedWorkTree -RepoDir $repoDir)
+                }
+                if ($updateOk) {
+                    return $repoDir
+                }
+                Write-Warning "Cached clone for '$Name' failed to update; re-cloning into a staging directory."
             }
         }
 
-        # Tip commit only: shallow, single branch, no tags, blobless sparse clone.
-        $cloneArgs = @(
-            'clone', '--depth', '1', '--single-branch', '--no-tags',
-            '--branch', $TargetBranch, '--filter=blob:none', '--sparse',
-            $TargetRepoUrl, $repoDir
-        )
-        Write-Verbose "Cloning '$Name' ($TargetBranch) from $TargetRepoUrl"
-        & git @cloneArgs | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            throw "git clone failed with exit code $LASTEXITCODE"
+        # Tip commit only: shallow, single branch, no tags, blobless sparse
+        # clone into a sibling staging directory.
+        $staging = Join-Path $CloneRoot ('{0}.staging-{1}' -f $Name, [System.IO.Path]::GetRandomFileName().Replace('.', ''))
+        try {
+            $cloneArgs = @(
+                'clone', '--depth', '1', '--single-branch', '--no-tags',
+                '--branch', $TargetBranch, '--filter=blob:none', '--sparse',
+                $TargetRepoUrl, $staging
+            )
+            Write-Verbose "Cloning '$Name' ($TargetBranch) from $TargetRepoUrl"
+            $clone = Invoke-GitCommand -ShowOutput -Arguments $cloneArgs
+            if ($clone.ExitCode -ne 0) {
+                throw "git clone failed with exit code $($clone.ExitCode)"
+            }
+            if (-not (Set-RepoSparsePaths -RepoDir $staging -DesiredPaths $desiredPaths)) {
+                throw "git sparse-checkout failed for source '$Name'"
+            }
+            [IO.File]::WriteAllText((Join-Path $staging $cacheMarkerRelPath), "Install-AiSkills cache clone of $TargetRepoUrl`n", [Text.UTF8Encoding]::new($false))
+        }
+        catch {
+            $cloneError = $_
+            # Best-effort cleanup of this run's own staging directory.
+            if (Test-Path -LiteralPath $staging) {
+                Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            if ($reusable -and (Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
+                Write-Warning "Could not refresh '$Name' from ${TargetRepoUrl}: $($cloneError.Exception.Message); using the existing cached clone."
+                return $repoDir
+            }
+            throw $cloneError
         }
 
-        Write-Verbose "Sparse-checking out $($desiredPaths -join ', ') for '$Name'"
-        & git -C $repoDir sparse-checkout set -- @desiredPaths | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            throw "git sparse-checkout failed with exit code $LASTEXITCODE"
+        # Swap: move the old owned (or empty) directory aside, promote the
+        # staging clone, then discard the old copy best-effort.
+        $retired = $null
+        if (Test-Path -LiteralPath $repoDir) {
+            $retired = Join-Path $CloneRoot ('{0}.old-{1}' -f $Name, [System.IO.Path]::GetRandomFileName().Replace('.', ''))
+            Invoke-FileOpWithRetry -Operation { [System.IO.Directory]::Move($repoDir, $retired) }
+        }
+        try {
+            Invoke-FileOpWithRetry -Operation { [System.IO.Directory]::Move($staging, $repoDir) }
+        }
+        catch {
+            $swapError = $_
+            if ($retired -and -not (Test-Path -LiteralPath $repoDir)) {
+                try { [System.IO.Directory]::Move($retired, $repoDir) } catch { Write-Warning "Previous cache remains at: $retired" }
+            }
+            Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+            throw $swapError
+        }
+        if ($retired) {
+            Remove-Item -LiteralPath $retired -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $retired) {
+                Write-Warning "Old cached clone still exists after cleanup: $retired"
+            }
         }
         return $repoDir
     }
@@ -13447,71 +13596,44 @@ function Install-AiSkills {
         )
 
         $spec = 'HEAD:' + ($RelativeSkillPath -replace '\\', '/').Trim('/')
-        $lines = @(& git -C $RepoDir rev-parse $spec 2>$null)
-        if ($LASTEXITCODE -eq 0 -and $lines.Count -gt 0) {
-            $hash = [string]$lines[0]
+        $result = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'rev-parse', '--verify', '--quiet', $spec)
+        if ($result.ExitCode -eq 0 -and $result.Output.Count -gt 0) {
+            $hash = $result.Output[0].Trim()
             if ($hash -match '^[0-9a-fA-F]{40}$') {
-                return $hash.Trim().ToLowerInvariant()
+                return $hash.ToLowerInvariant()
             }
         }
         return $null
     }
 
-    function Load-InstallState {
+    # Reads the install receipt stored inside an installed skill directory,
+    # or returns $null when it is missing or unreadable.
+    function Read-SkillReceipt {
         param(
             [Parameter(Mandatory = $true)]
-            [string]$Path
+            [string]$SkillDir
         )
 
-        $state = [hashtable]::new([StringComparer]::OrdinalIgnoreCase)
-        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-            return $state
-        }
+        $path = Join-Path $SkillDir $receiptName
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
         try {
-            $raw = [IO.File]::ReadAllText($Path)
-            $parsed = $raw | ConvertFrom-Json
-            if ($parsed) {
-                foreach ($prop in $parsed.PSObject.Properties) {
-                    $entry = $prop.Value
-                    if ($entry -and $entry.treeHash) {
-                        $state[$prop.Name] = @{
-                            repoUrl  = [string]$entry.repoUrl
-                            branch   = [string]$entry.branch
-                            treeHash = [string]$entry.treeHash
-                        }
-                    }
-                }
+            $parsed = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+            $receipt = @{}
+            foreach ($field in @('repoUrl', 'branch', 'treeHash')) {
+                $receipt[$field] = [string](Get-SourceField -Source $parsed -Field $field)
             }
+            return $receipt
         }
         catch {
-            Write-Verbose "Ignoring unreadable install state file '$Path': $_"
+            Write-Verbose "Ignoring unreadable skill receipt '$path': $_"
+            return $null
         }
-        return $state
     }
 
-    function Save-InstallState {
-        param(
-            [Parameter(Mandatory = $true)]
-            [string]$Path,
-            [Parameter(Mandatory = $true)]
-            [hashtable]$State
-        )
-
-        $parent = Split-Path -Parent $Path
-        if (-not (Test-Path -LiteralPath $parent)) {
-            $null = New-Item -ItemType Directory -Path $parent -Force -ErrorAction Stop
-        }
-        $ordered = [ordered]@{}
-        foreach ($key in ($State.Keys | Sort-Object)) {
-            $ordered[$key] = $State[$key]
-        }
-        $tmpState = "$Path.tmp"
-        $json = ($ordered | ConvertTo-Json -Depth 5)
-        [IO.File]::WriteAllText($tmpState, $json, [Text.UTF8Encoding]::new($false))
-        [IO.File]::Copy($tmpState, $Path, $true)
-        Remove-Item -LiteralPath $tmpState -Force -ErrorAction SilentlyContinue
-    }
-
+    # Installs one skill directory through a staging sibling and a recoverable
+    # backup. The receipt is written into staging before promotion, so it is
+    # replaced atomically with the content; an install without a tree hash
+    # (e.g. -NoCache) leaves no receipt and forces the next cached run to copy.
     function Copy-SkillDirectory {
         param(
             [Parameter(Mandatory = $true)]
@@ -13525,7 +13647,6 @@ function Install-AiSkills {
             [string]$ExpectedTreeHash,
             [string]$SourceRepoUrl,
             [string]$SourceBranch,
-            [hashtable]$State,
             [switch]$ForceInstall
         )
 
@@ -13542,13 +13663,12 @@ function Install-AiSkills {
             throw "Refusing to remove destination outside expected skill root: $dst"
         }
 
-        $stateKey = [System.IO.Path]::GetFullPath($dst).TrimEnd('\')
-        if (-not $ForceInstall -and $ExpectedTreeHash -and $State -and (Test-Path -LiteralPath (Join-Path $dst 'SKILL.md') -PathType Leaf)) {
-            $existingState = $State[$stateKey]
-            if ($existingState -and
-                ($existingState.repoUrl -ieq $SourceRepoUrl) -and
-                ($existingState.branch -ceq $SourceBranch) -and
-                ($existingState.treeHash -ceq $ExpectedTreeHash)) {
+        if (-not $ForceInstall -and $ExpectedTreeHash -and (Test-Path -LiteralPath (Join-Path $dst 'SKILL.md') -PathType Leaf)) {
+            $receipt = Read-SkillReceipt -SkillDir $dst
+            if ($receipt -and
+                ($receipt.repoUrl -ieq $SourceRepoUrl) -and
+                ($receipt.branch -ceq $SourceBranch) -and
+                ($receipt.treeHash -ceq $ExpectedTreeHash)) {
                 Write-Host "[skip] Skill '$SkillName' for $ToolName is up to date"
                 return 'Skipped'
             }
@@ -13564,10 +13684,16 @@ function Install-AiSkills {
         # can restore the previous complete installation.
         $staging = "$dst.tmp-install"
         $backup = "$dst.backup-install"
+        # Rollback boundary: restore the backup only when this run moved the
+        # healthy dst aside ($backedUp) and has not yet promoted staging.
+        $backedUp = $false
+        $promoted = $false
 
         try {
             if (Test-Path -LiteralPath $backup) {
                 if (Test-Path -LiteralPath $dst) {
+                    # dst is healthy here; a failure (even a partial delete of
+                    # the stale backup) must leave dst untouched.
                     Write-Verbose "Removing stale backup directory: $backup"
                     Invoke-FileOpWithRetry -Operation {
                         Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Stop
@@ -13593,48 +13719,48 @@ function Install-AiSkills {
             if (-not (Test-Path -LiteralPath (Join-Path $staging 'SKILL.md') -PathType Leaf)) {
                 throw "Copy verification failed for skill '$SkillName': $staging"
             }
+            $stagedReceipt = Join-Path $staging $receiptName
+            if ($ExpectedTreeHash) {
+                $receiptJson = [ordered]@{
+                    repoUrl  = $SourceRepoUrl
+                    branch   = $SourceBranch
+                    treeHash = $ExpectedTreeHash
+                } | ConvertTo-Json
+                [IO.File]::WriteAllText($stagedReceipt, $receiptJson, [Text.UTF8Encoding]::new($false))
+            }
+            elseif (Test-Path -LiteralPath $stagedReceipt) {
+                Remove-Item -LiteralPath $stagedReceipt -Force -ErrorAction Stop
+            }
 
             if (Test-Path -LiteralPath $dst) {
                 Write-Verbose "Backing up existing skill directory: $dst"
                 Invoke-FileOpWithRetry -Operation {
                     Rename-Item -LiteralPath $dst -NewName (Split-Path -Leaf $backup) -ErrorAction Stop
                 }
+                $backedUp = $true
             }
             Write-Verbose "Moving staged skill into place: $dst"
             Invoke-FileOpWithRetry -Operation {
                 Rename-Item -LiteralPath $staging -NewName $SkillName -ErrorAction Stop
             }
-            if (Test-Path -LiteralPath $backup) {
-                Write-Verbose "Removing replaced skill backup: $backup"
-                Invoke-FileOpWithRetry -Operation {
-                    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Stop
-                }
-            }
-            if ($ExpectedTreeHash -and $State) {
-                $State[$stateKey] = @{
-                    repoUrl  = $SourceRepoUrl
-                    branch   = $SourceBranch
-                    treeHash = $ExpectedTreeHash
-                }
-            }
-            return 'Installed'
+            $promoted = $true
         }
         catch {
             $installError = $_
-            if (Test-Path -LiteralPath $backup) {
-                try {
-                    if (Test-Path -LiteralPath $dst) {
-                        Invoke-FileOpWithRetry -Operation {
-                            Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction Stop
-                        }
-                    }
-                    Invoke-FileOpWithRetry -Operation {
-                        Rename-Item -LiteralPath $backup -NewName $SkillName -ErrorAction Stop
-                    }
-                    Write-Warning "Restored previous skill installation after failure: $dst"
-                }
-                catch {
+            if ($backedUp -and -not $promoted) {
+                if (Test-Path -LiteralPath $dst) {
                     Write-Warning "Could not restore previous skill installation; backup remains at: $backup"
+                }
+                else {
+                    try {
+                        Invoke-FileOpWithRetry -Operation {
+                            Rename-Item -LiteralPath $backup -NewName $SkillName -ErrorAction Stop
+                        }
+                        Write-Warning "Restored previous skill installation after failure: $dst"
+                    }
+                    catch {
+                        Write-Warning "Could not restore previous skill installation; backup remains at: $backup"
+                    }
                 }
             }
 
@@ -13647,6 +13773,21 @@ function Install-AiSkills {
             }
             throw $installError
         }
+
+        # The new installation is in place. A leftover backup is harmless and
+        # is removed as stale on the next run, so this is only a warning.
+        if ($backedUp -and (Test-Path -LiteralPath $backup)) {
+            try {
+                Write-Verbose "Removing replaced skill backup: $backup"
+                Invoke-FileOpWithRetry -Operation {
+                    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Stop
+                }
+            }
+            catch {
+                Write-Warning "Installed '$SkillName' for $ToolName but could not remove backup '$backup': $($_.Exception.Message)"
+            }
+        }
+        return 'Installed'
     }
 
     function Set-OpenCodeSkillPermissions {
@@ -13790,13 +13931,13 @@ function Install-AiSkills {
             [Parameter(Mandatory = $true)]
             [string]$SourceBranch,
             [Parameter(Mandatory = $true)]
+            [AllowEmptyCollection()]
             [string[]]$Skills,
             [Parameter(Mandatory = $true)]
             [string]$DestinationRoot,
             [Parameter(Mandatory = $true)]
             [string]$ToolName,
             [hashtable]$TreeHashes,
-            [hashtable]$State,
             [System.Collections.Generic.List[object]]$FailureList,
             [switch]$ForceInstall
         )
@@ -13814,7 +13955,6 @@ function Install-AiSkills {
                     -ExpectedTreeHash $treeHash `
                     -SourceRepoUrl $SourceRepoUrl `
                     -SourceBranch $SourceBranch `
-                    -State $State `
                     -ForceInstall:$ForceInstall
                 if ($result -eq 'Skipped') {
                     $skipped += $skill
@@ -13845,6 +13985,27 @@ function Install-AiSkills {
             throw 'git is required but was not found in PATH.'
         }
 
+        # Validate external source names before touching the network or disk:
+        # each name becomes a directory under the clone root, so it must be a
+        # single safe path segment, unique, and distinct from the internal one.
+        $externalSources = @($_AiSkillsInternal.ExternalSources | Where-Object { $null -ne $_ })
+        $sourceNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        $null = $sourceNames.Add($internalSourceName)
+        $invalidNameChars = [System.IO.Path]::GetInvalidFileNameChars()
+        foreach ($source in $externalSources) {
+            $extName = [string](Get-SourceField -Source $source -Field 'Name')
+            if ([string]::IsNullOrWhiteSpace($extName) -or
+                ($extName.Trim('.') -eq '') -or
+                ($extName -ne $extName.Trim()) -or
+                $extName.EndsWith('.') -or
+                ($extName.IndexOfAny($invalidNameChars) -ge 0)) {
+                throw "Invalid external skill source name '$extName': it must be a single non-empty path segment without '..', '/', or '\'."
+            }
+            if (-not $sourceNames.Add($extName)) {
+                throw "External skill source name '$extName' is duplicated or reserved; each name must be unique and differ from '$internalSourceName'."
+            }
+        }
+
         if ($useCache) {
             if ($CacheDir) {
                 $cloneRoot = $CacheDir
@@ -13859,8 +14020,6 @@ function Install-AiSkills {
                     $cloneRoot = Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache'
                 }
             }
-            $statePath = Join-Path $cloneRoot 'state.json'
-            $installState = Load-InstallState -Path $statePath
             Write-Verbose "Using temp clone cache: $cloneRoot"
         }
         else {
@@ -13873,7 +14032,7 @@ function Install-AiSkills {
         $allInternalSkills = @($openCodeClaudeSkills + $antigravityCliSkills + $codexSkills | Select-Object -Unique)
         $internalSparsePaths = @($allInternalSkills | ForEach-Object { "$($_AiSkillsInternal.SparsePath)/$_" })
         $internalCloneDir = Sync-GitSkillRepo `
-            -Name 'thejjw' `
+            -Name $internalSourceName `
             -TargetRepoUrl $RepoUrl `
             -TargetBranch $Branch `
             -SparsePaths $internalSparsePaths `
@@ -13895,15 +14054,20 @@ function Install-AiSkills {
         }
 
         # External sources: fetch each one's tip commit only. An unavailable
-        # source warns and is skipped; it must not block the internal skills.
+        # source warns and is skipped without failing the run; it must not
+        # block the internal skills.
         $externalInstalls = @()
-        foreach ($source in $_AiSkillsInternal.ExternalSources) {
+        foreach ($source in $externalSources) {
+            $extName = [string](Get-SourceField -Source $source -Field 'Name')
+            $extUrl = [string](Get-SourceField -Source $source -Field 'RepoUrl')
             try {
-                $extName = [string]$source.Name
-                $extUrl = [string]$source.RepoUrl
-                $extBranch = [string]$source.Branch
-                $extSparse = [string]$source.SparsePath
-                $extSkills = @($source.Skills)
+                $extBranch = [string](Get-SourceField -Source $source -Field 'Branch')
+                $extSparse = [string](Get-SourceField -Source $source -Field 'SparsePath')
+                $extSkills = @(Get-SourceField -Source $source -Field 'Skills' | Where-Object { $_ } | ForEach-Object { [string]$_ })
+                if ($extSkills.Count -eq 0) {
+                    Write-Verbose "External skill source '$extName' lists no skills; skipping."
+                    continue
+                }
                 $extSparsePaths = if ($extSparse) {
                     @($extSkills | ForEach-Object { "$extSparse/$_" })
                 }
@@ -13943,13 +14107,8 @@ function Install-AiSkills {
             }
             catch {
                 $errMsg = if ($_.Exception -and $_.Exception.Message) { $_.Exception.Message } else { "$_" }
-                Write-Warning "External skill source '$($source.Name)' unavailable: $errMsg; skipping."
-                $failures.Add([pscustomobject]@{
-                    Tool   = 'ExternalSource'
-                    Skill  = [string]$source.Name
-                    Source = [string]$source.RepoUrl
-                    Error  = $errMsg
-                })
+                Write-Warning "External skill source '$extName' unavailable: $errMsg; skipping."
+                $sourceWarnings.Add("$extName [$extUrl]: $errMsg")
             }
         }
 
@@ -13973,15 +14132,14 @@ function Install-AiSkills {
             $toolSkipped = @()
 
             $internalOutcome = Install-SkillList `
-                -SourceName 'thejjw' `
+                -SourceName $internalSourceName `
                 -SourceRoot $skillsSourceDir `
                 -SourceRepoUrl $RepoUrl `
                 -SourceBranch $Branch `
-                -Skills $target.Skills `
+                -Skills @($target.Skills) `
                 -DestinationRoot $target.DestinationRoot `
                 -ToolName $target.ToolName `
                 -TreeHashes $internalTreeHashes `
-                -State $installState `
                 -FailureList $failures `
                 -ForceInstall:$Force
             $toolInstalled += $internalOutcome.Installed
@@ -13997,19 +14155,16 @@ function Install-AiSkills {
                     -DestinationRoot $target.DestinationRoot `
                     -ToolName $target.ToolName `
                     -TreeHashes $ext.TreeHashes `
-                    -State $installState `
                     -FailureList $failures `
                     -ForceInstall:$Force
                 $toolInstalled += $extOutcome.Installed
                 $toolSkipped += $extOutcome.Skipped
             }
 
-            if ($toolInstalled.Count -gt 0) {
-                $stateDirty = $true
-            }
-
             # Configure OpenCode as soon as its own installation finishes so a
             # failure in another tool cannot leave installed skills inaccessible.
+            # Only skills that are actually present (installed or up to date)
+            # are allowed; failed ones are left out.
             if ($target.IsOpenCode) {
                 $openCodeActive = @($toolInstalled + $toolSkipped | Select-Object -Unique)
                 if ($openCodeActive.Count -gt 0) {
@@ -14037,14 +14192,20 @@ function Install-AiSkills {
         }
 
         Write-Host ""
-        if ($failures.Count -eq 0) {
+        if ($failures.Count -eq 0 -and $sourceWarnings.Count -eq 0) {
             Write-Host "[done] Installed AI skills:" -ForegroundColor Green
+        }
+        elseif ($failures.Count -eq 0) {
+            Write-Host "[done] Installed AI skills (some external sources skipped):" -ForegroundColor Yellow
         }
         else {
             Write-Host "[done] Installed AI skills (with failures):" -ForegroundColor Yellow
         }
         foreach ($line in $summaryLines) {
             Write-Host $line
+        }
+        foreach ($warningLine in $sourceWarnings) {
+            Write-Host "  [warn] Skipped external source $warningLine" -ForegroundColor Yellow
         }
 
         if ($failures.Count -gt 0) {
@@ -14065,14 +14226,6 @@ function Install-AiSkills {
         throw
     }
     finally {
-        if ($useCache -and $stateDirty -and $statePath) {
-            try {
-                Save-InstallState -Path $statePath -State $installState
-            }
-            catch {
-                Write-Warning "Could not save Install-AiSkills state file '$statePath': $_"
-            }
-        }
         if ($tmpDir -and (Test-Path -LiteralPath $tmpDir)) {
             if ($KeepTemp) {
                 Write-Verbose "Keeping temporary clone for debugging: $tmpDir"

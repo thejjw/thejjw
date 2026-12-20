@@ -497,6 +497,7 @@ Describe 'Install-AiSkills' {
         $sparseList = @(& git -C $extClone sparse-checkout list)
         $sparseList | Should -Contain 'external-skills/external-test-skill'
         $sparseList | Should -Not -Contain 'external-skills/unused-sibling'
-        Test-Path -LiteralPath (Join-Path $cacheRoot 'state.json') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $extClone '.git\aiskills-cache-owner') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-test-skill\.aiskills-receipt.json') | Should -BeTrue
     }
 }
