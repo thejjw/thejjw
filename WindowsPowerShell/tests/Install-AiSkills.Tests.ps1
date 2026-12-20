@@ -1536,7 +1536,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
         $text = [ordered]@{ permission = [ordered]@{
-                skill = [ordered]@{ '*' = 'allow' }
+                skill = [ordered]@{ 'PRIVATE-*' = 'allow'; '*' = 'allow' }
                 'S*'  = [ordered]@{ 'deep-*' = 'ask'; 'private-*' = 'deny' }
                 bash  = 'ask'
             } } | ConvertTo-Json -Depth 10
@@ -1551,6 +1551,8 @@ Describe 'Install-AiSkills' {
         $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
         @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('S*', 'bash', 'skill')
         $permission.bash | Should -Be 'ask'
+        # The later pattern must replace its mixed-case predecessor after '*'.
+        @($permission.skill.PSObject.Properties | Where-Object { $_.Name -ieq 'private-*' }).Count | Should -Be 1
         foreach ($probe in $probes) {
             Get-EffectiveSkillAction -Permission $permission -Name $probe | Should -Be $expected[$probe]
         }
