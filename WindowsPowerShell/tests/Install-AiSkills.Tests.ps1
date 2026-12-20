@@ -68,6 +68,10 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $externalSkill -Force
         Set-Content -LiteralPath (Join-Path $externalSkill 'SKILL.md') -Value '# external-test-skill' -Encoding UTF8
         Set-Content -LiteralPath (Join-Path $externalSkill 'payload.txt') -Value 'external-payload' -Encoding UTF8
+        $externalSecond = Join-Path $script:fixtureRepo 'external-skills\external-second-skill'
+        $null = New-Item -ItemType Directory -Path $externalSecond -Force
+        Set-Content -LiteralPath (Join-Path $externalSecond 'SKILL.md') -Value '# external-second-skill' -Encoding UTF8
+        $script:removeItemCommand = Get-Command Remove-Item -CommandType Cmdlet
 
         & git -C $script:fixtureRepo init --initial-branch=main
         if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the test Git repository.' }
@@ -77,6 +81,39 @@ Describe 'Install-AiSkills' {
         & git -C $script:fixtureRepo add --force ai-skills external-skills
         $commitOutput = & git -C $script:fixtureRepo -c commit.gpgsign=false commit -m 'test fixture' 2>&1
         if ($LASTEXITCODE -ne 0) { throw "Could not commit the test Git fixture: $($commitOutput -join ' ')" }
+
+        # Root-layout source (no SparsePath), like go-skills.
+        $script:rootRepo = Join-Path $TestDrive 'root-layout-repo'
+        $rootSkill = Join-Path $script:rootRepo 'root-skill'
+        $null = New-Item -ItemType Directory -Path $rootSkill -Force
+        Set-Content -LiteralPath (Join-Path $rootSkill 'SKILL.md') -Value '# root-skill' -Encoding UTF8
+        $null = & git -C $script:rootRepo init --initial-branch=main 2>&1
+        & git -C $script:rootRepo config user.email 'tests@example.invalid'
+        & git -C $script:rootRepo config user.name 'Install-AiSkills Tests'
+        & git -C $script:rootRepo add --force root-skill
+        $null = & git -C $script:rootRepo -c commit.gpgsign=false commit -m 'root fixture' 2>&1
+        if ($LASTEXITCODE -ne 0) { throw 'Could not commit the root-layout fixture.' }
+
+        # Copies the fixture so a test can commit to or move its own remote.
+        function New-FixtureCopy {
+            $copy = Join-Path $TestDrive ('repo-' + [guid]::NewGuid().ToString('N'))
+            & $script:copyItemCommand -LiteralPath $script:fixtureRepo -Destination $copy -Recurse -Force
+            return $copy
+        }
+
+        # Commits new content for one file in a fixture repository.
+        function Set-FixtureFile {
+            param([string]$Repo, [string]$RelativePath, [string]$Value)
+            Set-Content -LiteralPath (Join-Path $Repo $RelativePath) -Value $Value -Encoding UTF8
+            & git -C $Repo add --force -- ($RelativePath -replace '\\', '/')
+            $null = & git -C $Repo -c commit.gpgsign=false commit -m "update $RelativePath" 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "Could not commit $RelativePath" }
+        }
+
+        # Default cache root for the isolated USERPROFILE used by each test.
+        function Get-TestCacheRoot {
+            return (Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache')
+        }
     }
 
     BeforeEach {
@@ -499,5 +536,279 @@ Describe 'Install-AiSkills' {
         $sparseList | Should -Not -Contain 'external-skills/unused-sibling'
         Test-Path -LiteralPath (Join-Path $extClone '.git\aiskills-cache-owner') -PathType Leaf | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-test-skill\.aiskills-receipt.json') | Should -BeTrue
+    }
+
+    It 'makes a shallow clone from a file:// URL' {
+        $repo = New-FixtureCopy
+        Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\deep-research\payload.txt' -Value 'second commit'
+        $url = ([uri]$repo).AbsoluteUri
+        $url | Should -BeLike 'file:///*'
+
+        Install-AiSkills -RepoUrl $url -Branch main
+
+        $clone = Join-Path (Get-TestCacheRoot) 'thejjw'
+        (& git -C $clone rev-parse --is-shallow-repository) | Should -Be 'true'
+        @(& git -C $clone rev-list --count HEAD) | Should -Be '1'
+        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\payload.txt') | Should -Be 'second commit'
+    }
+
+    It 'applies a changed sparse selection on a warm cache at the same commit' {
+        $repo = New-FixtureCopy
+        $source = @{
+            Name       = 'fixture-external'
+            RepoUrl    = $repo
+            Branch     = 'main'
+            SparsePath = 'external-skills'
+            Skills     = @('external-test-skill')
+        }
+        $_AiSkillsInternal.ExternalSources = @($source)
+        Install-AiSkills -RepoUrl $repo -Branch main
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-second-skill') | Should -BeFalse
+
+        $source.Skills = @('external-test-skill', 'external-second-skill')
+        Install-AiSkills -RepoUrl $repo -Branch main
+
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-second-skill\SKILL.md') | Should -BeTrue
+        $sparseList = @(& git -C (Join-Path (Get-TestCacheRoot) 'fixture-external') sparse-checkout list)
+        $sparseList | Should -Contain 'external-skills/external-second-skill'
+    }
+
+    It 'restores deleted, modified, and untracked files in a cached clone before reuse' {
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+
+        $cachedSkills = Join-Path (Get-TestCacheRoot) 'thejjw\ai-skills'
+        Remove-Item -LiteralPath (Join-Path $cachedSkills 'deep-research\payload.txt') -Force
+        Set-Content -LiteralPath (Join-Path $cachedSkills 'polish-document\SKILL.md') -Value 'tampered'
+        Set-Content -LiteralPath (Join-Path $cachedSkills 'deep-research\extra.txt') -Value 'extra'
+
+        Install-AiSkills -RepoUrl $repo -Branch main -Force
+
+        $claudeSkills = Join-Path $env:USERPROFILE '.claude\skills'
+        Get-Content -LiteralPath (Join-Path $claudeSkills 'deep-research\payload.txt') | Should -Be 'payload-deep-research'
+        Get-Content -LiteralPath (Join-Path $claudeSkills 'polish-document\SKILL.md') | Should -Be '# polish-document'
+        Test-Path -LiteralPath (Join-Path $claudeSkills 'deep-research\extra.txt') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $cachedSkills 'deep-research\payload.txt') | Should -BeTrue
+    }
+
+    It 'does not skip after a -NoCache install of different content' {
+        $repoA = New-FixtureCopy
+        $repoB = New-FixtureCopy
+        Set-FixtureFile -Repo $repoB -RelativePath 'ai-skills\deep-research\SKILL.md' -Value '# deep-research B'
+        $skillFile = Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md'
+
+        Install-AiSkills -RepoUrl $repoA -Branch main
+        Install-AiSkills -RepoUrl $repoB -Branch main -NoCache
+        Get-Content -LiteralPath $skillFile | Should -Be '# deep-research B'
+
+        Install-AiSkills -RepoUrl $repoA -Branch main
+        Get-Content -LiteralPath $skillFile | Should -Be '# deep-research'
+    }
+
+    It 'does not skip when alternating -CacheDir between different sources' {
+        $repoA = New-FixtureCopy
+        $repoB = New-FixtureCopy
+        Set-FixtureFile -Repo $repoB -RelativePath 'ai-skills\deep-research\SKILL.md' -Value '# deep-research B'
+        $cacheA = Join-Path $TestDrive ('cacheA-' + [guid]::NewGuid().ToString('N'))
+        $cacheB = Join-Path $TestDrive ('cacheB-' + [guid]::NewGuid().ToString('N'))
+        $skillFile = Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md'
+
+        Install-AiSkills -RepoUrl $repoA -Branch main -CacheDir $cacheA
+        Install-AiSkills -RepoUrl $repoB -Branch main -CacheDir $cacheB
+        Get-Content -LiteralPath $skillFile | Should -Be '# deep-research B'
+
+        Install-AiSkills -RepoUrl $repoA -Branch main -CacheDir $cacheA
+        Get-Content -LiteralPath $skillFile | Should -Be '# deep-research'
+    }
+
+    It 'keeps the existing cache when the remote is unreachable' {
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+        Move-Item -LiteralPath $repo -Destination "$repo-offline"
+
+        $warnings = @()
+        Install-AiSkills -RepoUrl $repo -Branch main -Force -WarningVariable warnings
+
+        ($warnings -join "`n") | Should -Match 'existing cached clone'
+        $clone = Join-Path (Get-TestCacheRoot) 'thejjw'
+        Test-Path -LiteralPath (Join-Path $clone 'ai-skills\deep-research\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $clone '.git\aiskills-cache-owner') | Should -BeTrue
+        @(Get-ChildItem -LiteralPath (Get-TestCacheRoot) | Where-Object { $_.Name -like 'thejjw.*' }).Count | Should -Be 0
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+    }
+
+    It 'warns but does not fail when an external source is unreachable' {
+        $_AiSkillsInternal.ExternalSources = @(
+            @{
+                Name    = 'missing-remote'
+                RepoUrl = (Join-Path $TestDrive 'no-such-repo')
+                Branch  = 'main'
+                Skills  = @('anything')
+            }
+        )
+
+        $warnings = @()
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -WarningVariable warnings
+
+        ($warnings -join "`n") | Should -Match "missing-remote' unavailable"
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+    }
+
+    It 'keeps a healthy installation when stale backup cleanup fails' {
+        $skillPath = Join-Path $env:USERPROFILE '.agents\skills\codebase-docs'
+        $backupPath = "$skillPath.backup-install"
+        $null = New-Item -ItemType Directory -Path $skillPath, $backupPath -Force
+        Set-Content -LiteralPath (Join-Path $skillPath 'old.txt') -Value 'old'
+        Set-Content -LiteralPath (Join-Path $backupPath 'a.txt') -Value 'a'
+        Set-Content -LiteralPath (Join-Path $backupPath 'b.txt') -Value 'b'
+        # Simulate a half-deleted backup: remove one file, then fail.
+        # Pester 6 rejects calls no filter matches, so pass the rest through.
+        Mock Remove-Item {
+            param($LiteralPath, $Recurse, $Force)
+            & $script:removeItemCommand -LiteralPath $LiteralPath -Recurse:$Recurse -Force:$Force -Confirm:$false -ErrorAction Stop
+        }
+        Mock Remove-Item -ParameterFilter { $LiteralPath -like '*codebase-docs.backup-install' } {
+            & $script:removeItemCommand -LiteralPath (Join-Path $backupPath 'a.txt') -Force
+            throw 'backup cleanup failed'
+        }
+
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*OpenCode/codebase-docs*backup cleanup failed*'
+
+        Get-Content -LiteralPath (Join-Path $skillPath 'old.txt') | Should -Be 'old'
+        Test-Path -LiteralPath (Join-Path $skillPath 'b.txt') | Should -BeFalse
+        Test-Path -LiteralPath "$skillPath.tmp-install" | Should -BeFalse
+    }
+
+    It 'keeps the promoted installation when backup removal fails afterwards' {
+        $skillPath = Join-Path $env:USERPROFILE '.agents\skills\codebase-docs'
+        $null = New-Item -ItemType Directory -Path $skillPath -Force
+        Set-Content -LiteralPath (Join-Path $skillPath 'old.txt') -Value 'old'
+        # Pester 6 rejects calls no filter matches, so pass the rest through.
+        Mock Remove-Item {
+            param($LiteralPath, $Recurse, $Force)
+            & $script:removeItemCommand -LiteralPath $LiteralPath -Recurse:$Recurse -Force:$Force -Confirm:$false -ErrorAction Stop
+        }
+        Mock Remove-Item -ParameterFilter { $LiteralPath -like '*codebase-docs.backup-install' } {
+            throw 'post cleanup failed'
+        }
+
+        $warnings = @()
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -WarningVariable warnings
+
+        Test-Path -LiteralPath (Join-Path $skillPath 'SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $skillPath 'old.txt') | Should -BeFalse
+        ($warnings -join "`n") | Should -Match 'could not remove backup'
+        Test-Path -LiteralPath "$skillPath.tmp-install" | Should -BeFalse
+    }
+
+    It 'works under Set-StrictMode -Version 2.0 with a source omitting SparsePath' {
+        $_AiSkillsInternal.ExternalSources = @(
+            @{
+                Name    = 'root-layout'
+                RepoUrl = $script:rootRepo
+                Branch  = 'main'
+                Skills  = @('root-skill')
+            }
+        )
+
+        & {
+            Set-StrictMode -Version 2.0
+            Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+            Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        }
+
+        Get-Content -LiteralPath (Join-Path $env:CODEX_HOME 'skills\root-skill\SKILL.md') | Should -Be '# root-skill'
+    }
+
+    It 'aggregates a missing skill under ErrorActionPreference Stop' {
+        $_AiSkillsInternal.ExternalSources = @(
+            @{
+                Name       = 'fixture-external'
+                RepoUrl    = $script:fixtureRepo
+                Branch     = 'main'
+                SparsePath = 'external-skills'
+                Skills     = @('external-test-skill', 'missing-skill')
+            }
+        )
+
+        $caught = $null
+        try {
+            & {
+                $ErrorActionPreference = 'Stop'
+                Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+            }
+        }
+        catch {
+            $caught = $_
+        }
+
+        $caught | Should -Not -BeNullOrEmpty
+        $caught.FullyQualifiedErrorId | Should -Not -Match 'NativeCommandError'
+        $caught.Exception.Message | Should -Match 'failure\(s\)'
+        $caught.Exception.Message | Should -Match 'Claude Code/missing-skill'
+        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-test-skill\payload.txt') | Should -Be 'external-payload'
+    }
+
+    It 'rejects external source name <Label>' -TestCases @(
+        @{ Label = 'duplicates'; Names = @('dup', 'DUP') }
+        @{ Label = 'thejjw'; Names = @('thejjw') }
+        @{ Label = 'THEJJW'; Names = @('THEJJW') }
+        @{ Label = '..'; Names = @('..') }
+        @{ Label = 'a/b'; Names = @('a/b') }
+        @{ Label = 'a\b'; Names = @('a\b') }
+        @{ Label = 'empty'; Names = @('') }
+    ) {
+        param($Label, $Names)
+        $_AiSkillsInternal.ExternalSources = @(
+            foreach ($name in $Names) {
+                @{ Name = $name; RepoUrl = $script:fixtureRepo; Branch = 'main'; SparsePath = 'external-skills'; Skills = @('external-test-skill') }
+            }
+        )
+
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*source name*'
+
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills') | Should -BeFalse
+        Test-Path -LiteralPath (Get-TestCacheRoot) | Should -BeFalse
+    }
+
+    It 'refuses to modify an unowned checkout under -CacheDir' {
+        $repo = New-FixtureCopy
+        $cacheDir = Join-Path $TestDrive ('user-' + [guid]::NewGuid().ToString('N'))
+        $checkout = Join-Path $cacheDir 'thejjw'
+        $null = & git clone --quiet $repo $checkout 2>&1
+        $LASTEXITCODE | Should -Be 0
+        # Local work that fetch/reset --hard/clean -fdx would destroy.
+        Set-Content -LiteralPath (Join-Path $checkout 'local-work.txt') -Value 'committed work'
+        & git -C $checkout add local-work.txt
+        $null = & git -C $checkout -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false commit -m 'local work' 2>&1
+        Set-Content -LiteralPath (Join-Path $checkout 'precious.txt') -Value 'untracked work'
+
+        { Install-AiSkills -RepoUrl $repo -Branch main -CacheDir $cacheDir } | Should -Throw '*Refusing to modify*'
+
+        Get-Content -LiteralPath (Join-Path $checkout 'local-work.txt') | Should -Be 'committed work'
+        Get-Content -LiteralPath (Join-Path $checkout 'precious.txt') | Should -Be 'untracked work'
+    }
+
+    It 'grants OpenCode permissions only to installed and up-to-date skills' {
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+
+        $configPath = Join-Path $env:USERPROFILE '.config\opencode\opencode.jsonc'
+        Remove-Item -LiteralPath $configPath -Force
+        Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\herdr-orchestrate\SKILL.md' -Value '# herdr-orchestrate v2'
+        Remove-Item -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\codebase-docs') -Recurse -Force
+        Mock Copy-Item {
+            param($Path, $Destination, $Recurse, $Force)
+            if ($Destination -like '*\.agents\skills\codebase-docs.tmp-install') { throw 'OpenCode copy failed' }
+            & $script:copyItemCommand -Path $Path -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
+        }
+
+        { Install-AiSkills -RepoUrl $repo -Branch main } | Should -Throw '*OpenCode/codebase-docs*'
+
+        $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+        $config.permission.skill.'herdr-orchestrate' | Should -Be 'allow'
+        $config.permission.skill.'deep-research' | Should -Be 'allow'
+        $config.permission.skill.PSObject.Properties['codebase-docs'] | Should -BeNullOrEmpty
+        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate\SKILL.md') | Should -Be '# herdr-orchestrate v2'
     }
 }
