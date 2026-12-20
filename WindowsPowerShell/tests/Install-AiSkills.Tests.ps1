@@ -1120,6 +1120,26 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research') | Should -BeFalse
     }
 
+    It 'leaves OpenCode allows untouched when the last matching wildcard allows' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $skillRules = [ordered]@{}
+        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+            $skillRules[$skill] = 'allow'
+            if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
+        }
+        $skillRules['*'] = 'deny'
+        $skillRules['?*'] = 'allow'
+        $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules } } | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        [IO.File]::ReadAllText($configPath) | Should -BeExactly $text
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
     It 'moves an OpenCode allow rule shadowed by a later wildcard to the end' {
         $configDir = Join-Path $env:USERPROFILE '.config\opencode'
         $null = New-Item -ItemType Directory -Path $configDir -Force

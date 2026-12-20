@@ -14080,11 +14080,16 @@ function Install-AiSkills {
                     if ($skillRules[$i].Name -ceq $candidate) { $index = $i }
                 }
                 $needsAllow = ($index -lt 0) -or ($skillRules[$index].Value -ne 'allow')
-                for ($i = $index + 1; -not $needsAllow -and $i -lt $skillRules.Count; $i++) {
+                # Scan later rules from the end: the first wildcard that matches
+                # is the effective rule, and only a non-allow one shadows.
+                for ($i = $skillRules.Count - 1; -not $needsAllow -and $i -gt $index; $i--) {
                     $rule = $skillRules[$i]
-                    if ($rule.Value -eq 'allow' -or $rule.Name -notmatch '[*?]') { continue }
+                    if ($rule.Name -notmatch '[*?]') { continue }
                     $pattern = '^' + ([regex]::Escape($rule.Name) -replace '\\\*', '.*' -replace '\\\?', '.') + '$'
-                    if ($candidate -cmatch $pattern) { $needsAllow = $true }
+                    if ($candidate -cmatch $pattern) {
+                        $needsAllow = ($rule.Value -ne 'allow')
+                        break
+                    }
                 }
                 if ($needsAllow) { $namesToAllow.Add($candidate) }
             }
