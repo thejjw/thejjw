@@ -783,6 +783,45 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $clone 'ai-skills\deep-research\SKILL.md') | Should -BeTrue
     }
 
+    It 'updates a warm cache to the branch, not a same-named tag' {
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+        $clone = Join-Path (Get-TestCacheRoot) 'thejjw'
+        $markerPath = Join-Path $clone '.git\aiskills-cache-owner'
+        $skillFile = Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md'
+
+        # Remote: refs/tags/main (annotated) at C, refs/heads/main moved A -> B.
+        Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\deep-research\SKILL.md' -Value '# deep-research C'
+        $null = & git -C $repo -c tag.gpgsign=false tag -a main -m 'tag C' 2>&1
+        $LASTEXITCODE | Should -Be 0
+        $null = & git -C $repo reset --hard --quiet HEAD~1 2>&1
+        Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\deep-research\SKILL.md' -Value '# deep-research B'
+        $commitB = @(& git -C $repo rev-parse refs/heads/main)[0]
+        $commitC = @(& git -C $repo rev-parse 'refs/tags/main^{commit}')[0]
+        $commitB | Should -Not -Be $commitC
+
+        # Warm update A -> B.
+        Install-AiSkills -RepoUrl $repo -Branch main
+        Get-Content -LiteralPath $skillFile | Should -Be '# deep-research B'
+        @(& git -C $clone rev-parse HEAD)[0] | Should -Be $commitB
+        [IO.File]::ReadAllLines($markerPath)[3] | Should -Be "commit=$commitB"
+
+        # Offline reuse serves B.
+        Move-Item -LiteralPath $repo -Destination "$repo-offline"
+        Remove-Item -LiteralPath $skillFile -Force
+        $warnings = @()
+        Install-AiSkills -RepoUrl $repo -Branch main -Force -WarningVariable warnings
+        ($warnings -join "`n") | Should -Match 'existing cached clone'
+        Get-Content -LiteralPath $skillFile | Should -Be '# deep-research B'
+
+        # A cold clone also resolves the branch.
+        Move-Item -LiteralPath "$repo-offline" -Destination $repo
+        $coldCache = Join-Path $TestDrive ('cold-' + [guid]::NewGuid().ToString('N'))
+        Install-AiSkills -RepoUrl $repo -Branch main -CacheDir $coldCache -Force
+        @(& git -C (Join-Path $coldCache 'thejjw') rev-parse HEAD)[0] | Should -Be $commitB
+        Get-Content -LiteralPath $skillFile | Should -Be '# deep-research B'
+    }
+
     It 'keeps the owned cache intact when a replacement clone fails' {
         $repo = New-FixtureCopy
         Install-AiSkills -RepoUrl $repo -Branch main

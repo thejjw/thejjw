@@ -13483,9 +13483,11 @@ function Install-AiSkills {
         }
     }
 
-    # Resolves the remote tip commit SHA without fetching pack data. Returns
-    # $null when the remote is unreachable and throws when the remote answers
-    # but has no such branch or tag.
+    # Resolves the remote tip without fetching pack data, as @{ Ref; Commit }:
+    # the qualified ref (a branch wins over a same-named tag, as in
+    # git clone --branch) and its peeled commit SHA. Returns $null when the
+    # remote is unreachable and throws when the remote answers but has no
+    # such branch or tag.
     function Get-RemoteTipCommit {
         param(
             [Parameter(Mandatory = $true)]
@@ -13504,9 +13506,15 @@ function Install-AiSkills {
                 $refs[$Matches[2]] = $Matches[1].ToLowerInvariant()
             }
         }
-        foreach ($candidate in @("refs/heads/$TargetBranch", "refs/tags/$TargetBranch^{}", "refs/tags/$TargetBranch")) {
+        $branchRef = "refs/heads/$TargetBranch"
+        if ($refs.ContainsKey($branchRef)) {
+            return @{ Ref = $branchRef; Commit = $refs[$branchRef] }
+        }
+        # An annotated tag's own SHA names the tag object: use the peeled one.
+        $tagRef = "refs/tags/$TargetBranch"
+        foreach ($candidate in @("$tagRef^{}", $tagRef)) {
             if ($refs.ContainsKey($candidate)) {
-                return $refs[$candidate]
+                return @{ Ref = $tagRef; Commit = $refs[$candidate] }
             }
         }
         throw "Branch or tag '$TargetBranch' was not found at $TargetRepoUrl."
@@ -13706,7 +13714,8 @@ function Install-AiSkills {
 
         if ($reusable) {
             $localSha = Get-RepoHeadCommit -RepoDir $repoDir
-            $remoteSha = Get-RemoteTipCommit -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
+            $remoteTip = Get-RemoteTipCommit -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
+            $remoteSha = if ($remoteTip) { $remoteTip.Commit } else { $null }
 
             if (-not $remoteSha) {
                 # Remote unreachable: keep the existing cache (only if it holds
@@ -13732,13 +13741,39 @@ function Install-AiSkills {
                 # The marker keeps the previous commit until the update is
                 # validated; an interrupted fetch/reset leaves HEAD differing
                 # from it, so Test-OfflineCacheUsable refuses that state.
-                $fetch = Invoke-GitCommand -ShowOutput -Arguments @('-C', $repoDir, 'fetch', '--depth', '1', '--no-tags', 'origin', $TargetBranch)
+                # Fetch the qualified ref: an unqualified name would resolve
+                # to a same-named tag before the branch ls-remote chose.
+                $remoteRef = $remoteTip.Ref
+                $fetch = Invoke-GitCommand -ShowOutput -Arguments @('-C', $repoDir, 'fetch', '--depth', '1', '--no-tags', '--', 'origin', $remoteRef)
                 $updateOk = ($fetch.ExitCode -eq 0)
+                $expectedCommit = $null
+                if ($updateOk) {
+                    $fetched = Invoke-GitCommand -Arguments @('-C', $repoDir, 'rev-parse', '--verify', '--quiet', 'FETCH_HEAD^{commit}')
+                    $fetchedCommit = $null
+                    if ($fetched.ExitCode -eq 0 -and $fetched.Output.Count -gt 0 -and $fetched.Output[0].Trim() -match "^$objectIdPattern$") {
+                        $fetchedCommit = $fetched.Output[0].Trim().ToLowerInvariant()
+                    }
+                    if ($fetchedCommit -and $fetchedCommit -ceq $remoteSha) {
+                        $expectedCommit = $fetchedCommit
+                    }
+                    elseif ($fetchedCommit) {
+                        # The ref may have moved since ls-remote: accept the
+                        # fetched commit only if the remote now reports it
+                        # for the same ref; otherwise re-clone.
+                        $requery = $null
+                        try { $requery = Get-RemoteTipCommit -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch } catch { }
+                        if ($requery -and $requery.Ref -ceq $remoteRef -and $requery.Commit -ceq $fetchedCommit) {
+                            $expectedCommit = $fetchedCommit
+                        }
+                    }
+                    $updateOk = [bool]$expectedCommit
+                }
                 if ($updateOk) {
                     $updateOk = Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths
                 }
                 if ($updateOk) {
-                    $reset = Invoke-GitCommand -Arguments @('-C', $repoDir, 'reset', '--hard', '--quiet', 'FETCH_HEAD')
+                    # Reset to the verified SHA, never a name Git re-resolves.
+                    $reset = Invoke-GitCommand -Arguments @('-C', $repoDir, 'reset', '--hard', '--quiet', $expectedCommit)
                     $updateOk = ($reset.ExitCode -eq 0)
                 }
                 if ($updateOk) {
@@ -13747,10 +13782,10 @@ function Install-AiSkills {
                 }
                 if ($updateOk) {
                     $newHead = Get-RepoHeadCommit -RepoDir $repoDir
-                    $updateOk = [bool]$newHead
+                    $updateOk = ($newHead -ceq $expectedCommit)
                 }
                 if ($updateOk) {
-                    Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch -Commit $newHead
+                    Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch -Commit $expectedCommit
                     return $repoDir
                 }
                 Write-Warning "Cached clone for '$Name' failed to update; re-cloning into a staging directory."
