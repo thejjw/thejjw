@@ -6405,7 +6405,7 @@ function Set-RandomMacAddress {
     Author: jjw(@thejjw)
     Last Edit: 2025-06
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param (
         [Parameter(Mandatory = $true)]
         [string]$AdapterName,
@@ -6426,15 +6426,20 @@ function Set-RandomMacAddress {
     # Set-NetAdapter expects a bare hex string (no colons), unlike the
     # colon-separated format New-RandomMacAddress returns for display.
     $newMac = $octets -join ""
+
+    if (-not $PSCmdlet.ShouldProcess($AdapterName, "Set MAC address to $newMac and restart adapter")) {
+        return
+    }
+
     Write-Host "Attempting to set MAC address for adapter '$AdapterName' to $newMac..."
 
     try {
-        Set-NetAdapter -Name $AdapterName -MacAddress $newMac -Confirm:$false
+        Set-NetAdapter -Name $AdapterName -MacAddress $newMac -Confirm:$false -ErrorAction Stop
         Write-Host " Successfully changed MAC address."
         Write-Host "Restarting adapter '$AdapterName'..."
-        Restart-NetAdapter -Name $AdapterName -Confirm:$false
+        Restart-NetAdapter -Name $AdapterName -Confirm:$false -ErrorAction Stop
         Write-Host "Adapter restarted."
-        Get-NetAdapter -Name $AdapterName | Select-Object Name, MacAddress
+        Get-NetAdapter -Name $AdapterName -ErrorAction Stop | Select-Object Name, MacAddress
     }
     catch {
         Write-Error "Failed to set MAC address: $_"
@@ -6460,18 +6465,22 @@ function Reset-MacAddress {
     Author: jjw(@thejjw)
     Last Edit: 2025-06
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param (
         [Parameter(Mandatory = $true)]
         [string]$AdapterName
     )
 
+    if (-not $PSCmdlet.ShouldProcess($AdapterName, 'Reset MAC address to hardware default and restart adapter')) {
+        return
+    }
+
     Write-Host "Resetting MAC address for adapter '$AdapterName' to its default..."
     try {
-        Set-NetAdapter -Name $AdapterName -MacAddress $null -Confirm:$false
-        Restart-NetAdapter -Name $AdapterName -Confirm:$false
+        Set-NetAdapter -Name $AdapterName -MacAddress $null -Confirm:$false -ErrorAction Stop
+        Restart-NetAdapter -Name $AdapterName -Confirm:$false -ErrorAction Stop
         Write-Host " MAC address reset to default."
-        Get-NetAdapter -Name $AdapterName | Select-Object Name, MacAddress
+        Get-NetAdapter -Name $AdapterName -ErrorAction Stop | Select-Object Name, MacAddress
     }
     catch {
         Write-Error "Failed to reset MAC address: $_"
