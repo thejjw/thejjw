@@ -834,6 +834,45 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
     }
 
+    It 'rejects a credential-bearing <Label> RepoUrl before cloning and never leaks it' -TestCases @(
+        @{ Label = 'internal user:pass'; External = $false; Url = 'https://user:dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
+        @{ Label = 'internal token'; External = $false; Url = 'https://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
+        @{ Label = 'external user:pass'; External = $true; Url = 'https://user:dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
+        @{ Label = 'external token'; External = $true; Url = 'https://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
+        @{ Label = 'external ssh password'; External = $true; Url = 'ssh://git:dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
+        @{ Label = 'external SCP-style password'; External = $true; Url = 'git:dummysecret@example.invalid:org/repo.git'; Secret = 'dummysecret' }
+    ) {
+        param($Label, $External, $Url, $Secret)
+        $internalUrl = $script:fixtureRepo
+        if ($External) {
+            $_AiSkillsInternal.ExternalSources = @(
+                @{ Name = 'cred-source'; RepoUrl = $Url; Branch = 'main'; Skills = @('external-test-skill') }
+            )
+        }
+        else {
+            $internalUrl = $Url
+        }
+
+        # Capture every stream, including Write-Host and verbose logging.
+        $state = @{ Error = $null }
+        $output = & {
+            try { Install-AiSkills -RepoUrl $internalUrl -Branch main -Verbose }
+            catch { $state.Error = $_ }
+        } *>&1
+
+        $state.Error | Should -Not -BeNullOrEmpty
+        $state.Error.Exception.Message | Should -Match 'credential helper'
+        $text = (@($output | ForEach-Object { "$_" }) + @("$($state.Error)", $state.Error.Exception.Message)) -join "`n"
+        $text | Should -Not -Match $Secret
+        $text | Should -Not -Match 'example\.invalid'
+        # Validation runs before any clone: no cache and no installed skills.
+        Test-Path -LiteralPath (Get-TestCacheRoot) | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills') | Should -BeFalse
+        foreach ($file in @(Get-ChildItem -LiteralPath $env:USERPROFILE -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+            [IO.File]::ReadAllText($file.FullName) | Should -Not -Match $Secret
+        }
+    }
+
     It 'keeps a healthy installation when stale backup cleanup fails' {
         $skillPath = Join-Path $env:USERPROFILE '.agents\skills\codebase-docs'
         $backupPath = "$skillPath.backup-install"

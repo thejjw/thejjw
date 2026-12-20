@@ -13308,6 +13308,55 @@ function Install-AiSkills {
         return $null
     }
 
+    # Rejects a Git remote URL that embeds credentials, so they are never
+    # logged, cloned, or persisted in cache markers and receipts. HTTP(S) and
+    # FTP(S) URLs may carry no user info at all (user:pass or a bare token);
+    # SSH and git URLs may name a user (ssh://git@host, git@host:org/repo) but
+    # not a password. The error message never echoes the URL.
+    function Assert-SafeRepoUrl {
+        param(
+            [AllowEmptyString()]
+            [AllowNull()]
+            [string]$Url,
+            [Parameter(Mandatory = $true)]
+            [string]$Label
+        )
+
+        if ([string]::IsNullOrEmpty($Url)) { return }
+        $scheme = $null
+        $userInfo = $null
+        if ($Url.Contains('://')) {
+            $uri = $null
+            if ([System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$uri)) {
+                $scheme = $uri.Scheme.ToLowerInvariant()
+                $userInfo = $uri.UserInfo
+            }
+            elseif ($Url -match '^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)@') {
+                # Unparseable URL: fall back to the raw authority text.
+                $scheme = $Matches[1].ToLowerInvariant()
+                $userInfo = $Matches[2]
+            }
+        }
+        elseif ($Url -match '^([^/\\]+)@[^/\\]*:') {
+            # Git treats user@host:path (no '://') as SCP-style SSH.
+            $scheme = 'ssh'
+            $userInfo = $Matches[1]
+        }
+        if (-not $userInfo) { return }
+        $hasCredentials = if ($scheme -in @('http', 'https', 'ftp', 'ftps')) {
+            $true
+        }
+        elseif ($scheme -in @('ssh', 'git', 'git+ssh', 'ssh+git')) {
+            $userInfo.Contains(':')
+        }
+        else {
+            $false
+        }
+        if ($hasCredentials) {
+            throw "$Label RepoUrl embeds credentials, which would be logged and stored in cache markers and receipts. Remove them from the URL and configure a Git credential helper instead."
+        }
+    }
+
     # Retries transient Windows file/directory lock errors (e.g. Defender or
     # editor watchers holding a handle briefly during swap/cleanup).
     function Invoke-FileOpWithRetry {
@@ -13383,7 +13432,9 @@ function Install-AiSkills {
         }
         try {
             foreach ($n in $gitEnvState.Names) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
-            $gitArgs = @('-c', 'core.symlinks=false') + $Arguments
+            # transfer.credentialsInUrl=die backs up Assert-SafeRepoUrl: Git
+            # refuses a user:password URL instead of using it.
+            $gitArgs = @('-c', 'core.symlinks=false', '-c', 'transfer.credentialsInUrl=die') + $Arguments
             $lines = @()
             if ($ShowOutput) {
                 & git @gitArgs | Out-Host
@@ -14292,6 +14343,9 @@ function Install-AiSkills {
         # Validate external source names before touching the network or disk:
         # each name becomes a directory under the clone root, so it must be a
         # single safe path segment, unique, and distinct from the internal one.
+        # Credential-bearing remotes are refused up front, before any URL is
+        # logged, cloned, warned about, or written to a marker or receipt.
+        Assert-SafeRepoUrl -Url $RepoUrl -Label 'Internal'
         $externalSources = @($_AiSkillsInternal.ExternalSources | Where-Object { $null -ne $_ })
         $sourceNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
         $null = $sourceNames.Add($internalSourceName)
@@ -14311,6 +14365,7 @@ function Install-AiSkills {
             if (-not $sourceNames.Add($extName)) {
                 throw "External skill source name '$extName' is duplicated or reserved; each name must be unique and differ from '$internalSourceName'."
             }
+            Assert-SafeRepoUrl -Url ([string](Get-SourceField -Source $source -Field 'RepoUrl')) -Label "External skill source '$extName'"
         }
 
         if ($useCache) {
