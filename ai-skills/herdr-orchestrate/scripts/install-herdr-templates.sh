@@ -39,6 +39,8 @@ Usage: install-herdr-templates.sh [options]
   --dry-run           show what would change, change nothing
   --source DIR        folder holding harnesses/ and roles/ (default: skill folder)
 Prints one line per template: Added, Updated, Unchanged, Removed or Skipped.
+Filter names are lowercase and case-sensitive. A filtered run removes no stale
+templates; run without filters to clean up.
 EOF
 }
 
@@ -177,12 +179,11 @@ check_filter() {
     set -f
     for w in $2; do
         [ -n "$w" ] || continue
-        case $w in
-            ''|-*|*[!a-z0-9-]*) set +f; IFS=$old_ifs; die "unknown $1 '$w'" ;;
-        esac
+        # die exits, so IFS and set -f need no restoring on these paths.
+        case $w in -*|*[!a-z0-9-]*) die "unknown $1 '$w'" ;; esac
         case " $3 " in
             *" $w "*) filter_out=${filter_out:+$filter_out }$w ;;
-            *) set +f; IFS=$old_ifs; die "unknown $1 '$w'" ;;
+            *) die "unknown $1 '$w'" ;;
         esac
     done
     set +f
@@ -251,10 +252,9 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 
-for hfile in "$harness_dir"/*.md; do
-    [ -f "$hfile" ] || continue
-    h=${hfile##*/}
-    h=${h%.md}
+# Names were validated above, so the known lists are safe to split on spaces.
+for h in $known_harnesses; do
+    hfile=$harness_dir/$h.md
     in_list "$h" "$only_harness" || continue
     probe=$(header_value "$hfile" probe)
     if [ -z "$probe" ]; then
@@ -264,11 +264,8 @@ for hfile in "$harness_dir"/*.md; do
     installed=0
     if command -v "$probe" >/dev/null 2>&1; then installed=1; fi
 
-    for rfile in "$role_dir"/*.md; do
-        [ -f "$rfile" ] || continue
-        r=${rfile##*/}
-        r=${r%.md}
-        case $r in _*) continue ;; esac
+    for r in $known_roles; do
+        rfile=$role_dir/$r.md
         in_list "$r" "$only_role" || continue
         name=$h-$r
         path=$dest/$name.md

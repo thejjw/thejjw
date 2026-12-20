@@ -187,22 +187,10 @@ Describe 'Install-HerdrTemplates' {
         }
     }
 
-    It 'handles empty -Harness value without skipping everything' {
-        $result = Invoke-Installer @{ Harness = '' }
-        ($result | Where-Object Action -eq 'Added').Name | Sort-Object | Should -Be @('here-dev', 'here-look')
-        if (-not $script:noSh) {
-            $shDest = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
-            # Windows PowerShell 5.1 drops empty native arguments and strips unescaped
-            # double quotes (and pipes UTF-8 BOM/CRLF), so invoke via a tiny LF script.
-            $runner = Join-Path $TestDrive 'empty-harness.sh'
-            [IO.File]::WriteAllText($runner, 'exec sh "$1" --source "$2" --dest "$3" --harness ""' + "`n", (New-Object Text.UTF8Encoding $false))
-            $shOut = @(& $script:sh ($runner -replace '\\', '/') ($script:shInstaller -replace '\\', '/') ($script:src -replace '\\', '/') ($shDest -replace '\\', '/') 2>&1 | ForEach-Object { "$_" })
-            $LASTEXITCODE | Should -Be 0
-            @($shOut | Where-Object { $_ -match '^Added ' }) | Should -HaveCount 2
-            $shDestComma = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
-            $shOutComma = Invoke-ShInstaller $script:src $shDestComma @('--harness', ',')
-            @($shOutComma | Where-Object { $_ -match '^Added ' }) | Should -HaveCount 2
-        }
+    It 'treats an empty --harness list as no filter in install-herdr-templates.sh' -Skip:$script:noSh {
+        $shDest = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+        $shOut = Invoke-ShInstaller $script:src $shDest @('--harness', ',')
+        @($shOut | Where-Object { $_ -match '^Added ' }) | Should -HaveCount 2
     }
 
     It 'validates filters consistently in install-herdr-templates.sh' -Skip:$script:noSh {

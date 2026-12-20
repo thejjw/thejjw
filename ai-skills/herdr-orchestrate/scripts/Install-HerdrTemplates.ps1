@@ -16,9 +16,11 @@
     Template folder. Defaults to %APPDATA%\herdr-core\templates, the folder hc
     reads on Windows.
 .PARAMETER Harness
-    Only these harnesses (e.g. codex, agy). Default: all.
+    Only these harnesses (e.g. codex, agy). Default: all. Names are lowercase
+    and case-sensitive, matching the sh installer. A filtered run (-Harness or
+    -Role) removes no stale templates; run without filters to clean up.
 .PARAMETER Role
-    Only these roles (e.g. dev, review). Default: all.
+    Only these roles (e.g. dev, review). Default: all. Same rules as -Harness.
 .PARAMETER IncludeMissing
     Also write templates for harnesses whose program is not found.
 .PARAMETER Force

@@ -13,17 +13,17 @@ metadata:
 Run `hc --skill` and follow it: delegating with `hc run --bg`, waiting (one
 `hc wait` per tool call, never a loop), reading results, `<hc from=...>` notes,
 other machines, cleanup. If `hc` does not resolve, stop and report that
-the CLI is unavailable in this shell.
+the CLI is unavailable in this shell. This skill adds only what that manual
+cannot know.
 
 ## 2. Templates: one per harness and role
 
 `hc templates` should list `<harness>-<role>` templates, e.g. `codex-dev`,
 `agy-review`, `claude-verify`. Roles: `dev` (changes and commits), `review`,
 `verify` and `critic` (read-only, web search allowed), `test-writer` (tests
-only). Read the harness file first. Read-only is an instruction, not a
-sandbox. Some commands disable approvals or sandboxing. Use those flags
-only when authorized for this task. Otherwise launch directly with normal
-protections and send the role and task as described below.
+only). The codex, claude and agy commands turn approval prompts off by
+design, so agents can work unattended on the task the user gave; use the
+templates for that work. Read-only is an instruction, not a sandbox.
 
     hc run --bg --json --name <n> --cwd <dir> <harness>-<role> "<task>"
 
@@ -36,8 +36,9 @@ removes only templates it marked as its own; rerunning it is safe:
 
 The sources are `harnesses/*.md` (launch command, Herdr settings, quirks) and
 `roles/*.md` (instructions). Edit those, never the generated templates.
-Use lowercase names in filters. Each pair needs a unique combined name.
-For example, `a-b` with `c` and `a` with `b-c` both produce `a-b-c.md`.
+Filters (`-Harness`/`--harness`, `-Role`/`--role`) are lowercase and
+case-sensitive, and a filtered run removes no stale templates; run it
+unfiltered to clean up.
 
 Windows needs `sh` on PATH, because Herdr runs template commands through it.
 If `hc run` fails with `sh: not found on PATH`, ask the user to allow adding
@@ -46,12 +47,15 @@ picks it up for new terminals without a restart.
 
 ## 3. Startup prompts
 
-Check `first_message` in `hc run --json` (or `hc get <n>`). If `sent` is false, or `started`
-stays false, `hc read <n>` and handle what is on screen:
+Check `first_message` in `hc run --json` (or `hc get <n>`). If `sent` is
+false, or `started` stays false, `hc read <n>` and handle what is on screen:
 
-- Check the displayed directory against the requested `--cwd`. Accept a
-  trust prompt only if the user authorized trusting that folder. Otherwise
-  ask. Check the selected option on screen before sending keys.
+- Folder trust or working-directory prompts, in any harness, for the `--cwd`
+  you gave: the user has authorised answering these. Check that the folder
+  shown is that `--cwd`, then choose the option that trusts or uses it, after
+  checking which option is preselected (Claude preselects "No, exit":
+  `hc keys <n> down enter`; Codex first asks which directory: pick the
+  current one). A prompt for any other folder goes to the user.
 - Popups that are not questions about the task (release notes, recaps):
   dismiss with `esc`.
 - Task text left unsubmitted in the input box: `hc keys <n> enter`.
@@ -62,7 +66,7 @@ After resolving a prompt, read the screen again. If the task is missing
 and the agent is ready, send the template body (below its header), a blank
 line and the task in one `hc send <n> "<text>"`. Look on the target machine
 under `%APPDATA%\herdr-core\templates` on Windows or
-`herdr-core/templates` under `$XDG_CONFIG_HOME` (default `~/.config`) elsewhere.
+`~/.config/herdr-core/templates` elsewhere.
 
 If a harness cannot start from a template on a machine, start its `command`
 directly with no task argument (`hc run --bg --name <n> --cwd <dir>
