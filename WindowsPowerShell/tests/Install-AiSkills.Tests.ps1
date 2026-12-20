@@ -138,6 +138,32 @@ Describe 'Install-AiSkills' {
         function Get-TestCacheRoot {
             return (Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache-v2')
         }
+
+        # Independent OpenCode evaluator: flattens top-level permission keys in
+        # order, matches 'skill' and the skill name as case-insensitive
+        # wildcards, and lets the last matching rule win.
+        function Get-EffectiveSkillAction {
+            param([object]$Permission, [string]$Name)
+            if ($Permission -is [string]) { return $Permission }
+            $toRegex = { param($p) '^' + ([regex]::Escape($p) -replace '\\\*', '.*' -replace '\\\?', '.') + '$' }
+            $action = $null
+            foreach ($prop in $Permission.PSObject.Properties) {
+                if ('skill' -notmatch (& $toRegex $prop.Name)) { continue }
+                if ($prop.Value -is [string]) { $action = $prop.Value; continue }
+                foreach ($rule in $prop.Value.PSObject.Properties) {
+                    if ($Name -match (& $toRegex $rule.Name)) { $action = $rule.Value }
+                }
+            }
+            return $action
+        }
+
+        # Returns the OpenCode skill names (taste-skill also as its alias).
+        function Get-OpenCodeCandidateNames {
+            foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+                $skill
+                if ($skill -eq 'taste-skill') { 'design-taste-frontend' }
+            }
+        }
     }
 
     BeforeEach {
@@ -1363,6 +1389,8 @@ Describe 'Install-AiSkills' {
         foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
             $permission.skill.$skill | Should -Be 'allow'
         }
+        # The replayed '*' deny still governs every unrelated skill.
+        Get-EffectiveSkillAction -Permission $permission -Name 'unrelated-skill' | Should -Be 'deny'
 
         # Now properly ordered: a second run must not rewrite the file.
         $bytes = [IO.File]::ReadAllBytes($configPath)
@@ -1370,19 +1398,104 @@ Describe 'Install-AiSkills' {
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
     }
 
-    It 'moves permission.skill after a later object key whose matching rule is non-allow' {
+    It 'expands a scalar skill allow and replays later object rules so unrelated restrictions survive' {
         $configDir = Join-Path $env:USERPROFILE '.config\opencode'
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
-        $text = [ordered]@{ permission = [ordered]@{ skill = 'allow'; 'S*' = [ordered]@{ 'Deep-*' = 'ask'; 'other' = 'allow' } } } |
-            ConvertTo-Json -Depth 10
+        $text = [ordered]@{ permission = [ordered]@{
+                skill = 'allow'
+                'S*'  = [ordered]@{ 'Deep-*' = 'ask'; 'other' = 'allow'; 'private-*' = 'deny' }
+            } } | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+        $probes = @('deep-other', 'private-x', 'other', 'zzz')
+        $before = (ConvertFrom-Json $text).permission
+        $expected = @{}
+        foreach ($probe in $probes) { $expected[$probe] = Get-EffectiveSkillAction -Permission $before -Name $probe }
 
         Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
 
         $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
         @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('S*', 'skill')
-        $permission.skill | Should -Be 'allow'
+        @($permission.skill.PSObject.Properties)[0].Name | Should -Be '*'
+        $permission.skill.'*' | Should -Be 'allow'
+        foreach ($probe in $probes) {
+            Get-EffectiveSkillAction -Permission $permission -Name $probe | Should -Be $expected[$probe]
+        }
+        $expected['private-x'] | Should -Be 'deny'
+        $expected['deep-other'] | Should -Be 'ask'
+        foreach ($name in Get-OpenCodeCandidateNames) {
+            Get-EffectiveSkillAction -Permission $permission -Name $name | Should -Be 'allow'
+        }
+
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+    }
+
+    It 'replays later object rules over a wildcard skill allow without lifting private denies' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $text = [ordered]@{ permission = [ordered]@{
+                skill = [ordered]@{ '*' = 'allow' }
+                'S*'  = [ordered]@{ 'deep-*' = 'ask'; 'private-*' = 'deny' }
+                bash  = 'ask'
+            } } | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+        $probes = @('deep-other', 'private-x', 'PRIVATE-y', 'zzz')
+        $before = (ConvertFrom-Json $text).permission
+        $expected = @{}
+        foreach ($probe in $probes) { $expected[$probe] = Get-EffectiveSkillAction -Permission $before -Name $probe }
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
+        @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('S*', 'bash', 'skill')
+        $permission.bash | Should -Be 'ask'
+        foreach ($probe in $probes) {
+            Get-EffectiveSkillAction -Permission $permission -Name $probe | Should -Be $expected[$probe]
+        }
+        $expected['private-x'] | Should -Be 'deny'
+        $expected['PRIVATE-y'] | Should -Be 'deny'
+        foreach ($name in Get-OpenCodeCandidateNames) {
+            Get-EffectiveSkillAction -Permission $permission -Name $name | Should -Be 'allow'
+        }
+
+        $bytes = [IO.File]::ReadAllBytes($configPath)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
+        @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
+    }
+
+    It 'keeps a later top-level deny for unrelated and failed skills when moving a scalar skill allow' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $text = [ordered]@{ permission = [ordered]@{ skill = 'allow'; '*' = 'deny' } } | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+        # Only the OpenCode deep-research copy fails; other calls (including
+        # the -LiteralPath config backup) reach the real cmdlet.
+        Mock Copy-Item {
+            param($Path, $LiteralPath, $Destination, $Recurse, $Force)
+            if ("$Destination" -like '*\.agents\skills\*' -and "$Path" -like '*deep-research*') { throw 'OpenCode deep-research copy failed' }
+            if ($LiteralPath) {
+                & $script:copyItemCommand -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
+            }
+            else {
+                & $script:copyItemCommand -Path $Path -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
+            }
+        }
+
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*deep-research copy failed*'
+
+        $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
+        @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('*', 'skill')
+        Get-EffectiveSkillAction -Permission $permission -Name 'unrelated-skill' | Should -Be 'deny'
+        Get-EffectiveSkillAction -Permission $permission -Name 'deep-research' | Should -Be 'deny'
+        foreach ($name in Get-OpenCodeCandidateNames) {
+            if ($name -eq 'deep-research') { continue }
+            Get-EffectiveSkillAction -Permission $permission -Name $name | Should -Be 'allow'
+        }
     }
 
     It 'preserves mixed-case exact allows when the last matching top-level rule overrides a denial' {

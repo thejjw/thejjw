@@ -14103,24 +14103,25 @@ function Install-AiSkills {
             }
         }
 
-        $skillRules = @($config.permission.skill.PSObject.Properties)
-        $namesToAllow = New-Object System.Collections.Generic.List[string]
-        $moveSkillLast = $false
+        # Every name OpenCode may look up for the requested skills.
+        $candidateNames = New-Object System.Collections.Generic.List[string]
         foreach ($skill in $SkillNames) {
-            $candidates = @($skill)
+            $candidateNames.Add($skill)
             # 'taste-skill' uses 'design-taste-frontend' as its canonical skill/install name in OpenCode.
             # Explicitly allow 'design-taste-frontend' so permissions apply under both identifiers.
-            if ($skill -eq 'taste-skill') { $candidates += 'design-taste-frontend' }
-            foreach ($candidate in $candidates) {
-                # The last later top-level rule matching the skill wins over
-                # permission.skill; a non-allow one means skill must move last.
-                for ($i = $outerRules.Count - 1; -not $moveSkillLast -and $i -ge 0; $i--) {
-                    if (& $testWildcard $candidate $outerRules[$i].Pattern) {
-                        $moveSkillLast = ($outerRules[$i].Action -ne 'allow')
-                        break
-                    }
-                }
-                if ($skillAllowsAll -or $namesToAllow.Contains($candidate)) { continue }
+            if ($skill -eq 'taste-skill') { $candidateNames.Add('design-taste-frontend') }
+        }
+
+        # Returns the candidates whose effective rule inside permission.skill
+        # is not allow, i.e. the names that need an allow rule appended.
+        # Read-only: it inspects the current permission.skill object.
+        $getNamesToAllow = {
+            param([bool]$AllowsAll)
+            $names = New-Object System.Collections.Generic.List[string]
+            if ($AllowsAll) { return , $names }
+            $skillRules = @($config.permission.skill.PSObject.Properties)
+            foreach ($candidate in $candidateNames) {
+                if ($names.Contains($candidate)) { continue }
                 $index = -1
                 for ($i = 0; $i -lt $skillRules.Count; $i++) {
                     # OpenCode matches skill names case-insensitively on Windows.
@@ -14137,9 +14138,26 @@ function Install-AiSkills {
                         break
                     }
                 }
-                if ($needsAllow) { $namesToAllow.Add($candidate) }
+                if ($needsAllow) { $names.Add($candidate) }
             }
+            return , $names
         }
+
+        # Pass 1 (read-only): the last later top-level rule matching a skill
+        # wins over permission.skill; a non-allow one means skill must move
+        # last. Only then are per-skill allows computed against the original.
+        $moveSkillLast = $false
+        foreach ($candidate in $candidateNames) {
+            for ($i = $outerRules.Count - 1; $i -ge 0; $i--) {
+                if (& $testWildcard $candidate $outerRules[$i].Pattern) {
+                    if ($outerRules[$i].Action -ne 'allow') { $moveSkillLast = $true }
+                    break
+                }
+            }
+            if ($moveSkillLast) { break }
+        }
+        $namesToAllow = New-Object System.Collections.Generic.List[string]
+        if (-not $moveSkillLast) { $namesToAllow = & $getNamesToAllow $skillAllowsAll }
         if ($namesToAllow.Count -eq 0 -and -not $moveSkillLast) {
             Write-Verbose 'OpenCode skill permissions are already configured; leaving the config untouched.'
             return
@@ -14155,10 +14173,26 @@ function Install-AiSkills {
         }
 
         if ($moveSkillLast) {
+            # Moving permission.skill last would otherwise lift the later
+            # top-level restrictions for every skill. Replay those rules, in
+            # order, at the end of permission.skill so each skill keeps its
+            # effective action; only the installed skills are then allowed.
             Write-Verbose 'Moving OpenCode permission.skill after the top-level rules that shadow it'
+            if ($skillAllowsAll) {
+                $config.permission.skill = [pscustomobject]@{ '*' = 'allow' }
+            }
             $skillValue = $config.permission.skill
+            foreach ($outerRule in $outerRules) {
+                # Property names are case-insensitive: drop any earlier key
+                # for the same pattern so the replayed rule lands last.
+                foreach ($existing in @($skillValue.PSObject.Properties | Where-Object { $_.Name -ieq $outerRule.Pattern })) {
+                    $skillValue.PSObject.Properties.Remove($existing.Name)
+                }
+                $skillValue | Add-Member -NotePropertyName $outerRule.Pattern -NotePropertyValue $outerRule.Action -Force
+            }
             $config.permission.PSObject.Properties.Remove('skill')
             $config.permission | Add-Member -NotePropertyName 'skill' -NotePropertyValue $skillValue -Force
+            $namesToAllow = & $getNamesToAllow $false
         }
 
         foreach ($nameToAllow in $namesToAllow) {
