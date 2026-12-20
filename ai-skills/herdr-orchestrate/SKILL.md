@@ -1,6 +1,6 @@
 ---
 name: herdr-orchestrate
-description: Drive other coding-agent harnesses (Codex, Antigravity CLI agy, omp, Claude Code, OpenCode) through Herdr's hc CLI so several models work on one task, here or on other machines. Use when asked to have other agents or models review, implement, or check work, or to orchestrate agents with herdr/hc. Adds harness launch flags and a shared-repo routine on top of Herdr's own manual (hc --skill).
+description: Drive other coding-agent harnesses (e.g. Codex, Antigravity CLI agy, omp, Claude Code, OpenCode) through Herdr's hc CLI so several models work on one task, here or on other machines. Use when asked to have other agents or models review, implement, or check work, or to orchestrate agents with herdr/hc. Adds harness launch flags and a shared-repo routine on top of Herdr's own manual (hc --skill).
 metadata:
   audience: agents
   auth: none
