@@ -21,7 +21,7 @@ cannot know.
 `hc templates` should list `<harness>-<role>` templates, e.g. `codex-dev`,
 `agy-review`, `claude-verify`. Roles: `dev` (changes and commits), `review`,
 `verify` and `critic` (read-only, web search allowed), `test-writer` (tests
-only). The codex, claude and agy commands turn approval prompts off by
+only). The codex, claude and agy commands skip routine tool approvals by
 design, so agents can work unattended on the task the user gave; use the
 templates for that work. Read-only is an instruction, not a sandbox. The
 `agy`, `claude` and `codex` templates also pin their preferred model (and,
@@ -113,9 +113,9 @@ lands, or a launch misbehaves:
 
 - Re-read `hc --skill`; drop anything here that Herdr now covers and fix
   anything it contradicts.
-- Check the flags, pinned model slugs and default reasoning levels in
-  `harnesses/*.md` against `<harness> --help` (plus `agy models` and
-  `codex debug models`), and note new startup prompts or popups in the harness
-  file's notes.
+- Check flags with `<harness> --help`, agy slugs with `agy models`, and
+  Codex slugs and default effort with `codex debug models`. For effort
+  defaults, also check `agy changelog` and Claude's model configuration
+  reference. Note new startup prompts or popups in the harness file.
 - Rerun the installer on each machine; it updates only the templates it manages.
 - Record what you verified and when in the harness file's notes.
