@@ -1320,4 +1320,26 @@ Describe 'Install-AiSkills' {
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
+
+    It 'treats a later wildcard differing only in case as shadowing' {
+        $configDir = Join-Path $env:USERPROFILE '.config\opencode'
+        $null = New-Item -ItemType Directory -Path $configDir -Force
+        $configPath = Join-Path $configDir 'opencode.json'
+        $skillRules = [ordered]@{}
+        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+            $skillRules[$skill] = 'allow'
+            if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
+        }
+        $skillRules['Deep-*'] = 'deny'
+        $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules } } | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
+
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+
+        $rules = @((Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission.skill.PSObject.Properties)
+        $names = @($rules | ForEach-Object { $_.Name })
+        [array]::IndexOf($names, 'deep-research') | Should -BeGreaterThan ([array]::IndexOf($names, 'Deep-*'))
+        ($rules | Where-Object { $_.Name -ceq 'deep-research' }).Value | Should -Be 'allow'
+        ($rules | Where-Object { $_.Name -ceq 'Deep-*' }).Value | Should -Be 'deny'
+    }
 }

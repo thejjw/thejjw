@@ -14070,6 +14070,7 @@ function Install-AiSkills {
         # OpenCode evaluates permission rules in order and the last matching
         # rule wins, so an allow followed by a matching non-allow wildcard
         # ('*' any run, '?' one character) is shadowed and must move last.
+        # Matching is case-insensitive, as OpenCode's wildcard is on Windows.
         $skillRules = @($config.permission.skill.PSObject.Properties)
         $namesToAllow = New-Object System.Collections.Generic.List[string]
         foreach ($skill in $SkillNames) {
@@ -14081,7 +14082,8 @@ function Install-AiSkills {
                 if ($namesToAllow.Contains($candidate)) { continue }
                 $index = -1
                 for ($i = 0; $i -lt $skillRules.Count; $i++) {
-                    if ($skillRules[$i].Name -ceq $candidate) { $index = $i }
+                    # OpenCode matches skill names case-insensitively on Windows.
+                    if ($skillRules[$i].Name -ieq $candidate) { $index = $i }
                 }
                 $needsAllow = ($index -lt 0) -or ($skillRules[$index].Value -ne 'allow')
                 # Scan later rules from the end: the first wildcard that matches
@@ -14090,7 +14092,7 @@ function Install-AiSkills {
                     $rule = $skillRules[$i]
                     if ($rule.Name -notmatch '[*?]') { continue }
                     $pattern = '^' + ([regex]::Escape($rule.Name) -replace '\\\*', '.*' -replace '\\\?', '.') + '$'
-                    if ($candidate -cmatch $pattern) {
+                    if ($candidate -imatch $pattern) {
                         $needsAllow = ($rule.Value -ne 'allow')
                         break
                     }
