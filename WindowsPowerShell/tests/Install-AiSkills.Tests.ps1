@@ -637,6 +637,49 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
     }
 
+    It 'fails on a missing branch instead of reusing another cached branch' {
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+
+        { Install-AiSkills -RepoUrl $repo -Branch nope } | Should -Throw "*'nope' was not found*"
+
+        $clone = Join-Path (Get-TestCacheRoot) 'thejjw'
+        Test-Path -LiteralPath (Join-Path $clone 'ai-skills\deep-research\SKILL.md') | Should -BeTrue
+    }
+
+    It 'keeps the owned cache intact when a replacement clone fails' {
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+        $cacheRoot = Get-TestCacheRoot
+        $clone = Join-Path $cacheRoot 'thejjw'
+        $headBefore = @(& git -C $clone rev-parse HEAD)[0]
+
+        # A different origin forces a re-clone, which fails for a missing path.
+        { Install-AiSkills -RepoUrl (Join-Path $TestDrive 'no-such-repo') -Branch main } | Should -Throw '*git clone failed*'
+
+        @(& git -C $clone rev-parse HEAD)[0] | Should -Be $headBefore
+        Test-Path -LiteralPath (Join-Path $clone '.git\aiskills-cache-owner') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $clone 'ai-skills\deep-research\SKILL.md') | Should -BeTrue
+        @(Get-ChildItem -LiteralPath $cacheRoot | Where-Object { $_.Name -like 'thejjw.*' }).Count | Should -Be 0
+    }
+
+    It 'resolves a relative -CacheDir against the current location' {
+        $repo = New-FixtureCopy
+        $base = Join-Path $TestDrive ('rel-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $base -Force
+        Push-Location -LiteralPath $base
+        try {
+            Install-AiSkills -RepoUrl $repo -Branch main -CacheDir 'relcache'
+            Install-AiSkills -RepoUrl $repo -Branch main -CacheDir 'relcache'
+        }
+        finally {
+            Pop-Location
+        }
+
+        Test-Path -LiteralPath (Join-Path $base 'relcache\thejjw\.git\aiskills-cache-owner') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+    }
+
     It 'warns but does not fail when an external source is unreachable' {
         $_AiSkillsInternal.ExternalSources = @(
             @{

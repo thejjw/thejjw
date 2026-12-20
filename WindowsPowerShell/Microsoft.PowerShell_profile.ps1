@@ -13345,8 +13345,9 @@ function Install-AiSkills {
         }
     }
 
-    # Resolves the remote tip commit SHA without fetching pack data, or $null
-    # when the remote is unreachable or lacks the ref.
+    # Resolves the remote tip commit SHA without fetching pack data. Returns
+    # $null when the remote is unreachable and throws when the remote answers
+    # but has no such branch or tag.
     function Get-RemoteTipCommit {
         param(
             [Parameter(Mandatory = $true)]
@@ -13356,7 +13357,7 @@ function Install-AiSkills {
         )
 
         $result = Invoke-GitCommand -Arguments @('ls-remote', '--', $TargetRepoUrl, "refs/heads/$TargetBranch", "refs/tags/$TargetBranch", "refs/tags/$TargetBranch^{}")
-        if ($result.ExitCode -ne 0 -or $result.Output.Count -eq 0) {
+        if ($result.ExitCode -ne 0) {
             return $null
         }
         $refs = @{}
@@ -13370,7 +13371,41 @@ function Install-AiSkills {
                 return $refs[$candidate]
             }
         }
-        return $null
+        throw "Branch or tag '$TargetBranch' was not found at $TargetRepoUrl."
+    }
+
+    # Writes the ownership marker recording which remote and branch the
+    # cached clone holds.
+    function Write-CacheMarker {
+        param(
+            [Parameter(Mandatory = $true)]
+            [string]$RepoDir,
+            [Parameter(Mandatory = $true)]
+            [string]$TargetRepoUrl,
+            [Parameter(Mandatory = $true)]
+            [string]$TargetBranch
+        )
+
+        $text = "Install-AiSkills cache clone`nrepoUrl=$TargetRepoUrl`nbranch=$TargetBranch`n"
+        [IO.File]::WriteAllText((Join-Path $RepoDir $cacheMarkerRelPath), $text, [Text.UTF8Encoding]::new($false))
+    }
+
+    # Returns $true when the owned cache's marker records the given branch.
+    function Test-CacheMarkerBranch {
+        param(
+            [Parameter(Mandatory = $true)]
+            [string]$RepoDir,
+            [Parameter(Mandatory = $true)]
+            [string]$TargetBranch
+        )
+
+        try {
+            $lines = [IO.File]::ReadAllLines((Join-Path $RepoDir $cacheMarkerRelPath))
+        }
+        catch {
+            return $false
+        }
+        return [bool]($lines | Where-Object { $_ -ceq "branch=$TargetBranch" })
     }
 
     # Normalizes sparse-checkout paths to sorted unique forward-slash entries.
@@ -13491,15 +13526,20 @@ function Install-AiSkills {
             $remoteSha = Get-RemoteTipCommit -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
 
             if (-not $remoteSha) {
-                # Remote unreachable: keep the existing cache instead of
-                # attempting a clone that would fail the same way.
-                if ((Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
+                # Remote unreachable: keep the existing cache (only if it holds
+                # the requested branch) instead of attempting a clone that
+                # would fail the same way.
+                if ((Test-CacheMarkerBranch -RepoDir $repoDir -TargetBranch $TargetBranch) -and
+                    (Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
                     Write-Warning "Could not reach $TargetRepoUrl for '$Name'; using the existing cached clone."
                     return $repoDir
                 }
             }
             elseif ($localSha -ceq $remoteSha) {
                 if ((Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
+                    if (-not (Test-CacheMarkerBranch -RepoDir $repoDir -TargetBranch $TargetBranch)) {
+                        Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
+                    }
                     Write-Host "[cache] Reused '$Name' at $($remoteSha.Substring(0, 7))."
                     return $repoDir
                 }
@@ -13521,6 +13561,7 @@ function Install-AiSkills {
                     $updateOk = ($clean.ExitCode -eq 0) -and (Repair-CachedWorkTree -RepoDir $repoDir)
                 }
                 if ($updateOk) {
+                    Write-CacheMarker -RepoDir $repoDir -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
                     return $repoDir
                 }
                 Write-Warning "Cached clone for '$Name' failed to update; re-cloning into a staging directory."
@@ -13544,7 +13585,7 @@ function Install-AiSkills {
             if (-not (Set-RepoSparsePaths -RepoDir $staging -DesiredPaths $desiredPaths)) {
                 throw "git sparse-checkout failed for source '$Name'"
             }
-            [IO.File]::WriteAllText((Join-Path $staging $cacheMarkerRelPath), "Install-AiSkills cache clone of $TargetRepoUrl`n", [Text.UTF8Encoding]::new($false))
+            Write-CacheMarker -RepoDir $staging -TargetRepoUrl $TargetRepoUrl -TargetBranch $TargetBranch
         }
         catch {
             $cloneError = $_
@@ -13552,7 +13593,9 @@ function Install-AiSkills {
             if (Test-Path -LiteralPath $staging) {
                 Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
             }
-            if ($reusable -and (Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
+            if ($reusable -and
+                (Test-CacheMarkerBranch -RepoDir $repoDir -TargetBranch $TargetBranch) -and
+                (Set-RepoSparsePaths -RepoDir $repoDir -DesiredPaths $desiredPaths) -and (Repair-CachedWorkTree -RepoDir $repoDir)) {
                 Write-Warning "Could not refresh '$Name' from ${TargetRepoUrl}: $($cloneError.Exception.Message); using the existing cached clone."
                 return $repoDir
             }
@@ -14008,7 +14051,9 @@ function Install-AiSkills {
 
         if ($useCache) {
             if ($CacheDir) {
-                $cloneRoot = $CacheDir
+                # Resolve against $PWD once; .NET file APIs below would
+                # otherwise use the process working directory.
+                $cloneRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CacheDir)
             }
             else {
                 $systemTemp = [System.IO.Path]::GetTempPath()
