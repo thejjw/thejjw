@@ -907,6 +907,32 @@ Describe 'Install-AiSkills' {
         Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate\SKILL.md') | Should -Be '# herdr-orchestrate v2'
     }
 
+    It 'retries an IOException wrapped in MethodInvocationException' {
+        $retryAst = $runInstallerAst.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -eq 'Invoke-FileOpWithRetry'
+        }, $true)
+        . ([scriptblock]::Create($retryAst.Extent.Text))
+        $src = Join-Path $TestDrive ('move-src-' + [guid]::NewGuid().ToString('N'))
+        $dst = Join-Path $TestDrive ('move-dst-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $src, $dst -Force
+        Set-Content -LiteralPath (Join-Path $src 'moved.txt') -Value 'moved'
+        $script:moveBlocker = $dst
+        $script:moveAttempts = 0
+        # The existing destination fails the first Move; the retry delay clears it.
+        Mock Start-Sleep { & $script:removeItemCommand -LiteralPath $script:moveBlocker -Recurse -Force }
+
+        Invoke-FileOpWithRetry -Operation {
+            $script:moveAttempts++
+            [System.IO.Directory]::Move($src, $dst)
+        }
+
+        $script:moveAttempts | Should -Be 2
+        Get-Content -LiteralPath (Join-Path $dst 'moved.txt') | Should -Be 'moved'
+        Test-Path -LiteralPath $src | Should -BeFalse
+    }
+
     It 'ignores an inherited GIT_DIR and GIT_WORK_TREE' {
         $repo = New-FixtureCopy
         $other = New-FixtureCopy

@@ -13321,6 +13321,11 @@ function Install-AiSkills {
             }
             catch {
                 $ex = $_.Exception
+                # A .NET method call such as [IO.Directory]::Move surfaces its
+                # IOException wrapped in a MethodInvocationException.
+                while ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) {
+                    $ex = $ex.InnerException
+                }
                 $isTransient = ($ex -is [System.IO.IOException]) -or ($ex -is [System.UnauthorizedAccessException])
                 if (-not $isTransient -or $attempt -ge $MaxAttempts) {
                     throw
@@ -13672,7 +13677,12 @@ function Install-AiSkills {
         catch {
             $swapError = $_
             if ($retired -and -not (Test-Path -LiteralPath $repoDir)) {
-                try { [System.IO.Directory]::Move($retired, $repoDir) } catch { Write-Warning "Previous cache remains at: $retired" }
+                try {
+                    Invoke-FileOpWithRetry -Operation { [System.IO.Directory]::Move($retired, $repoDir) }
+                }
+                catch {
+                    Write-Warning "Previous cache remains at: $retired"
+                }
             }
             Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
             throw $swapError
