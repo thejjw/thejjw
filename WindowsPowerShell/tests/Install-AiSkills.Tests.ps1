@@ -1385,16 +1385,22 @@ Describe 'Install-AiSkills' {
         $permission.skill | Should -Be 'allow'
     }
 
-    It 'leaves permission.skill untouched when a later top-level wildcard allows' {
+    It 'preserves mixed-case exact allows when the last matching top-level rule overrides a denial' {
         $configDir = Join-Path $env:USERPROFILE '.config\opencode'
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
         $skillRules = [ordered]@{}
         foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
-            $skillRules[$skill] = 'allow'
+            $skillRules[$skill.ToUpperInvariant()] = 'allow'
             if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
         }
-        $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules; bash = 'deny'; '*' = 'allow' } } | ConvertTo-Json -Depth 10
+        $permission = [ordered]@{
+            skill = $skillRules
+            '*' = 'deny'
+            'S?ill' = [ordered]@{ '*' = 'allow'; 'unrelated-*' = 'ask' }
+            bash = 'deny'
+        }
+        $text = [ordered]@{ permission = $permission } | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
 
         Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
