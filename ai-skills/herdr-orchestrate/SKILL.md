@@ -63,9 +63,11 @@ false, or `started` stays false, `hc read <n>` and handle what is on screen:
   checking which option is preselected (Claude preselects "No, exit":
   `hc keys <n> down enter`; Codex first asks which directory: pick the
   current one). A prompt for any other folder goes to the user.
-- Popups that are not questions about the task (release notes, recaps):
-  dismiss with `esc`.
-- Task text left unsubmitted in the input box: `hc keys <n> enter`.
+- Task text left unsubmitted in the input box (even with a non-task popup
+  above it, such as Codex's Recap): `hc keys <n> enter` submits the task
+  and clears the popup.
+- Popups that are not questions about the task (release notes, recaps)
+  with an empty input box: dismiss with `esc`.
 - Anything else (tool permissions, Claude's bypass-mode confirmation, logins,
   payments, questions): ask the user.
 
@@ -115,7 +117,9 @@ lands, or a launch misbehaves:
   anything it contradicts.
 - Check flags with `<harness> --help`, agy slugs with `agy models`, and
   Codex slugs and default effort with `codex debug models`. For effort
-  defaults, also check `agy changelog` and Claude's model configuration
-  reference. Note new startup prompts or popups in the harness file.
+  defaults, check `agy --model <base> -p /model` (or Antigravity's models
+  docs, plus `agy changelog` for the fallback rule) and Claude's model
+  configuration reference. Note new startup prompts or popups in the
+  harness file.
 - Rerun the installer on each machine; it updates only the templates it manages.
 - Record what you verified and when in the harness file's notes.

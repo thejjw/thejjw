@@ -5,6 +5,8 @@ command: agy --dangerously-skip-permissions --model gemini-pro-orchestrator-neon
 ---
 Google Antigravity CLI, interactive.
 
+- `--dangerously-skip-permissions`: skips routine tool approval prompts
+  (explicit deny rules and safety checks can still apply).
 - `--model gemini-pro-orchestrator-neon`: pins Orchestrator (Neon); omit
   `--effort`. Planner and Executor each default to `high` if available,
   otherwise the highest level the model offers. Choices saved under
@@ -20,6 +22,9 @@ Google Antigravity CLI, interactive.
   otherwise the lowest available level (see `agy changelog`).
 - First run in a new folder: "Do you trust the contents of this project?" with
   "Yes, I trust this folder" preselected; it blocks the first message.
+- Release announcements (e.g. "Introducing Gemini Helium") may appear on
+  startup; template `first_message` still started cleanly, and `esc`
+  dismisses them if needed (tested 2026-12, Windows).
 - The status bar may say "Plan mode"; it still edits and commits.
 - Direct launch without a template: use `-i`/`--prompt-interactive` (or start
   plain and `hc send`), not a positional prompt.
