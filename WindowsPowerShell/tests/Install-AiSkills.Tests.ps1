@@ -894,6 +894,13 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external token'; External = $true; Url = 'https://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
         @{ Label = 'external ssh password'; External = $true; Url = 'ssh://git:dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
         @{ Label = 'external SCP-style password'; External = $true; Url = 'git:dummysecret@example.invalid:org/repo.git'; Secret = 'dummysecret' }
+        @{ Label = 'external SCP path containing ://'; External = $true; Url = 'git:dummysecret@example.invalid:org/repo://test'; Secret = 'dummysecret' }
+        @{ Label = 'internal explicit remote helper'; External = $false; Url = 'https::https://user:dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
+        @{ Label = 'internal encoded ssh separator'; External = $false; Url = 'ssh://git%3Adummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
+        @{ Label = 'external git password'; External = $true; Url = 'git://git:dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
+        @{ Label = 'internal HTTP token'; External = $false; Url = 'http://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
+        @{ Label = 'external FTP token'; External = $true; Url = 'ftp://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
+        @{ Label = 'external FTPS token'; External = $true; Url = 'ftps://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo

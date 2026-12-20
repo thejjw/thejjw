@@ -13325,7 +13325,10 @@ function Install-AiSkills {
         if ([string]::IsNullOrEmpty($Url)) { return }
         $scheme = $null
         $userInfo = $null
-        if ($Url.Contains('://')) {
+        # An explicit Git remote helper can wrap a URL (https::https://...).
+        # Only a leading scheme identifies a URL: an SCP path may contain ://.
+        $Url = $Url.Trim() -replace '^[A-Za-z][A-Za-z0-9+.-]*::(?=[A-Za-z][A-Za-z0-9+.-]*://)', ''
+        if ($Url -match '^[A-Za-z][A-Za-z0-9+.-]*://') {
             $uri = $null
             if ([System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$uri)) {
                 $scheme = $uri.Scheme.ToLowerInvariant()
@@ -13347,7 +13350,8 @@ function Install-AiSkills {
             $true
         }
         elseif ($scheme -in @('ssh', 'git', 'git+ssh', 'ssh+git')) {
-            $userInfo.Contains(':')
+            # Uri.UserInfo retains escaped delimiters such as %3A.
+            $userInfo -match ':|%3a'
         }
         else {
             $false
