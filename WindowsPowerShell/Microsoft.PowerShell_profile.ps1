@@ -13318,7 +13318,6 @@ function Install-AiSkills {
     # is refused. Remote/helper URLs require printable ASCII and allow ://
     # only once, after a leading scheme. File helper drive paths allow spaces.
     # Reject nested helper prefixes and provider-qualified :: paths.
-    # A bare HTTPS helper may use the literal SCP user git (git@host:path).
     # One-letter schemes like C:// are remote URLs. Local paths allow a colon
     # only in a drive prefix. This excludes alternate data streams (ADS),
     # and the punctuation check excludes \\?\ long-path prefixes.
@@ -13351,8 +13350,8 @@ function Install-AiSkills {
             # Git strips only one prefix. Never validate under an inner helper.
             if ($Url -match $helperPattern) { $hasCredentials = $true }
         }
-        elseif ($Url.Contains('::') -and $Url -notmatch '^[A-Za-z0-9][A-Za-z0-9+.-]*://') {
-            # Provider-qualified paths can hide a drive path until resolution.
+        elseif ($Url -notmatch '^[A-Za-z0-9][A-Za-z0-9+.-]*://' -and ($Url -replace '\[[^\]]*\]', '').Contains('::')) {
+            # Ignore IPv6 brackets when checking for provider-qualified paths.
             $hasCredentials = $true
         }
         else {
@@ -13389,14 +13388,21 @@ function Install-AiSkills {
             $rest = $Matches[1] -replace '^[\s/\\]+', ''
             if (($rest -split '[/\\]', 2)[0].Contains('@')) { $hasCredentials = $true }
         }
-        # Raw authority of a scheme:// URL or a helper // address (text up to
-        # the first /, ? or #), inspected once percent-decoded below.
+        # Inspect the raw authority again below after percent-decoding it once.
         $rawAuth = $null
         # Only a leading scheme identifies a URL; any later :// was refused above.
         $hasSchemeUrl = $Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://'
         if ($hasSchemeUrl) {
             $scheme = $Matches[1].ToLowerInvariant()
-            $rawAuth = ($Url.Substring($Matches[0].Length) -split '[/?#]', 2)[0]
+            $afterScheme = $Url.Substring($Matches[0].Length)
+            # Git's host_end skips slashes before a bracketed host's closing
+            # bracket, so user info before @[host] can contain a slash.
+            if ($afterScheme -match '^(?:\[|.*?@\[)[^\]]*\][^/?#]*') {
+                $rawAuth = $Matches[0]
+            }
+            else {
+                $rawAuth = ($afterScheme -split '[/?#]', 2)[0]
+            }
             # A network URL needs a host: Git may read https:///u:p@h/r as
             # naming one. Only file:/// legitimately has an empty authority.
             if ($scheme -ne 'file' -and (-not $rawAuth -or $rawAuth.StartsWith('\'))) {
@@ -13432,10 +13438,6 @@ function Install-AiSkills {
             # in the authority. Only file paths use it as a separator.
             $separator = if ($helper -eq 'file') { '[/\\?#]' } else { '[/?#]' }
             $rawAuth = ($Url -split $separator, 2)[0]
-            # Allow only the conventional literal git user for HTTPS-wrapped SCP.
-            if ($helper -eq 'https' -and $rawAuth -cmatch '^git@[A-Za-z0-9.-]+:[A-Za-z0-9._~-]+$') {
-                $scheme = 'ssh'
-            }
             if ($rawAuth -match '^(.*)@') { $userInfo = $Matches[1] }
             if ($helper -ne 'file' -and (-not $rawAuth -or $rawAuth.StartsWith('\'))) { $hasCredentials = $true }
         }

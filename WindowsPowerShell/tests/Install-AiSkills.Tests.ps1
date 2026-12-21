@@ -1248,6 +1248,10 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external nested file helper password'; External = $true; Url = 'https::file::user:dummysecret\secret@example.invalid/r'; Secret = 'dummysecret' }
         @{ Label = 'internal HTTPS helper SCP-like token'; External = $false; Url = 'https::dummysecret@h:o/r'; Secret = 'dummysecret' }
         @{ Label = 'external HTTPS helper SCP-like token'; External = $true; Url = 'https::dummysecret@h:o/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal HTTPS helper with SCP git user'; External = $false; Url = 'https::git@h:o/r'; Secret = 'git@h:o/r' }
+        @{ Label = 'external HTTPS helper with SCP git user'; External = $true; Url = 'https::git@h:o/r'; Secret = 'git@h:o/r' }
+        @{ Label = 'internal SSH password with slash before IPv6 host'; External = $false; Url = 'ssh://u:dummysecret/part@[2001:db8::1]/r'; Secret = 'dummysecret' }
+        @{ Label = 'external SSH password with slash before IPv6 host'; External = $true; Url = 'ssh://u:dummysecret/part@[2001:db8::1]/r'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -1292,7 +1296,10 @@ Describe 'Install-AiSkills' {
         @{ Label = 'bare helper'; Url = 'https::host/repo.git' }
         @{ Label = 'HTTPS path with double colon'; Url = 'https://host/a::b' }
         @{ Label = 'HTTPS helper with URL'; Url = 'https::https://host/repo.git' }
-        @{ Label = 'HTTPS helper with SCP git user'; Url = 'https::git@h:o/r' }
+        @{ Label = 'SCP with IPv6 host'; Url = 'git@[2001:db8::1]:org/repo' }
+        @{ Label = 'SSH with IPv6 host'; Url = 'ssh://[2001:db8::1]/r' }
+        @{ Label = 'SSH with IPv6 host and port'; Url = 'ssh://[2001:db8::1]:22/r' }
+        @{ Label = 'SSH with user and IPv6 host'; Url = 'ssh://git@[2001:db8::1]/r' }
         @{ Label = 'file with @ in a path segment'; Url = 'file:///C:/dir@home/repo' }
         @{ Label = 'file with encoded @ in a path segment'; Url = 'file:///C:/dir%40home/repo' }
         @{ Label = 'file localhost'; Url = 'file://localhost/C:/repos/repo.git' }
