@@ -13350,8 +13350,9 @@ function Install-AiSkills {
             # Git strips only one prefix. Never validate under an inner helper.
             if ($Url -match $helperPattern) { $hasCredentials = $true }
         }
-        elseif ($Url -notmatch '^[A-Za-z0-9][A-Za-z0-9+.-]*://' -and ($Url -replace '\[[^\]]*\]', '').Contains('::')) {
-            # Ignore IPv6 brackets when checking for provider-qualified paths.
+        elseif ($Url -notmatch '^[A-Za-z0-9][A-Za-z0-9+.-]*://' -and ($Url -replace '\[[^\]]*\]', '') -match '^[^:]*::') {
+            # Only a first colon followed by another marks a provider.
+            # Ignore bracketed IPv6 literals and allow :: in an SCP path.
             $hasCredentials = $true
         }
         else {
@@ -13390,18 +13391,27 @@ function Install-AiSkills {
         }
         # Inspect the raw authority again below after percent-decoding it once.
         $rawAuth = $null
+        $sshSchemes = @('ssh', 'git', 'git+ssh', 'ssh+git')
+        $extraUserInfo = @()
         # Only a leading scheme identifies a URL; any later :// was refused above.
         $hasSchemeUrl = $Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://'
         if ($hasSchemeUrl) {
             $scheme = $Matches[1].ToLowerInvariant()
             $afterScheme = $Url.Substring($Matches[0].Length)
-            # Git's host_end skips slashes before a bracketed host's closing
-            # bracket, so user info before @[host] can contain a slash.
-            if ($afterScheme -match '^(?:\[|.*?@\[)[^\]]*\][^/?#]*') {
-                $rawAuth = $Matches[0]
-            }
-            else {
-                $rawAuth = ($afterScheme -split '[/?#]', 2)[0]
+            $rawAuth = ($afterScheme -split '[/?#]', 2)[0]
+            if ($scheme -in $sshSchemes) {
+                # Git decodes before parsing. host_end prefers the first @[
+                # over a leading [ and skips slashes through the closing ].
+                foreach ($tail in @($afterScheme, [Uri]::UnescapeDataString($afterScheme))) {
+                    if ($tail -match '(?s)^(?:.*?@\[|\[)[^\]]*\][^/?#]*') {
+                        $authority = $Matches[0]
+                    }
+                    else {
+                        $authority = ($tail -split '[/?#]', 2)[0]
+                    }
+                    $at = $authority.LastIndexOf('@')
+                    if ($at -ge 0) { $extraUserInfo += $authority.Substring(0, $at) }
+                }
             }
             # A network URL needs a host: Git may read https:///u:p@h/r as
             # naming one. Only file:/// legitimately has an empty authority.
@@ -13454,8 +13464,19 @@ function Install-AiSkills {
         # in the unwrapped address. Check each segment both raw and decoded.
         # For an ambiguous SCP path (user@host:dir@ref), use ssh:// instead.
         if (-not $hasSchemeUrl) {
+            $decodedUrl = [Uri]::UnescapeDataString($Url)
+            # SCP and helpers can also treat text across slashes as a user
+            # name when the first @[ introduces a bracketed host.
+            if ($scheme -ne 'file') {
+                foreach ($address in @($Url, $decodedUrl)) {
+                    $at = $address.IndexOf('@[', [StringComparison]::Ordinal)
+                    if ($at -ge 0 -and $address.IndexOf([char]']', $at + 2) -ge 0) {
+                        $extraUserInfo += $address.Substring(0, $at)
+                    }
+                }
+            }
             $passwordPattern = ':[^/\\@]*@'
-            if ($Url -match $passwordPattern -or [System.Uri]::UnescapeDataString($Url) -match $passwordPattern) {
+            if ($Url -match $passwordPattern -or $decodedUrl -match $passwordPattern) {
                 $hasCredentials = $true
             }
         }
@@ -13472,9 +13493,9 @@ function Install-AiSkills {
             $at = $decodedAuth.LastIndexOf('@')
             if ($at -ge 0) { $decodedUserInfo = $decodedAuth.Substring(0, $at) }
         }
-        foreach ($info in @($userInfo, $decodedUserInfo)) {
+        foreach ($info in (@($userInfo, $decodedUserInfo) + $extraUserInfo)) {
             if (-not $info) { continue }
-            if ($scheme -in @('ssh', 'git', 'git+ssh', 'ssh+git')) {
+            if ($scheme -in $sshSchemes) {
                 # A user name is fine; Uri.UserInfo retains escaped
                 # delimiters such as %3A, so check both forms.
                 if ($info -match ':|%3a') { $hasCredentials = $true }

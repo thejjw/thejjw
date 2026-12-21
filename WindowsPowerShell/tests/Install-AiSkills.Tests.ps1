@@ -1252,6 +1252,20 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external HTTPS helper with SCP git user'; External = $true; Url = 'https::git@h:o/r'; Secret = 'git@h:o/r' }
         @{ Label = 'internal SSH password with slash before IPv6 host'; External = $false; Url = 'ssh://u:dummysecret/part@[2001:db8::1]/r'; Secret = 'dummysecret' }
         @{ Label = 'external SSH password with slash before IPv6 host'; External = $true; Url = 'ssh://u:dummysecret/part@[2001:db8::1]/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal encoded bracketed SSH host'; External = $false; Url = 'ssh://u:dummysecret/part%40%5B2001:db8::1%5D/r'; Secret = 'dummysecret' }
+        @{ Label = 'external encoded bracketed SSH host'; External = $true; Url = 'ssh://u:dummysecret/part%40%5B2001:db8::1%5D/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal SSH host after leading IPv6 literal'; External = $false; Url = 'ssh://[::1]/u:dummysecret@[2001:db8::1]/r'; Secret = 'dummysecret' }
+        @{ Label = 'external SSH host after leading IPv6 literal'; External = $true; Url = 'ssh://[::1]/u:dummysecret@[2001:db8::1]/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal SCP password across slash'; External = $false; Url = 'user:dummysecret/x@[2001:db8::1]:r'; Secret = 'dummysecret' }
+        @{ Label = 'external SCP password across slash'; External = $true; Url = 'user:dummysecret/x@[2001:db8::1]:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal SCP path before bracketed host'; External = $false; Url = 'git@h:dir/x@[2001:db8::1]:r'; Secret = 'dummysecret|git@h:dir/x' }
+        @{ Label = 'external SCP path before bracketed host'; External = $true; Url = 'git@h:dir/x@[2001:db8::1]:r'; Secret = 'dummysecret|git@h:dir/x' }
+        @{ Label = 'internal HTTPS helper with bracketed host'; External = $false; Url = 'https::u:dummysecret/x@[::1]/r'; Secret = 'dummysecret' }
+        @{ Label = 'external HTTPS helper with bracketed host'; External = $true; Url = 'https::u:dummysecret/x@[::1]/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal SSH helper with bracketed host'; External = $false; Url = 'ssh:://u:dummysecret/x@[::1]/r'; Secret = 'dummysecret' }
+        @{ Label = 'external SSH helper with bracketed host'; External = $true; Url = 'ssh:://u:dummysecret/x@[::1]/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal encoded bracketed SCP host'; External = $false; Url = 'user:dummysecret/x%40%5B2001:db8::1%5D:r'; Secret = 'dummysecret' }
+        @{ Label = 'external encoded bracketed SCP host'; External = $true; Url = 'user:dummysecret/x%40%5B2001:db8::1%5D:r'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -1297,6 +1311,11 @@ Describe 'Install-AiSkills' {
         @{ Label = 'HTTPS path with double colon'; Url = 'https://host/a::b' }
         @{ Label = 'HTTPS helper with URL'; Url = 'https::https://host/repo.git' }
         @{ Label = 'SCP with IPv6 host'; Url = 'git@[2001:db8::1]:org/repo' }
+        @{ Label = 'SCP user with double colon in path'; Url = 'git@host:org/a::b' }
+        @{ Label = 'SCP host with double colon in path'; Url = 'host:org/a::b' }
+        @{ Label = 'HTTPS path with bracketed text'; Url = 'https://host/dir@[x]/r' }
+        @{ Label = 'SSH helper with IPv6 SCP host'; Url = 'ssh::git@[2001:db8::1]:org/repo' }
+        @{ Label = 'HTTPS helper with IPv6 host'; Url = 'https::[::1]/r' }
         @{ Label = 'SSH with IPv6 host'; Url = 'ssh://[2001:db8::1]/r' }
         @{ Label = 'SSH with IPv6 host and port'; Url = 'ssh://[2001:db8::1]:22/r' }
         @{ Label = 'SSH with user and IPv6 host'; Url = 'ssh://git@[2001:db8::1]/r' }
