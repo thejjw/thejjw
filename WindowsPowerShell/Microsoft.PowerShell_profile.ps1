@@ -13317,7 +13317,9 @@ function Install-AiSkills {
     # decoded too, and a network URL with an empty authority (https:///...)
     # is refused. Remote/helper URLs require printable ASCII and allow ://
     # only once, after a leading scheme. File helper drive paths allow spaces.
-    # Plain local paths are validated as paths by Resolve-RepoUrl instead.
+    # One-letter schemes like C:// are remote URLs. Drive paths cannot
+    # contain a second colon. Reject Windows-invalid punctuation in local
+    # paths and leave other path validation to Resolve-RepoUrl.
     # Use ssh:// for ambiguous SCP paths with @ (even %40) in the first
     # path segment after the colon.
     # The error message never echoes the URL.
@@ -13343,9 +13345,17 @@ function Install-AiSkills {
             $helper = $Matches[1].ToLowerInvariant()
             $Url = $Url.Substring($Matches[0].Length)
         }
-        # Local names may contain spaces, Unicode or password-like text.
-        if (-not $helper -and ($Url -notmatch ':' -or $Url -match '^(?:[A-Za-z]:|\\\\|//|\.{1,2}[\\/])')) {
-            return
+        # A drive prefix can also introduce a URL or an SCP-style address.
+        # Reject ambiguous inputs before path resolution can log them.
+        if (-not $helper) {
+            $drivePrefix = $Url -match '^[A-Za-z]:'
+            if ($drivePrefix -or $Url -notmatch ':' -or $Url -match '^(?:\\\\|//|\.{1,2}[\\/])') {
+                if ($Url -notmatch '[?*<>"|]' -and
+                    (-not $drivePrefix -or ($Url -match '^[A-Za-z]:(?!//)' -and $Url.Substring(2) -notmatch ':'))) {
+                    return
+                }
+                $hasCredentials = $true
+            }
         }
         # Preserve whitespace after :: so controls cannot disappear during
         # validation. Only file helper drive paths may contain literal spaces.
@@ -13460,7 +13470,7 @@ function Install-AiSkills {
             }
         }
         if ($hasCredentials) {
-            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Use printable ASCII for remote/helper URLs with at most one leading scheme:// delimiter. Plain local paths are validated separately as paths. Use ssh:// for ambiguous SCP paths with @ or %40 in the first path segment after the colon."
+            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Use printable ASCII for remote/helper URLs with at most one leading scheme:// delimiter. One-letter schemes like C:// are remote URLs. Avoid a second colon in drive paths and Windows-invalid characters in local paths. Other local path validation occurs during path resolution. Use ssh:// for ambiguous SCP paths with @ or %40 in the first path segment after the colon."
         }
     }
 

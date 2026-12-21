@@ -1220,6 +1220,18 @@ Describe 'Install-AiSkills' {
         @{ Label = 'internal leading parenthesis'; External = $false; Url = '(https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
         @{ Label = 'internal second scheme delimiter in path'; External = $false; Url = 'https://proxy.example/https://u:dummysecret@github.com/o/r'; Secret = 'dummysecret' }
         @{ Label = 'external second scheme delimiter in path'; External = $true; Url = 'https://proxy.example/https://u:dummysecret@github.com/o/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal one-letter scheme token'; External = $false; Url = 'C://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'external one-letter scheme token'; External = $true; Url = 'C://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal one-letter scheme password'; External = $false; Url = 'C://u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'external one-letter scheme password'; External = $true; Url = 'C://u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal drive-like SCP password'; External = $false; Url = 'C:u:dummysecret@example.invalid:r'; Secret = 'dummysecret' }
+        @{ Label = 'external drive-like SCP password'; External = $true; Url = 'C:u:dummysecret@example.invalid:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal drive-like SCP address'; External = $false; Url = 'C:x@h:r'; Secret = 'C:x@h:r' }
+        @{ Label = 'external drive-like SCP address'; External = $true; Url = 'C:x@h:r'; Secret = 'C:x@h:r' }
+        @{ Label = 'internal extra drive colon before password'; External = $false; Url = 'C:x:dummysecret@h:r'; Secret = 'dummysecret' }
+        @{ Label = 'external extra drive colon before password'; External = $true; Url = 'C:x:dummysecret@h:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal drive path with query'; External = $false; Url = 'C:/repo?access_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'external drive path with query'; External = $true; Url = 'C:/repo?access_token=dummysecret'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
