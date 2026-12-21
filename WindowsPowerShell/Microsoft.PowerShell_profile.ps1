@@ -13338,6 +13338,17 @@ function Install-AiSkills {
             $helper = $Matches[1].ToLowerInvariant()
             $Url = $Url.Substring($Matches[0].Length).TrimStart()
         }
+        # A scheme-like prefix of two or more characters (so not a drive
+        # letter) without '//' is a malformed URL (https:u:p@h/r) or a helper
+        # payload Git echoes as unparseable (https::foo:/u:p@h/r). An '@'
+        # before the first path separator is then user info that would be
+        # logged verbatim. SCP user@host:path has no such prefix. Only a
+        # local or file:: address may start with a one-letter drive prefix.
+        $prefixTail = if ($helper -and $helper -ne 'file') { '*' } else { '+' }
+        if ($Url -match "(?s)^[A-Za-z0-9][A-Za-z0-9+.-]$($prefixTail):(?!//)(.*)$") {
+            $rest = $Matches[1] -replace '^[\s/\\]+', ''
+            if (($rest -split '[/\\]', 2)[0].Contains('@')) { $hasCredentials = $true }
+        }
         # Raw authority of a scheme:// URL or a helper // address (text up to
         # the first /, ? or #), inspected once percent-decoded below.
         $rawAuth = $null

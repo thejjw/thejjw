@@ -1179,6 +1179,14 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external helper leading-slash payload'; External = $true; Url = 'https::/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'internal helper slash-backslash payload'; External = $false; Url = 'https::/\user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external helper double-backslash payload'; External = $true; Url = 'https::\\user:dummysecret@example.invalid\repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal no-slash https'; External = $false; Url = 'https:user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external no-slash http'; External = $true; Url = 'http:user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal tab-slash https'; External = $false; Url = "https:`t/user:dummysecret@example.invalid/repo"; Secret = 'dummysecret' }
+        @{ Label = 'external unlisted single-slash scheme'; External = $true; Url = 'httpx:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal single-slash file'; External = $false; Url = 'file:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper unlisted scheme payload'; External = $false; Url = 'https::foo:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external helper file scheme payload'; External = $true; Url = 'https::file:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper one-letter scheme payload'; External = $false; Url = 'https::x:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -1226,6 +1234,10 @@ Describe 'Install-AiSkills' {
         @{ Label = 'file localhost'; Url = 'file://localhost/C:/repos/repo.git' }
         @{ Label = 'UNC path'; Url = '\\server\share\repo.git' }
         @{ Label = 'forward-slash UNC path'; Url = '//server/share/repo.git' }
+        @{ Label = 'forward-slash drive path with @'; Url = 'C:/dir@home/repo' }
+        @{ Label = 'SCP path with @ after a slash'; Url = 'example.invalid:org/repo@v1' }
+        @{ Label = 'bare helper with @ in the path'; Url = 'https::host/u:x@y/repo' }
+        @{ Label = 'file helper drive path'; Url = 'file::C:/repos/repo.git' }
     ) {
         param($Label, $Url)
         $assertAst = [System.Management.Automation.Language.Parser]::ParseFile(
@@ -2156,6 +2168,7 @@ Describe 'Install-AiSkills' {
         @{ Label = 'unknown effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"bogus"}]}' }
         @{ Label = 'upper-case effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"ALLOW"}]}' }
         @{ Label = 'ignorable char in effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"al\u00adlow"}]}' }
+        @{ Label = 'NUL char in effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"al\u0000low"}]}' }
         @{ Label = 'extra rule property'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"allow","note":"x"}]}' }
     ) {
         param($Label, $Text)
