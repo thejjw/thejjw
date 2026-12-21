@@ -13410,8 +13410,10 @@ function Install-AiSkills {
     }
 
     # Returns the remote a clone should use and record. URLs (with or without
-    # a remote helper) and SCP-style remotes are only trimmed; a local path,
-    # relative or absolute, becomes an absolute path resolved against $PWD.
+    # a remote helper) and SCP-style remotes are only trimmed; a local path
+    # becomes an absolute path. Drive-rooted and UNC paths are normalized
+    # lexically, so an absent or disconnected drive still yields a stable
+    # cache key; a relative path is resolved against PowerShell's $PWD.
     # Git stores an absolute local path verbatim as remote.origin.url, so the
     # cache marker and origin then agree, and a relative path keeps naming
     # the same cache even when the source directory is absent offline.
@@ -13430,8 +13432,17 @@ function Install-AiSkills {
             ($Url -match '^[^/\\:]+:' -and $Url -notmatch '^[A-Za-z]:')) {
             return $Url
         }
-        # Unlike Resolve-Path, this also works when the path does not exist.
-        $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Url)
+        if ($Url -match '^[A-Za-z]:[/\\]' -or $Url -match '^(\\\\|//)') {
+            # The provider API throws DriveNotFoundException for an absent
+            # drive; GetFullPath never touches the disk. Upper-case the drive
+            # letter as the provider does, since cache keys compare exactly.
+            $path = [System.IO.Path]::GetFullPath($Url)
+            if ($path -cmatch '^[a-z]:') { $path = $path.Substring(0, 1).ToUpperInvariant() + $path.Substring(1) }
+        }
+        else {
+            # Unlike Resolve-Path, this also works when the path does not exist.
+            $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Url)
+        }
         # Keep the cache key stable when tab completion adds a separator.
         # A drive root must retain its separator (C:\ is different from C:).
         $root = [IO.Path]::GetPathRoot($path)
@@ -14714,7 +14725,8 @@ function Install-AiSkills {
             }
             $extUrl = [string](Get-SourceField -Source $source -Field 'RepoUrl')
             Assert-SafeRepoUrl -Url $extUrl -Label "External skill source '$extName'"
-            $externalUrls[$extName] = Resolve-RepoUrl -Url $extUrl
+            # Resolved per source below, so a path error only skips that source.
+            $externalUrls[$extName] = $extUrl
         }
 
         if ($useCache) {
@@ -14776,8 +14788,10 @@ function Install-AiSkills {
         $externalInstalls = @()
         foreach ($source in $externalSources) {
             $extName = [string](Get-SourceField -Source $source -Field 'Name')
+            # Already validated, so the raw URL is safe to log if resolving fails.
             $extUrl = $externalUrls[$extName]
             try {
+                $extUrl = Resolve-RepoUrl -Url $extUrl
                 $extBranch = [string](Get-SourceField -Source $source -Field 'Branch')
                 $extSparse = [string](Get-SourceField -Source $source -Field 'SparsePath')
                 $extSkills = @(Get-SourceField -Source $source -Field 'Skills' | Where-Object { $_ } | ForEach-Object { [string]$_ })

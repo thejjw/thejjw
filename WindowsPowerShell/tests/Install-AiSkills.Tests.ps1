@@ -1058,6 +1058,54 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
     }
 
+    It 'warns and skips an external source on an absent drive while internal skills install' {
+        # Pick a drive letter that is neither mounted nor a PowerShell drive.
+        $used = @([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1).ToUpperInvariant() }) +
+            @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name.ToUpperInvariant() })
+        $letter = @('Z', 'Y', 'X', 'W', 'V', 'U', 'T', 'S', 'R', 'Q', 'P', 'O', 'N', 'M', 'L', 'K') |
+            Where-Object { $used -notcontains $_ } | Select-Object -First 1
+        if (-not $letter) { Set-ItResult -Skipped -Because 'no unused drive letter is available'; return }
+        $_AiSkillsInternal.ExternalSources = @(
+            @{ Name = 'absent-drive'; RepoUrl = "${letter}:\missing\repo"; Branch = 'main'; Skills = @('anything') }
+        )
+
+        $warnings = @()
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -WarningVariable warnings
+
+        ($warnings -join "`n") | Should -Match "absent-drive' unavailable"
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+    }
+
+    It 'reuses a valid cache offline for an internal -RepoUrl on an absent drive' {
+        $used = @([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1).ToUpperInvariant() }) +
+            @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name.ToUpperInvariant() })
+        $letter = @('Z', 'Y', 'X', 'W', 'V', 'U', 'T', 'S', 'R', 'Q', 'P', 'O', 'N', 'M', 'L', 'K') |
+            Where-Object { $used -notcontains $_ } | Select-Object -First 1
+        if (-not $letter) { Set-ItResult -Skipped -Because 'no unused drive letter is available'; return }
+        $absent = "${letter}:\missing\repo"
+
+        # Seed an owned cache from a real clone, then point it at the absent path.
+        $repo = New-FixtureCopy
+        Install-AiSkills -RepoUrl $repo -Branch main
+        $clone = Join-Path (Get-TestCacheRoot) 'thejjw'
+        $markerPath = Join-Path $clone '.git\aiskills-cache-owner'
+        $text = [IO.File]::ReadAllText($markerPath)
+        $text | Should -Match ([regex]::Escape("repoUrl=$repo`n"))
+        [IO.File]::WriteAllText($markerPath, $text.Replace("repoUrl=$repo`n", "repoUrl=$absent`n"), [Text.UTF8Encoding]::new($false))
+        & git -C $clone config remote.origin.url $absent
+        if ($LASTEXITCODE -ne 0) { throw 'Could not repoint the seeded cache origin.' }
+        Remove-Item -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research') -Recurse -Force
+
+        # A lower-case, forward-slash, trailing-separator spelling of the same path.
+        $warnings = @()
+        Install-AiSkills -RepoUrl "$($letter.ToLowerInvariant()):/missing/repo/" -Branch main -Force -WarningVariable warnings
+
+        ($warnings -join "`n") | Should -Match 'existing cached clone'
+        [IO.File]::ReadAllLines($markerPath)[1] | Should -BeExactly "repoUrl=$absent"
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+        @(Get-ChildItem -LiteralPath (Get-TestCacheRoot) | Where-Object { $_.Name -like 'thejjw.*' }).Count | Should -Be 0
+    }
+
     It 'rejects a credential-bearing <Label> RepoUrl before cloning and never leaks it' -TestCases @(
         @{ Label = 'internal user:pass'; External = $false; Url = 'https://user:dummysecret@example.invalid/repo.git'; Secret = 'dummysecret' }
         @{ Label = 'internal token'; External = $false; Url = 'https://dummytoken@example.invalid/repo.git'; Secret = 'dummytoken' }
