@@ -13350,9 +13350,9 @@ function Install-AiSkills {
             # Git strips only one prefix. Never validate under an inner helper.
             if ($Url -match $helperPattern) { $hasCredentials = $true }
         }
-        elseif ($Url -notmatch '^[A-Za-z0-9][A-Za-z0-9+.-]*://' -and ($Url -replace '\[[^\]]*\]', '') -match '^[^:]*::') {
+        elseif ($Url -notmatch '^[A-Za-z0-9][A-Za-z0-9+.-]*://' -and ($Url -replace '\[[^\]]*\]', 'x') -match '^[^:]*::') {
+            # Mask IPv6 colons without joining the colons in host:[x]:r.
             # Only a first colon followed by another marks a provider.
-            # Ignore bracketed IPv6 literals and allow :: in an SCP path.
             $hasCredentials = $true
         }
         else {
@@ -13393,6 +13393,9 @@ function Install-AiSkills {
         $rawAuth = $null
         $sshSchemes = @('ssh', 'git', 'git+ssh', 'ssh+git')
         $extraUserInfo = @()
+        # Git's host_end prefers the first @[ over a leading [ and skips
+        # slashes through the closing bracket, even in SCP addresses.
+        $bracketedHost = '(?s)^(?:.*?@\[|\[)[^\]]*\]'
         # Only a leading scheme identifies a URL; any later :// was refused above.
         $hasSchemeUrl = $Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://'
         if ($hasSchemeUrl) {
@@ -13400,10 +13403,9 @@ function Install-AiSkills {
             $afterScheme = $Url.Substring($Matches[0].Length)
             $rawAuth = ($afterScheme -split '[/?#]', 2)[0]
             if ($scheme -in $sshSchemes) {
-                # Git decodes before parsing. host_end prefers the first @[
-                # over a leading [ and skips slashes through the closing ].
+                # Git decodes before parsing. Include any port after the host.
                 foreach ($tail in @($afterScheme, [Uri]::UnescapeDataString($afterScheme))) {
-                    if ($tail -match '(?s)^(?:.*?@\[|\[)[^\]]*\][^/?#]*') {
+                    if ($tail -match ($bracketedHost + '[^/?#]*')) {
                         $authority = $Matches[0]
                     }
                     else {
@@ -13465,13 +13467,13 @@ function Install-AiSkills {
         # For an ambiguous SCP path (user@host:dir@ref), use ssh:// instead.
         if (-not $hasSchemeUrl) {
             $decodedUrl = [Uri]::UnescapeDataString($Url)
-            # SCP and helpers can also treat text across slashes as a user
-            # name when the first @[ introduces a bracketed host.
+            # The last @ can be inside the brackets Git removes.
             if ($scheme -ne 'file') {
                 foreach ($address in @($Url, $decodedUrl)) {
-                    $at = $address.IndexOf('@[', [StringComparison]::Ordinal)
-                    if ($at -ge 0 -and $address.IndexOf([char]']', $at + 2) -ge 0) {
-                        $extraUserInfo += $address.Substring(0, $at)
+                    if ($address -match $bracketedHost) {
+                        $authority = $Matches[0]
+                        $at = $authority.LastIndexOf('@')
+                        if ($at -ge 0) { $extraUserInfo += $authority.Substring(0, $at) }
                     }
                 }
             }

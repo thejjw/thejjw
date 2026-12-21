@@ -1266,6 +1266,12 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external SSH helper with bracketed host'; External = $true; Url = 'ssh:://u:dummysecret/x@[::1]/r'; Secret = 'dummysecret' }
         @{ Label = 'internal encoded bracketed SCP host'; External = $false; Url = 'user:dummysecret/x%40%5B2001:db8::1%5D:r'; Secret = 'dummysecret' }
         @{ Label = 'external encoded bracketed SCP host'; External = $true; Url = 'user:dummysecret/x%40%5B2001:db8::1%5D:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal password inside leading SCP brackets'; External = $false; Url = '[host:dummysecret/part@h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'external password inside leading SCP brackets'; External = $true; Url = '[host:dummysecret/part@h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal password inside SCP brackets with user'; External = $false; Url = 'git@[host:dummysecret/part@h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'external password inside SCP brackets with user'; External = $true; Url = 'git@[host:dummysecret/part@h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal encoded at sign inside SCP brackets'; External = $false; Url = 'git@[host:dummysecret/part%40h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'external encoded at sign inside SCP brackets'; External = $true; Url = 'git@[host:dummysecret/part%40h]:r'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -1312,6 +1318,7 @@ Describe 'Install-AiSkills' {
         @{ Label = 'HTTPS helper with URL'; Url = 'https::https://host/repo.git' }
         @{ Label = 'SCP with IPv6 host'; Url = 'git@[2001:db8::1]:org/repo' }
         @{ Label = 'SCP user with double colon in path'; Url = 'git@host:org/a::b' }
+        @{ Label = 'SCP path with brackets between colons'; Url = 'git@host:[x]:r' }
         @{ Label = 'SCP host with double colon in path'; Url = 'host:org/a::b' }
         @{ Label = 'HTTPS path with bracketed text'; Url = 'https://host/dir@[x]/r' }
         @{ Label = 'SSH helper with IPv6 SCP host'; Url = 'ssh::git@[2001:db8::1]:org/repo' }
