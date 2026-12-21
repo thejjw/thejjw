@@ -13360,6 +13360,11 @@ function Install-AiSkills {
                 $userInfo = $Matches[1]
             }
         }
+        elseif ($Url -match '^(http|https|ftp|ftps|ssh|git|git\+ssh|ssh\+git|persistent-https):[/\\]') {
+            # Malformed single-slash network schemes (e.g. https:/u:p@h/r) are
+            # accepted by curl or fall through as SCP; reject before logging.
+            $hasCredentials = $true
+        }
         elseif ($helper -and $Url -match '^//') {
             # A helper address with a scheme-less authority (https:://u@h/r).
             $scheme = $helper
@@ -13369,9 +13374,11 @@ function Install-AiSkills {
         }
         elseif ($helper) {
             # A helper address without '://' carries the helper's scheme.
+            # A leading slash/backslash or empty payload (https::/u:p@h/r) is rejected.
             $scheme = $helper
             $rawAuth = ($Url -split '[/\\?#]', 2)[0]
             if ($rawAuth -match '^(.*)@') { $userInfo = $Matches[1] }
+            if ($helper -ne 'file' -and -not $rawAuth) { $hasCredentials = $true }
         }
         elseif ($Url -match '^([^/\\]+)@[^/\\]*:') {
             # Git treats user@host:path (no '://') as SCP-style SSH.
@@ -14394,7 +14401,13 @@ function Install-AiSkills {
                         }
                     }
                     if (-not $valid) { break }
-                    if ($rule.effect -cnotin @('allow', 'ask', 'deny')) { $valid = $false; break }
+                    # Ordinal check rejects linguistic-ignorable chars such as U+00AD or NUL.
+                    if (-not ([string]::Equals($rule.effect, 'allow', [StringComparison]::Ordinal) -or
+                              [string]::Equals($rule.effect, 'ask', [StringComparison]::Ordinal) -or
+                              [string]::Equals($rule.effect, 'deny', [StringComparison]::Ordinal))) {
+                        $valid = $false
+                        break
+                    }
                 }
             }
             if (-not $valid) {
@@ -14420,7 +14433,7 @@ function Install-AiSkills {
                         $action = $rule.effect
                     }
                 }
-                if ($action -cne 'allow') { $v2Allow.Add($candidate) }
+                if (-not [string]::Equals($action, 'allow', [StringComparison]::Ordinal)) { $v2Allow.Add($candidate) }
             }
             if ($v2Allow.Count -eq 0) {
                 Write-Verbose 'OpenCode skill permissions are already configured; leaving the config untouched.'

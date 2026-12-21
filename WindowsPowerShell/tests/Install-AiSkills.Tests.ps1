@@ -1171,6 +1171,14 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external triple-slash digit-initial helper'; External = $true; Url = '3git::https:///user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external percent-encoded ssh authority'; External = $true; Url = 'ssh://git%3Adummysecret%40example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external percent-encoded https authority'; External = $true; Url = 'https://user%3Adummysecret%40example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal single-slash https'; External = $false; Url = 'https:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external single-slash https'; External = $true; Url = 'https:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper single-slash https'; External = $false; Url = 'https::https:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external helper single-slash https'; External = $true; Url = 'https::https:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper leading-slash payload'; External = $false; Url = 'https::/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external helper leading-slash payload'; External = $true; Url = 'https::/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper slash-backslash payload'; External = $false; Url = 'https::/\user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external helper double-backslash payload'; External = $true; Url = 'https::\\user:dummysecret@example.invalid\repo'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -2147,6 +2155,7 @@ Describe 'Install-AiSkills' {
         @{ Label = 'non-string effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":0}]}' }
         @{ Label = 'unknown effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"bogus"}]}' }
         @{ Label = 'upper-case effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"ALLOW"}]}' }
+        @{ Label = 'ignorable char in effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"al\u00adlow"}]}' }
         @{ Label = 'extra rule property'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"allow","note":"x"}]}' }
     ) {
         param($Label, $Text)
