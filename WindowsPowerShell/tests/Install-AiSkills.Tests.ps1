@@ -1272,6 +1272,10 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external password inside SCP brackets with user'; External = $true; Url = 'git@[host:dummysecret/part@h]:r'; Secret = 'dummysecret' }
         @{ Label = 'internal encoded at sign inside SCP brackets'; External = $false; Url = 'git@[host:dummysecret/part%40h]:r'; Secret = 'dummysecret' }
         @{ Label = 'external encoded at sign inside SCP brackets'; External = $true; Url = 'git@[host:dummysecret/part%40h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal password inside bracketed helper authority'; External = $false; Url = 'https:://[host:dummysecret/part@h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'external password inside bracketed helper authority'; External = $true; Url = 'https:://[host:dummysecret/part@h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal encoded at sign inside bracketed helper authority'; External = $false; Url = 'https:://[host:dummysecret/part%40h]:r'; Secret = 'dummysecret' }
+        @{ Label = 'external encoded at sign inside bracketed helper authority'; External = $true; Url = 'https:://[host:dummysecret/part%40h]:r'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo

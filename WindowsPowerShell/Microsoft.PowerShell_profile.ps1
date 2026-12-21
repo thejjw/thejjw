@@ -13470,6 +13470,8 @@ function Install-AiSkills {
             # The last @ can be inside the brackets Git removes.
             if ($scheme -ne 'file') {
                 foreach ($address in @($Url, $decodedUrl)) {
+                    # A helper's // precedes the authority, including a leading [.
+                    if ($helper -and $address.StartsWith('//')) { $address = $address.Substring(2) }
                     if ($address -match $bracketedHost) {
                         $authority = $Matches[0]
                         $at = $authority.LastIndexOf('@')
