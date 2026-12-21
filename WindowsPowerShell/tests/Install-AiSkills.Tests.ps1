@@ -1145,6 +1145,10 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external digit-initial helper'; External = $true; Url = '3git::https://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external digit-initial scheme'; External = $true; Url = '3git://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external digit-initial helper scheme-less authority'; External = $true; Url = '3git:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal empty authority at end'; External = $false; Url = 'https://'; Secret = 'https://' }
+        @{ Label = 'external empty helper authority at end'; External = $true; Url = '3git:://'; Secret = '3git:://' }
+        @{ Label = 'internal encoded ssh line break'; External = $false; Url = 'ssh://git%3Adummysecret%0Ahidden%40example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external encoded bare helper'; External = $true; Url = 'https::user%3Adummysecret%40example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'internal triple-slash https'; External = $false; Url = 'https:///user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'internal triple-slash digit-initial helper'; External = $false; Url = '3git::https:///user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'internal percent-encoded ssh authority'; External = $false; Url = 'ssh://git%3Adummysecret%40example.invalid/repo'; Secret = 'dummysecret' }

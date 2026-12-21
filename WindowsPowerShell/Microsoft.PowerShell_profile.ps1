@@ -13347,7 +13347,7 @@ function Install-AiSkills {
             $rawAuth = ($Url.Substring($Matches[0].Length) -split '[/?#]', 2)[0]
             # A network URL needs a host: Git may read https:///u:p@h/r as
             # naming one. Only file:/// legitimately has an empty authority.
-            if ($scheme -ne 'file' -and $Url -match '^[A-Za-z0-9][A-Za-z0-9+.-]*://[/\\]') {
+            if ($scheme -ne 'file' -and (-not $rawAuth -or $rawAuth.StartsWith('\'))) {
                 $hasCredentials = $true
             }
             # file:// is checked too: Git logs a file://user:secret@host
@@ -13365,12 +13365,13 @@ function Install-AiSkills {
             $scheme = $helper
             $rawAuth = ($Url.Substring(2) -split '[/?#]', 2)[0]
             if ($rawAuth -match '^(.*)@') { $userInfo = $Matches[1] }
-            if ($helper -ne 'file' -and $Url -match '^//[/\\]') { $hasCredentials = $true }
+            if ($helper -ne 'file' -and (-not $rawAuth -or $rawAuth.StartsWith('\'))) { $hasCredentials = $true }
         }
-        elseif ($helper -and $Url -match '^([^/\\]+)@') {
+        elseif ($helper) {
             # A helper address without '://' carries the helper's scheme.
             $scheme = $helper
-            $userInfo = $Matches[1]
+            $rawAuth = ($Url -split '[/\\?#]', 2)[0]
+            if ($rawAuth -match '^(.*)@') { $userInfo = $Matches[1] }
         }
         elseif ($Url -match '^([^/\\]+)@[^/\\]*:') {
             # Git treats user@host:path (no '://') as SCP-style SSH.
@@ -13390,7 +13391,9 @@ function Install-AiSkills {
         $decodedUserInfo = $null
         if ($rawAuth) {
             $decodedAuth = [System.Uri]::UnescapeDataString($rawAuth)
-            if ($decodedAuth -match '^(.*)@') { $decodedUserInfo = $Matches[1] }
+            # Encoded line breaks in user info must not hide the delimiter.
+            $at = $decodedAuth.LastIndexOf('@')
+            if ($at -ge 0) { $decodedUserInfo = $decodedAuth.Substring(0, $at) }
         }
         foreach ($info in @($userInfo, $decodedUserInfo)) {
             if (-not $info) { continue }
