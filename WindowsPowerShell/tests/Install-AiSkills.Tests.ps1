@@ -1138,6 +1138,17 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external query access_token'; External = $true; Url = 'https://example.invalid/org/repo.git?access_token=dummysecret'; Secret = 'dummysecret' }
         @{ Label = 'external query private_token'; External = $true; Url = 'https://example.invalid/org/repo.git?private_token=dummysecret'; Secret = 'dummysecret' }
         @{ Label = 'internal helper without inner scheme'; External = $false; Url = 'https::dummytoken@example.invalid/org/repo.git'; Secret = 'dummytoken' }
+        @{ Label = 'internal helper backslash in password'; External = $false; Url = 'https::u:dummysecret\secret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'external helper backslash in password'; External = $true; Url = 'https::u:dummysecret\secret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal helper domain token'; External = $false; Url = 'https::DOMAIN\dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'external helper domain token'; External = $true; Url = 'https::DOMAIN\dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal helper tab before URL'; External = $false; Url = 'https::' + [char]0x09 + 'https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal helper CR before URL'; External = $false; Url = 'https::' + [char]0x0D + 'https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal helper LF before URL'; External = $false; Url = 'https::' + [char]0x0A + 'https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'external helper LF before URL'; External = $true; Url = 'https::' + [char]0x0A + 'https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal helper space before URL'; External = $false; Url = 'https::' + [char]0x20 + 'https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal helper LF before bare host'; External = $false; Url = 'https::' + [char]0x0A + 'example.invalid/dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'internal file helper tab before drive'; External = $false; Url = 'file::' + [char]0x09 + 'C:/dummysecret/repo'; Secret = 'dummysecret' }
         @{ Label = 'external unknown scheme token'; External = $true; Url = 'persistent-https://dummytoken@example.invalid/org/repo.git'; Secret = 'dummytoken' }
         @{ Label = 'internal fragment'; External = $false; Url = 'https://example.invalid/repo.git#access_token=dummysecret'; Secret = 'dummysecret' }
         @{ Label = 'external bare helper query'; External = $true; Url = 'https::host/repo.git?access_token=dummysecret'; Secret = 'dummysecret' }
@@ -1263,6 +1274,14 @@ Describe 'Install-AiSkills' {
         @{ Label = 'backslash drive path with @'; Url = 'D:\a@b' }
         @{ Label = 'SCP without a user'; Url = 'github.com:org/repo' }
         @{ Label = 'file helper drive path'; Url = 'file::C:/repos/repo.git' }
+        @{ Label = 'file helper drive path with space'; Url = 'file::C:/My Repos/repo' }
+        @{ Label = 'drive path with space'; Url = 'C:\My Repos\repo' }
+        @{ Label = 'UNC share with space'; Url = '\\server\Public Share\r' }
+        @{ Label = 'explicit relative path with space'; Url = './my repo' }
+        @{ Label = 'relative path with encoded colon before @'; Url = './a%3Ab@c' }
+        @{ Label = 'Unicode drive path'; Url = 'C:\caf' + [char]0x00E9 + '\repo' }
+        @{ Label = 'local name with space'; Url = 'my repo' }
+        @{ Label = 'HTTPS with encoded space'; Url = 'https://host/a%20b' }
         @{ Label = 'drive-relative path with @'; Url = 'C:dir@x' }
         @{ Label = 'drive path with encoded colon before @'; Url = 'C:\repos\a%3Ab@c' }
     ) {

@@ -13315,8 +13315,11 @@ function Install-AiSkills {
     # git@host:org/repo) but not a password; every other scheme, known or not,
     # may carry no user info at all. Percent-encoded authorities are checked
     # decoded too, and a network URL with an empty authority (https:///...)
-    # is refused. The URL must be printable ASCII with a single leading
-    # scheme:// delimiter, so a later :// (even in a path) is refused.
+    # is refused. Remote/helper URLs require printable ASCII and allow ://
+    # only once, after a leading scheme. File helper drive paths allow spaces.
+    # Plain local paths are validated as paths by Resolve-RepoUrl instead.
+    # Use ssh:// for ambiguous SCP paths with @ (even %40) in the first
+    # path segment after the colon.
     # The error message never echoes the URL.
     function Assert-SafeRepoUrl {
         param(
@@ -13338,11 +13341,16 @@ function Install-AiSkills {
         $helper = $null
         while ($Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)::') {
             $helper = $Matches[1].ToLowerInvariant()
-            $Url = $Url.Substring($Matches[0].Length).TrimStart()
+            $Url = $Url.Substring($Matches[0].Length)
         }
-        # Only printable ASCII is accepted: a leading zero-width space or BOM
-        # would hide a well-formed URL from the scheme checks below.
-        if ($Url -match '[^\x21-\x7E]') { $hasCredentials = $true }
+        # Local names may contain spaces, Unicode or password-like text.
+        if (-not $helper -and ($Url -notmatch ':' -or $Url -match '^(?:[A-Za-z]:|\\\\|//|\.{1,2}[\\/])')) {
+            return
+        }
+        # Preserve whitespace after :: so controls cannot disappear during
+        # validation. Only file helper drive paths may contain literal spaces.
+        $invalidChars = if ($helper -eq 'file' -and $Url -match '^[A-Za-z]:') { '[^\x20-\x7E]' } else { '[^\x21-\x7E]' }
+        if ($Url -match $invalidChars) { $hasCredentials = $true }
         # The only :// allowed is the leading scheme delimiter. A later one
         # (https://proxy/https://u:p@h/r, "https://..., x@https://...) may
         # be read as a URL with user info. Tradeoff: :// in a path is refused.
@@ -13401,9 +13409,12 @@ function Install-AiSkills {
             # A helper address without '://' carries the helper's scheme.
             # A leading slash/backslash or empty payload (https::/u:p@h/r) is rejected.
             $scheme = $helper
-            $rawAuth = ($Url -split '[/\\?#]', 2)[0]
+            # A backslash can hide the @ in user info unless we keep it
+            # in the authority. Only file paths use it as a separator.
+            $separator = if ($helper -eq 'file') { '[/\\?#]' } else { '[/?#]' }
+            $rawAuth = ($Url -split $separator, 2)[0]
             if ($rawAuth -match '^(.*)@') { $userInfo = $Matches[1] }
-            if ($helper -ne 'file' -and -not $rawAuth) { $hasCredentials = $true }
+            if ($helper -ne 'file' -and (-not $rawAuth -or $rawAuth.StartsWith('\'))) { $hasCredentials = $true }
         }
         elseif ($Url -match '^([^/\\]+)@[^/\\]*:') {
             # Git treats user@host:path (no '://') as SCP-style SSH.
@@ -13417,9 +13428,7 @@ function Install-AiSkills {
         # Without scheme://, a malformed prefix can put user:password@ anywhere
         # in the unwrapped address. Check each segment both raw and decoded.
         # For an ambiguous SCP path (user@host:dir@ref), use ssh:// instead.
-        # A local drive path (C:dir@x, C:\a%3Ab@c) carries no credentials.
-        $isDrivePath = -not $helper -and $Url -match '^[A-Za-z]:'
-        if (-not $hasSchemeUrl -and -not $isDrivePath) {
+        if (-not $hasSchemeUrl) {
             $passwordPattern = ':[^/\\@]*@'
             if ($Url -match $passwordPattern -or [System.Uri]::UnescapeDataString($Url) -match $passwordPattern) {
                 $hasCredentials = $true
@@ -13451,7 +13460,7 @@ function Install-AiSkills {
             }
         }
         if ($hasCredentials) {
-            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Use printable ASCII with a single leading scheme:// delimiter. Without scheme://, a colon followed by @ in the same path segment looks like a password. Use ssh:// for such SCP paths."
+            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Use printable ASCII for remote/helper URLs with at most one leading scheme:// delimiter. Plain local paths are validated separately as paths. Use ssh:// for ambiguous SCP paths with @ or %40 in the first path segment after the colon."
         }
     }
 
