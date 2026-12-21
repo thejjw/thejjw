@@ -38,6 +38,9 @@ on a machine, follow the fallback notes in `harnesses/<harness>.md` (launch
 directly with the fallback command where the notes give one, or update the
 harness file and rerun the installer).
 
+Before launching omp, follow the model selection steps in `harnesses/omp.md`.
+They determine whether to use the role template below or launch directly.
+
     hc run --bg --json --name <n> --cwd <dir> <harness>-<role> "<task>"
 
 If they are missing or stale, run the installer from this skill's folder. It
