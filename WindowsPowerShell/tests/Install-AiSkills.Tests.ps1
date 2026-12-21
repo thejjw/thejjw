@@ -1058,6 +1058,20 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
     }
 
+    It 'skips an external source when path resolution itself throws' {
+        # An absent drive resolves lexically. An embedded NUL fails in GetFullPath.
+        $invalidPath = "C:\bad`0path\repo"
+        $_AiSkillsInternal.ExternalSources = @(
+            @{ Name = 'invalid-path'; RepoUrl = $invalidPath; Branch = 'main'; Skills = @('anything') }
+        )
+
+        $warnings = @()
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -WarningVariable warnings
+
+        ($warnings -join "`n") | Should -Match "invalid-path' unavailable: .*GetFullPath"
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -BeTrue
+    }
+
     It 'warns and skips an external source on an absent drive while internal skills install' {
         # Pick a drive letter that is neither mounted nor a PowerShell drive.
         $used = @([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1).ToUpperInvariant() }) +
