@@ -13315,7 +13315,9 @@ function Install-AiSkills {
     # git@host:org/repo) but not a password; every other scheme, known or not,
     # may carry no user info at all. Percent-encoded authorities are checked
     # decoded too, and a network URL with an empty authority (https:///...)
-    # is refused. The error message never echoes the URL.
+    # is refused. The URL must be printable ASCII with a single leading
+    # scheme:// delimiter, so a later :// (even in a path) is refused.
+    # The error message never echoes the URL.
     function Assert-SafeRepoUrl {
         param(
             [AllowEmptyString()]
@@ -13338,6 +13340,17 @@ function Install-AiSkills {
             $helper = $Matches[1].ToLowerInvariant()
             $Url = $Url.Substring($Matches[0].Length).TrimStart()
         }
+        # Only printable ASCII is accepted: a leading zero-width space or BOM
+        # would hide a well-formed URL from the scheme checks below.
+        if ($Url -match '[^\x21-\x7E]') { $hasCredentials = $true }
+        # The only :// allowed is the leading scheme delimiter. A later one
+        # (https://proxy/https://u:p@h/r, "https://..., x@https://...) may
+        # be read as a URL with user info. Tradeoff: :// in a path is refused.
+        $leadDelimEnd = 0
+        if ($Url -match '^[A-Za-z0-9][A-Za-z0-9+.-]*://') { $leadDelimEnd = $Matches[0].Length }
+        if ($Url.IndexOf('://', $leadDelimEnd, [System.StringComparison]::Ordinal) -ge 0) {
+            $hasCredentials = $true
+        }
         # A scheme-like prefix of two or more characters (so not a drive
         # letter) without '//' is a malformed URL (https:u:p@h/r) or a helper
         # payload Git echoes as unparseable (https::foo:/u:p@h/r). An '@'
@@ -13352,7 +13365,7 @@ function Install-AiSkills {
         # Raw authority of a scheme:// URL or a helper // address (text up to
         # the first /, ? or #), inspected once percent-decoded below.
         $rawAuth = $null
-        # Only a leading scheme identifies a URL: an SCP path may contain ://.
+        # Only a leading scheme identifies a URL; any later :// was refused above.
         $hasSchemeUrl = $Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://'
         if ($hasSchemeUrl) {
             $scheme = $Matches[1].ToLowerInvariant()
@@ -13404,7 +13417,9 @@ function Install-AiSkills {
         # Without scheme://, a malformed prefix can put user:password@ anywhere
         # in the unwrapped address. Check each segment both raw and decoded.
         # For an ambiguous SCP path (user@host:dir@ref), use ssh:// instead.
-        if (-not $hasSchemeUrl) {
+        # A local drive path (C:dir@x, C:\a%3Ab@c) carries no credentials.
+        $isDrivePath = -not $helper -and $Url -match '^[A-Za-z]:'
+        if (-not $hasSchemeUrl -and -not $isDrivePath) {
             $passwordPattern = ':[^/\\@]*@'
             if ($Url -match $passwordPattern -or [System.Uri]::UnescapeDataString($Url) -match $passwordPattern) {
                 $hasCredentials = $true
@@ -13436,7 +13451,7 @@ function Install-AiSkills {
             }
         }
         if ($hasCredentials) {
-            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Without scheme://, a colon followed by @ in the same path segment looks like a password. Use ssh:// for such SCP paths."
+            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Use printable ASCII with a single leading scheme:// delimiter. Without scheme://, a colon followed by @ in the same path segment looks like a password. Use ssh:// for such SCP paths."
         }
     }
 

@@ -1202,6 +1202,13 @@ Describe 'Install-AiSkills' {
         @{ Label = 'internal encoded at sign'; External = $false; Url = 'httpx:/u:dummysecret%40example.invalid/r'; Secret = 'dummysecret' }
         @{ Label = 'internal encoded helper at sign'; External = $false; Url = 'https::foo:/u:dummysecret%40example.invalid/r'; Secret = 'dummysecret' }
         @{ Label = 'internal bare helper password in path'; External = $false; Url = 'https::h/u:dummysecret@y/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal leading zero-width space'; External = $false; Url = ([string][char]0x200B) + 'https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal leading BOM'; External = $false; Url = ([string][char]0xFEFF) + 'https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal leading double quote'; External = $false; Url = ([string][char]0x22) + 'https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal leading angle bracket'; External = $false; Url = '<https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal leading parenthesis'; External = $false; Url = '(https://dummytoken@example.invalid/r'; Secret = 'dummytoken' }
+        @{ Label = 'internal second scheme delimiter in path'; External = $false; Url = 'https://proxy.example/https://u:dummysecret@github.com/o/r'; Secret = 'dummysecret' }
+        @{ Label = 'external second scheme delimiter in path'; External = $true; Url = 'https://proxy.example/https://u:dummysecret@github.com/o/r'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -1256,6 +1263,8 @@ Describe 'Install-AiSkills' {
         @{ Label = 'backslash drive path with @'; Url = 'D:\a@b' }
         @{ Label = 'SCP without a user'; Url = 'github.com:org/repo' }
         @{ Label = 'file helper drive path'; Url = 'file::C:/repos/repo.git' }
+        @{ Label = 'drive-relative path with @'; Url = 'C:dir@x' }
+        @{ Label = 'drive path with encoded colon before @'; Url = 'C:\repos\a%3Ab@c' }
     ) {
         param($Label, $Url)
         $assertAst = [System.Management.Automation.Language.Parser]::ParseFile(
