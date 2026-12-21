@@ -1238,6 +1238,16 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external backslash relative path with colons'; External = $true; Url = '.\x:u:dummysecret@h:r'; Secret = 'dummysecret' }
         @{ Label = 'internal forward-slash UNC with colon'; External = $false; Url = '//u:dummysecret@host/r'; Secret = 'dummysecret' }
         @{ Label = 'external forward-slash UNC with colon'; External = $true; Url = '//u:dummysecret@host/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal provider-qualified query'; External = $false; Url = 'Microsoft.PowerShell.Core\FileSystem::C:\r?access_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'external provider-qualified query'; External = $true; Url = 'Microsoft.PowerShell.Core\FileSystem::C:\r?access_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'internal nested SSH helper token'; External = $false; Url = 'https::ssh:://dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'external nested SSH helper token'; External = $true; Url = 'https::ssh:://dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal nested git helper token'; External = $false; Url = 'https::git::dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'external nested git helper token'; External = $true; Url = 'https::git::dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal nested file helper password'; External = $false; Url = 'https::file::user:dummysecret\secret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'external nested file helper password'; External = $true; Url = 'https::file::user:dummysecret\secret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal HTTPS helper SCP-like token'; External = $false; Url = 'https::dummysecret@h:o/r'; Secret = 'dummysecret' }
+        @{ Label = 'external HTTPS helper SCP-like token'; External = $true; Url = 'https::dummysecret@h:o/r'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -1280,6 +1290,9 @@ Describe 'Install-AiSkills' {
         @{ Label = 'drive path'; Url = 'C:\repos\repo.git' }
         @{ Label = 'local hash'; Url = 'C:\repos\repo#1.git' }
         @{ Label = 'bare helper'; Url = 'https::host/repo.git' }
+        @{ Label = 'HTTPS path with double colon'; Url = 'https://host/a::b' }
+        @{ Label = 'HTTPS helper with URL'; Url = 'https::https://host/repo.git' }
+        @{ Label = 'HTTPS helper with SCP git user'; Url = 'https::git@h:o/r' }
         @{ Label = 'file with @ in a path segment'; Url = 'file:///C:/dir@home/repo' }
         @{ Label = 'file with encoded @ in a path segment'; Url = 'file:///C:/dir%40home/repo' }
         @{ Label = 'file localhost'; Url = 'file://localhost/C:/repos/repo.git' }

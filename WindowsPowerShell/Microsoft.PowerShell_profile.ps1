@@ -13317,6 +13317,8 @@ function Install-AiSkills {
     # decoded too, and a network URL with an empty authority (https:///...)
     # is refused. Remote/helper URLs require printable ASCII and allow ://
     # only once, after a leading scheme. File helper drive paths allow spaces.
+    # Reject nested helper prefixes and provider-qualified :: paths.
+    # A bare HTTPS helper may use the literal SCP user git (git@host:path).
     # One-letter schemes like C:// are remote URLs. Local paths allow a colon
     # only in a drive prefix. This excludes alternate data streams (ADS),
     # and the punctuation check excludes \\?\ long-path prefixes.
@@ -13342,13 +13344,19 @@ function Install-AiSkills {
         # or a bare address (https::host/repo), even without user info.
         # Git accepts helper and scheme names that start with a digit.
         $helper = $null
-        while ($Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)::') {
+        $helperPattern = '^([A-Za-z0-9][A-Za-z0-9+.-]*)::'
+        if ($Url -match $helperPattern) {
             $helper = $Matches[1].ToLowerInvariant()
             $Url = $Url.Substring($Matches[0].Length)
+            # Git strips only one prefix. Never validate under an inner helper.
+            if ($Url -match $helperPattern) { $hasCredentials = $true }
         }
-        # A drive prefix can also introduce a URL or an SCP-style address.
-        # Reject ambiguous inputs before path resolution can log them.
-        if (-not $helper) {
+        elseif ($Url.Contains('::') -and $Url -notmatch '^[A-Za-z0-9][A-Za-z0-9+.-]*://') {
+            # Provider-qualified paths can hide a drive path until resolution.
+            $hasCredentials = $true
+        }
+        else {
+            # A drive prefix can also introduce a URL or an SCP-style address.
             $noColon = $Url -notmatch ':'
             if ($noColon -or $Url -match '^(?:[A-Za-z]:|\\\\|//|\.{1,2}[\\/])') {
                 if ($Url -notmatch '[?*<>"|]' -and
@@ -13424,6 +13432,10 @@ function Install-AiSkills {
             # in the authority. Only file paths use it as a separator.
             $separator = if ($helper -eq 'file') { '[/\\?#]' } else { '[/?#]' }
             $rawAuth = ($Url -split $separator, 2)[0]
+            # Allow only the conventional literal git user for HTTPS-wrapped SCP.
+            if ($helper -eq 'https' -and $rawAuth -cmatch '^git@[A-Za-z0-9.-]+:[A-Za-z0-9._~-]+$') {
+                $scheme = 'ssh'
+            }
             if ($rawAuth -match '^(.*)@') { $userInfo = $Matches[1] }
             if ($helper -ne 'file' -and (-not $rawAuth -or $rawAuth.StartsWith('\'))) { $hasCredentials = $true }
         }
@@ -13471,7 +13483,7 @@ function Install-AiSkills {
             }
         }
         if ($hasCredentials) {
-            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Use printable ASCII for remote/helper URLs with at most one leading scheme:// delimiter. One-letter schemes like C:// are remote URLs. In local paths, use a colon only after a drive letter and avoid Windows-invalid characters. Other local path validation occurs during path resolution. Use ssh:// for ambiguous SCP paths with @ or %40 in the first path segment after the colon."
+            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Use printable ASCII for remote/helper URLs with at most one leading scheme:// delimiter. Nested helper prefixes and provider-qualified :: paths are rejected. One-letter schemes like C:// are remote URLs. In local paths, use a colon only after a drive letter and avoid Windows-invalid characters. Other local path validation occurs during path resolution. Use ssh:// for ambiguous SCP paths with @ or %40 in the first path segment after the colon."
         }
     }
 
