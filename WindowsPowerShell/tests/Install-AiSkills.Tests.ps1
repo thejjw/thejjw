@@ -1187,6 +1187,21 @@ Describe 'Install-AiSkills' {
         @{ Label = 'internal helper unlisted scheme payload'; External = $false; Url = 'https::foo:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external helper file scheme payload'; External = $true; Url = 'https::file:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'internal helper one-letter scheme payload'; External = $false; Url = 'https::x:/user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal extra https prefix'; External = $false; Url = 'https:x:/u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal extra unknown prefix'; External = $false; Url = 'httpx:y:/u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal extra file prefix'; External = $false; Url = 'file:x:/u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal nested helper prefix'; External = $false; Url = 'https::foo:bar:/u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal embedded scheme delimiter'; External = $false; Url = 'https:a://u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal underscore before colon'; External = $false; Url = 'https_:u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal underscore in scheme'; External = $false; Url = 'h_x:/u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal space before colon'; External = $false; Url = 'https :u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal underscore in helper payload'; External = $false; Url = 'https::f_o:/u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal space in helper payload'; External = $false; Url = 'https::f o:/u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal zero-width space'; External = $false; Url = "https:$([char]0x200B)/u:dummysecret@example.invalid/r"; Secret = 'dummysecret' }
+        @{ Label = 'internal leading at sign'; External = $false; Url = 'x@https:u:dummysecret@example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal encoded at sign'; External = $false; Url = 'httpx:/u:dummysecret%40example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal encoded helper at sign'; External = $false; Url = 'https::foo:/u:dummysecret%40example.invalid/r'; Secret = 'dummysecret' }
+        @{ Label = 'internal bare helper password in path'; External = $false; Url = 'https::h/u:dummysecret@y/r'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -1236,7 +1251,10 @@ Describe 'Install-AiSkills' {
         @{ Label = 'forward-slash UNC path'; Url = '//server/share/repo.git' }
         @{ Label = 'forward-slash drive path with @'; Url = 'C:/dir@home/repo' }
         @{ Label = 'SCP path with @ after a slash'; Url = 'example.invalid:org/repo@v1' }
-        @{ Label = 'bare helper with @ in the path'; Url = 'https::host/u:x@y/repo' }
+        @{ Label = 'SCP home path with @ after a slash'; Url = 'user@host:~/r@x' }
+        @{ Label = 'git helper with SCP user'; Url = 'git::git@h:o/r' }
+        @{ Label = 'backslash drive path with @'; Url = 'D:\a@b' }
+        @{ Label = 'SCP without a user'; Url = 'github.com:org/repo' }
         @{ Label = 'file helper drive path'; Url = 'file::C:/repos/repo.git' }
     ) {
         param($Label, $Url)

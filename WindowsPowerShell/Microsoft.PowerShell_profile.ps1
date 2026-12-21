@@ -13353,7 +13353,8 @@ function Install-AiSkills {
         # the first /, ? or #), inspected once percent-decoded below.
         $rawAuth = $null
         # Only a leading scheme identifies a URL: an SCP path may contain ://.
-        if ($Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://') {
+        $hasSchemeUrl = $Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://'
+        if ($hasSchemeUrl) {
             $scheme = $Matches[1].ToLowerInvariant()
             $rawAuth = ($Url.Substring($Matches[0].Length) -split '[/?#]', 2)[0]
             # A network URL needs a host: Git may read https:///u:p@h/r as
@@ -13400,6 +13401,15 @@ function Install-AiSkills {
             # SCP-style host:path without a user name, excluding drive paths.
             $scheme = 'ssh'
         }
+        # Without scheme://, a malformed prefix can put user:password@ anywhere
+        # in the unwrapped address. Check each segment both raw and decoded.
+        # For an ambiguous SCP path (user@host:dir@ref), use ssh:// instead.
+        if (-not $hasSchemeUrl) {
+            $passwordPattern = ':[^/\\@]*@'
+            if ($Url -match $passwordPattern -or [System.Uri]::UnescapeDataString($Url) -match $passwordPattern) {
+                $hasCredentials = $true
+            }
+        }
         # Raw delimiters also catch malformed URLs and bare helper addresses.
         if (($helper -or ($scheme -and $scheme -ne 'file')) -and $Url -match '[?#]') {
             $hasCredentials = $true
@@ -13426,7 +13436,7 @@ function Install-AiSkills {
             }
         }
         if ($hasCredentials) {
-            throw "$Label RepoUrl embeds credentials, a query string or a fragment, which would be logged and stored in cache markers and receipts. Remove them from the URL and configure a Git credential helper instead."
+            throw "$Label RepoUrl may expose credentials, a query string or a fragment in logs, cache markers and receipts. Remove them and configure a Git credential helper. Without scheme://, a colon followed by @ in the same path segment looks like a password. Use ssh:// for such SCP paths."
         }
     }
 
