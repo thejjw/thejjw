@@ -1232,6 +1232,12 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external extra drive colon before password'; External = $true; Url = 'C:x:dummysecret@h:r'; Secret = 'dummysecret' }
         @{ Label = 'internal drive path with query'; External = $false; Url = 'C:/repo?access_token=dummysecret'; Secret = 'dummysecret' }
         @{ Label = 'external drive path with query'; External = $true; Url = 'C:/repo?access_token=dummysecret'; Secret = 'dummysecret' }
+        @{ Label = 'internal relative path with colons'; External = $false; Url = './x:u:dummysecret@h'; Secret = 'dummysecret' }
+        @{ Label = 'external relative path with colons'; External = $true; Url = './x:u:dummysecret@h'; Secret = 'dummysecret' }
+        @{ Label = 'internal backslash relative path with colons'; External = $false; Url = '.\x:u:dummysecret@h:r'; Secret = 'dummysecret' }
+        @{ Label = 'external backslash relative path with colons'; External = $true; Url = '.\x:u:dummysecret@h:r'; Secret = 'dummysecret' }
+        @{ Label = 'internal forward-slash UNC with colon'; External = $false; Url = '//u:dummysecret@host/r'; Secret = 'dummysecret' }
+        @{ Label = 'external forward-slash UNC with colon'; External = $true; Url = '//u:dummysecret@host/r'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
