@@ -14380,6 +14380,9 @@ function Install-AiSkills {
             if ($valid) {
                 foreach ($rule in $v2Rules) {
                     if ($rule -isnot [pscustomobject]) { $valid = $false; break }
+                    # OpenCode's Permission.Rule has exactly these three
+                    # properties and an exact lowercase effect.
+                    if (@($rule.PSObject.Properties).Count -ne 3) { $valid = $false; break }
                     foreach ($field in 'action', 'resource', 'effect') {
                         $fieldProp = $rule.PSObject.Properties[$field]
                         if (-not $fieldProp -or $fieldProp.Name -cne $field -or $fieldProp.Value -isnot [string]) {
@@ -14388,10 +14391,11 @@ function Install-AiSkills {
                         }
                     }
                     if (-not $valid) { break }
+                    if ($rule.effect -cnotin @('allow', 'ask', 'deny')) { $valid = $false; break }
                 }
             }
             if (-not $valid) {
-                throw "OpenCode config 'permissions' must be an array of {action, resource, effect} string rules; leaving it unchanged: $openCodeConfigFile"
+                throw "OpenCode config 'permissions' must be an array of {action, resource, effect} string rules with an allow, ask or deny effect; leaving it unchanged: $openCodeConfigFile"
             }
             $v1Prop = $config.PSObject.Properties['permission']
             $v1Rules = New-Object System.Collections.Generic.List[object]
@@ -14413,7 +14417,7 @@ function Install-AiSkills {
                         $action = $rule.effect
                     }
                 }
-                if ($action -ne 'allow') { $v2Allow.Add($candidate) }
+                if ($action -cne 'allow') { $v2Allow.Add($candidate) }
             }
             if ($v2Allow.Count -eq 0) {
                 Write-Verbose 'OpenCode skill permissions are already configured; leaving the config untouched.'

@@ -2127,6 +2127,9 @@ Describe 'Install-AiSkills' {
         @{ Label = 'scalar element'; Text = '{"permissions":["deny"]}' }
         @{ Label = 'missing effect'; Text = '{"permissions":[{"action":"skill","resource":"*"}]}' }
         @{ Label = 'non-string effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":0}]}' }
+        @{ Label = 'unknown effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"bogus"}]}' }
+        @{ Label = 'upper-case effect'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"ALLOW"}]}' }
+        @{ Label = 'extra rule property'; Text = '{"permissions":[{"action":"skill","resource":"*","effect":"allow","note":"x"}]}' }
     ) {
         param($Label, $Text)
         $configDir = Join-Path $env:USERPROFILE '.config\opencode'
