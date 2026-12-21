@@ -12,9 +12,15 @@ metadata:
 
 Run `hc --skill` and follow it: delegating with `hc run --bg`, waiting (one
 `hc wait` per tool call, never a loop), reading results, `<hc from=...>` notes,
-other machines, cleanup. If `hc` does not resolve, stop and report that
-the CLI is unavailable in this shell. This skill adds only what that manual
-cannot know.
+other machines, cleanup. This skill adds only what that manual cannot know.
+
+If `hc` does not resolve, check PATH and whether the sandbox blocks access
+to the executable. On Windows, also check the usual install location by
+running `& "$env:LOCALAPPDATA\Programs\herdr-core\hc.exe" --skill` in PowerShell.
+If sandbox restrictions block discovery or execution, request permission
+to retry `hc --skill` outside the sandbox using the absolute path. Follow
+the same process for later `hc` commands as needed. If no permitted
+attempt succeeds, stop and report the specific blocker.
 
 ## 2. Templates: one per harness and role
 
