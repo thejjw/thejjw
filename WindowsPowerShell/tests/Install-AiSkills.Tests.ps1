@@ -1097,6 +1097,14 @@ Describe 'Install-AiSkills' {
         @{ Label = 'external digit-initial helper'; External = $true; Url = '3git::https://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external digit-initial scheme'; External = $true; Url = '3git://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
         @{ Label = 'external digit-initial helper scheme-less authority'; External = $true; Url = '3git:://user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal triple-slash https'; External = $false; Url = 'https:///user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal triple-slash digit-initial helper'; External = $false; Url = '3git::https:///user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal percent-encoded ssh authority'; External = $false; Url = 'ssh://git%3Adummysecret%40example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'internal percent-encoded https authority'; External = $false; Url = 'https://user%3Adummysecret%40example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external triple-slash https'; External = $true; Url = 'https:///user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external triple-slash digit-initial helper'; External = $true; Url = '3git::https:///user:dummysecret@example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external percent-encoded ssh authority'; External = $true; Url = 'ssh://git%3Adummysecret%40example.invalid/repo'; Secret = 'dummysecret' }
+        @{ Label = 'external percent-encoded https authority'; External = $true; Url = 'https://user%3Adummysecret%40example.invalid/repo'; Secret = 'dummysecret' }
     ) {
         param($Label, $External, $Url, $Secret)
         $internalUrl = $script:fixtureRepo
@@ -1140,6 +1148,7 @@ Describe 'Install-AiSkills' {
         @{ Label = 'local hash'; Url = 'C:\repos\repo#1.git' }
         @{ Label = 'bare helper'; Url = 'https::host/repo.git' }
         @{ Label = 'file with @ in a path segment'; Url = 'file:///C:/dir@home/repo' }
+        @{ Label = 'file with encoded @ in a path segment'; Url = 'file:///C:/dir%40home/repo' }
         @{ Label = 'file localhost'; Url = 'file://localhost/C:/repos/repo.git' }
         @{ Label = 'UNC path'; Url = '\\server\share\repo.git' }
         @{ Label = 'forward-slash UNC path'; Url = '//server/share/repo.git' }

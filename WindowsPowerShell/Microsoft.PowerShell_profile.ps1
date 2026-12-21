@@ -13313,7 +13313,9 @@ function Install-AiSkills {
     # network remote may carry no query string or fragment (tokens such
     # as ?access_token=...). SSH and git URLs may name a user (ssh://git@host,
     # git@host:org/repo) but not a password; every other scheme, known or not,
-    # may carry no user info at all. The error message never echoes the URL.
+    # may carry no user info at all. Percent-encoded authorities are checked
+    # decoded too, and a network URL with an empty authority (https:///...)
+    # is refused. The error message never echoes the URL.
     function Assert-SafeRepoUrl {
         param(
             [AllowEmptyString()]
@@ -13336,9 +13338,18 @@ function Install-AiSkills {
             $helper = $Matches[1].ToLowerInvariant()
             $Url = $Url.Substring($Matches[0].Length).TrimStart()
         }
+        # Raw authority of a scheme:// URL or a helper // address (text up to
+        # the first /, ? or #), inspected once percent-decoded below.
+        $rawAuth = $null
         # Only a leading scheme identifies a URL: an SCP path may contain ://.
         if ($Url -match '^([A-Za-z0-9][A-Za-z0-9+.-]*)://') {
             $scheme = $Matches[1].ToLowerInvariant()
+            $rawAuth = ($Url.Substring($Matches[0].Length) -split '[/?#]', 2)[0]
+            # A network URL needs a host: Git may read https:///u:p@h/r as
+            # naming one. Only file:/// legitimately has an empty authority.
+            if ($scheme -ne 'file' -and $Url -match '^[A-Za-z0-9][A-Za-z0-9+.-]*://[/\\]') {
+                $hasCredentials = $true
+            }
             # file:// is checked too: Git logs a file://user:secret@host
             # authority verbatim. file:///C:/dir@x has an empty authority.
             $uri = $null
@@ -13349,10 +13360,12 @@ function Install-AiSkills {
                 $userInfo = $Matches[1]
             }
         }
-        elseif ($helper -and $Url -match '^//([^/?#]*)@') {
+        elseif ($helper -and $Url -match '^//') {
             # A helper address with a scheme-less authority (https:://u@h/r).
             $scheme = $helper
-            $userInfo = $Matches[1]
+            $rawAuth = ($Url.Substring(2) -split '[/?#]', 2)[0]
+            if ($rawAuth -match '^(.*)@') { $userInfo = $Matches[1] }
+            if ($helper -ne 'file' -and $Url -match '^//[/\\]') { $hasCredentials = $true }
         }
         elseif ($helper -and $Url -match '^([^/\\]+)@') {
             # A helper address without '://' carries the helper's scheme.
@@ -13372,14 +13385,22 @@ function Install-AiSkills {
         if (($helper -or ($scheme -and $scheme -ne 'file')) -and $Url -match '[?#]') {
             $hasCredentials = $true
         }
-        if ($userInfo) {
+        # An encoded authority (user%3Apass%40host) hides its @ from the raw
+        # checks, yet Git logs and may decode it, so decode it once.
+        $decodedUserInfo = $null
+        if ($rawAuth) {
+            $decodedAuth = [System.Uri]::UnescapeDataString($rawAuth)
+            if ($decodedAuth -match '^(.*)@') { $decodedUserInfo = $Matches[1] }
+        }
+        foreach ($info in @($userInfo, $decodedUserInfo)) {
+            if (-not $info) { continue }
             if ($scheme -in @('ssh', 'git', 'git+ssh', 'ssh+git')) {
                 # A user name is fine; Uri.UserInfo retains escaped
                 # delimiters such as %3A, so check both forms.
-                if ($userInfo -match ':|%3a') { $hasCredentials = $true }
+                if ($info -match ':|%3a') { $hasCredentials = $true }
             }
             else {
-                # HTTP(S), FTP(S) and unknown or custom helper schemes.
+                # HTTP(S), FTP(S), file and unknown or custom helper schemes.
                 $hasCredentials = $true
             }
         }
