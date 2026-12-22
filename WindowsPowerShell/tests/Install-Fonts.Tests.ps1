@@ -329,4 +329,49 @@ Describe 'Install-Fonts archive handling and catalog' {
         "$root/sources/luciole/Luciole_Regular.ttf" -match $pack.Include | Should -BeFalse
         "$root/sources/luciole/Luciole_Bold.ttf" -match $pack.Include | Should -BeFalse
     }
+
+    It 'pins the Atkinson Hyperlegible Mono pack to the pinned commit archive' {
+        $packs = @($_FontInstallInternal.Packs | Where-Object Name -eq 'AtkinsonHyperlegibleMono')
+
+        # Upstream publishes no release assets and no tags, so the pack is the
+        # GitHub source archive of the sole commit; Bytes is the archive size
+        # measured at authoring time.
+        $packs.Count | Should -Be 1
+        $packs.Kind | Should -Be 'Zip'
+        @($packs | Where-Object { $_.Extended }).Count | Should -Be 0
+        $packs.Fonts | Should -Be 14
+        $packs.Bytes | Should -Be 1679137
+        $packs.Probe | Should -Be 'AtkinsonHyperlegibleMono-Regular.otf'
+        $packs.Url | Should -Be 'https://github.com/googlefonts/atkinson-hyperlegible-next-mono/archive/154d50362016cc3e873eb21d242cd0772384c8f9.zip'
+    }
+
+    It 'matches only the fourteen static OTF styles and not variable or TTF builds' {
+        $pack = $_FontInstallInternal.Packs | Where-Object Name -eq 'AtkinsonHyperlegibleMono'
+        # Real archive members (verified against the pinned commit zip: the root
+        # is atkinson-hyperlegible-next-mono-<sha>/ and the static OTFs sit in fonts/otf/).
+        $root = 'atkinson-hyperlegible-next-mono-154d50362016cc3e873eb21d242cd0772384c8f9'
+        $styles = @(
+            'AtkinsonHyperlegibleMono-ExtraLight.otf'
+            'AtkinsonHyperlegibleMono-ExtraLightItalic.otf'
+            'AtkinsonHyperlegibleMono-Light.otf'
+            'AtkinsonHyperlegibleMono-LightItalic.otf'
+            'AtkinsonHyperlegibleMono-Regular.otf'
+            'AtkinsonHyperlegibleMono-Italic.otf'
+            'AtkinsonHyperlegibleMono-Medium.otf'
+            'AtkinsonHyperlegibleMono-MediumItalic.otf'
+            'AtkinsonHyperlegibleMono-SemiBold.otf'
+            'AtkinsonHyperlegibleMono-SemiBoldItalic.otf'
+            'AtkinsonHyperlegibleMono-Bold.otf'
+            'AtkinsonHyperlegibleMono-BoldItalic.otf'
+            'AtkinsonHyperlegibleMono-ExtraBold.otf'
+            'AtkinsonHyperlegibleMono-ExtraBoldItalic.otf'
+        ) | ForEach-Object { "$root/fonts/otf/$_" }
+        @($styles | Where-Object { $_ -match $pack.Include }).Count | Should -Be 14
+        # The variable build defaults to ExtraLight (legacy family "Atkinson Hyperlegible
+        # Mono ExtraLight") and the TTF set must not install alongside the OTF set.
+        "$root/fonts/variable/AtkinsonHyperlegibleMono[wght].ttf" -match $pack.Include | Should -BeFalse
+        "$root/fonts/variable/AtkinsonHyperlegibleMono-Italic[wght].ttf" -match $pack.Include | Should -BeFalse
+        "$root/fonts/ttf/AtkinsonHyperlegibleMono-Regular.ttf" -match $pack.Include | Should -BeFalse
+        "$root/fonts/webfonts/AtkinsonHyperlegibleMono-Regular.woff2" -match $pack.Include | Should -BeFalse
+    }
 }

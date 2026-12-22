@@ -7,7 +7,7 @@
 # 2026 @thejjw
 #
 
-# Registers all 38 curated packs into caller's add_pack handler
+# Registers all 39 curated packs into caller's add_pack handler
 load_font_catalog() {
   add_pack "IntelOneMono" "https://github.com/intel/intel-one-mono/releases/download/V1.5.0/intel-one-mono-ttf.zip" 576167 8 "Zip" '(?i)^intel-one-mono-ttf/[^/]+\.ttf$' "IntelOneMono-Regular.ttf" 0 'Screen-optimized TTF, 4 weights with matching italics; family "Intel One Mono".'
   add_pack "GoormSansCode" "https://statics.goorm.io/fonts/GoormSansCode/v1.0.1/goorm-sans-code-1.0.1.zip" 4528715 1 "Zip" '(?i)^goorm sans code 2/Public/[^/]+\.ttf$' "goorm_Sans_Code_400.ttf" 0 'Coding sans (single weight).'
@@ -50,4 +50,5 @@ load_font_catalog() {
   add_pack "Camelana" "https://github.com/ericfortis/camelana/archive/refs/tags/v2.6.zip" 4246926 4 "Zip" '(?i)^camelana-2\.6/v2_camelana/[^/]+\.ttf$' "Camelana-Regular.ttf" 0 'Proportional coding font (not monospaced) with padded CamelCase capitals and coding ligatures (Regular only); family "Camelana", Regular/Italic/SemiBold/SemiBoldItalic. Upstream publishes no release assets, so this is the source archive of tag v2.6; only v2_camelana/*.ttf is extracted.'
   add_pack "LucioleMono" "https://github.com/scriptor-pro/luciole-mono/archive/512adfb2f48a622e1f4bc60232d93486e3c29ceb.zip" 525587 4 "Zip" '(?i)/dist/LucioleMono-(Regular|Bold|Italic|BoldItalic)\.ttf$' "LucioleMono-Regular.ttf" 0 'Accessibility mono: monospaced derivative of Luciole (Laurent Bourcellier & Jonathan Perez, typographies.fr). 4 weights under one clean family "Luciole Mono"; slashed zero, redrawn i/j/l/r. CC-BY 4.0. Upstream ships no release assets, so this is the source archive of commit 512adfb; only dist/*.ttf is extracted.'
   add_pack "JuliaMono" "https://raw.githubusercontent.com/cormullion/juliamono/0dfc749503778730d6af79183a17fcde668ae626/juliamono-ttf.zip" 21837318 14 "Zip" '(?i)^[^/]+\.ttf$' "JuliaMono-Regular.ttf" 0 'Monospace for scientific/technical Unicode (Greek, math operators, symbols); 7 weights with italics, family "JuliaMono", v0.63.2. ~3.3 MB per face (~47 MB installed). Upstream publishes no release assets, so this is the repo-tracked juliamono-ttf.zip pinned to commit 0dfc749.'
+  add_pack "AtkinsonHyperlegibleMono" "https://github.com/googlefonts/atkinson-hyperlegible-next-mono/archive/154d50362016cc3e873eb21d242cd0772384c8f9.zip" 1679137 14 "Zip" '(?i)^atkinson-hyperlegible-next-mono-[0-9a-f]{40}/fonts/otf/[^/]+\.otf$' "AtkinsonHyperlegibleMono-Regular.otf" 0 'Accessibility coding font by Braille Institute (SIL OFL 1.1, Google Fonts). Static OTF: the variable build defaults to ExtraLight and legacy apps see "Atkinson Hyperlegible Mono ExtraLight"; static keeps a clean "Atkinson Hyperlegible Mono" family (7 weights with italics). Upstream publishes no release assets, so this is the source archive of the sole commit 154d503; only fonts/otf/*.otf is extracted.'
 }
