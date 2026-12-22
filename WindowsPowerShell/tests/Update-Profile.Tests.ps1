@@ -32,6 +32,7 @@ Describe 'Update-Profile' {
         }, $true)
         if (-not $functionAst) { throw 'Could not load Update-Profile from the profile.' }
         . ([scriptblock]::Create($functionAst.Extent.Text))
+        Set-Alias -Name updp -Value Update-Profile
     }
 
     BeforeEach {
@@ -60,6 +61,72 @@ Describe 'Update-Profile' {
         [IO.File]::ReadAllText($script:target) | Should -Be "function Update-Profile { 'NEW' }"
         $script:tempFiles.Count | Should -Be 1
         Test-Path -LiteralPath $script:tempFiles[0] | Should -BeFalse
+    }
+
+    It 'updates without executing the download for bare updp' {
+        $PROFILE = $script:target
+        $_ProfileUpdateUrl = 'https://example.invalid/profile.ps1'
+        Get-ProfileProbe | Should -Be $script:target
+        $script:downloadText = 'function Update-Profile {} ; $script:ranProfile = $true'
+        $script:ranProfile = $false
+
+        updp
+
+        [IO.File]::ReadAllText($PROFILE) | Should -Be $script:downloadText
+        $script:ranProfile | Should -BeFalse
+    }
+
+    It 'reloads definitions in caller scope with . <command> without leaking updater variables' -ForEach @(
+        @{ command = 'updp' }
+        @{ command = 'Update-Profile' }
+    ) {
+        $PROFILE = $script:target
+        $_ProfileUpdateUrl = 'https://example.invalid/profile.ps1'
+        Get-ProfileProbe | Should -Be $script:target
+        $tempFile = 'caller'
+        $script:downloadText = @'
+function Update-Profile { 'NEW' }
+$profileValue = 'loaded'
+function Get-ProfileValue { $profileValue }
+Set-Alias -Name profileProbeAlias -Value Get-ProfileValue
+'@
+
+        . $command -Confirm:$false
+
+        $profileValue | Should -Be 'loaded'
+        profileProbeAlias | Should -Be 'loaded'
+        Update-Profile | Should -Be 'NEW'
+        $tempFile | Should -Be 'caller'
+        Get-Variable downloadedAst -Scope Local -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $script:tempFiles[0] | Should -BeFalse
+    }
+
+    It 'does not run the existing profile after a rejected update or WhatIf' {
+        $PROFILE = $script:target
+        $_ProfileUpdateUrl = 'https://example.invalid/profile.ps1'
+        Get-ProfileProbe | Should -Be $script:target
+        $original = '$script:ranProfile = $true'
+        [IO.File]::WriteAllText($PROFILE, $original)
+        $script:ranProfile = $false
+        $script:downloadText = ''
+
+        . updp -ErrorAction SilentlyContinue
+        $script:ranProfile | Should -BeFalse
+
+        $script:downloadText = 'function Update-Profile {} ; $script:ranProfile = $true'
+        . updp -WhatIf
+        $script:ranProfile | Should -BeFalse
+        [IO.File]::ReadAllText($PROFILE) | Should -Be $original
+    }
+
+    It 'reports a reload failure separately after replacing the file' {
+        $PROFILE = $script:target
+        $_ProfileUpdateUrl = 'https://example.invalid/profile.ps1'
+        Get-ProfileProbe | Should -Be $script:target
+        $script:downloadText = "function Update-Profile {} ; throw 'startup failed'"
+
+        { . updp -ErrorAction Stop } | Should -Throw '*updated on disk*reload failed*startup failed*'
+        [IO.File]::ReadAllText($PROFILE) | Should -Be $script:downloadText
     }
 
     It 'keeps the profile when the download is truncated' {

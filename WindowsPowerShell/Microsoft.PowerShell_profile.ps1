@@ -13056,9 +13056,14 @@ function Update-Profile {
     and overwrites the local $PROFILE file. The download is rejected, leaving $PROFILE
     untouched, when it is empty, does not parse as PowerShell (for example a truncated
     transfer), or does not define Update-Profile (for example an HTML error page, which
-    the parser accepts).
+    the parser accepts). Dot-source the command to run the new profile in the
+    caller's scope after replacement. This does not remove old definitions.
 .EXAMPLE
     Update-Profile
+    Updates the file without reloading it.
+.EXAMPLE
+    . updp
+    Updates and reloads the profile in the current scope, like . Update-Profile.
 .EXAMPLE
     Update-Profile -WhatIf
     Downloads and validates the remote profile without replacing $PROFILE.
@@ -13069,93 +13074,109 @@ function Update-Profile {
     [CmdletBinding(SupportsShouldProcess)]
     param()
 
-    # Validate that $_ProfileUpdateUrl is set
-    if (-not $_ProfileUpdateUrl) {
-        Write-Error "Profile update URL is not defined (`$_ProfileUpdateUrl)."
+    # Keep download variables local even when the caller dot-sources updp.
+    # Only a successful copy emits a success-stream result.
+    if (-not (& {
+        # Validate that $_ProfileUpdateUrl is set
+        if (-not $_ProfileUpdateUrl) {
+            Write-Error "Profile update URL is not defined (`$_ProfileUpdateUrl)."
+            return
+        }
+
+        # Fetch just enough commit metadata to show which version we are updating from.
+        # --filter=blob:none avoids downloading file content, saving bandwidth.
+        if ((Get-Command git -ErrorAction SilentlyContinue) -and
+            ($_ProfileUpdateUrl -match 'raw\.githubusercontent\.com/([^/]+/[^/]+)/refs/heads/[^/]+/(.+)')) {
+            $tmpDir = $null
+            try {
+                $repoUrl  = "https://github.com/$($Matches[1]).git"
+                $filePath = $Matches[2]
+                $tmpDir   = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
+                $null = git clone --filter=blob:none --no-checkout --quiet $repoUrl $tmpDir
+                $commitInfo = git -C $tmpDir log -1 --format="Remote commit at %cs, [%h]  %s" -- $filePath
+                if ($commitInfo) {
+                    Write-Host $commitInfo -ForegroundColor DarkGray
+                }
+            } catch {
+            } finally {
+                if ($tmpDir -and (Test-Path -LiteralPath $tmpDir)) {
+                    Remove-Item -LiteralPath $tmpDir -Recurse -Force -WhatIf:$false -ErrorAction SilentlyContinue
+                }
+            }
+        }
+
+        Write-Host "Updating profile from $_ProfileUpdateUrl..." -ForegroundColor Cyan
+        $tempFile = $null
+        try {
+            # Download to a temp file first; only overwrite $PROFILE on success to avoid corruption
+            $tempFile = [System.IO.Path]::GetTempFileName()
+            # The raw content endpoint is cached at the CDN for several minutes, so
+            # a profile pushed moments ago can be served stale. A unique query
+            # string forces a fresh fetch from the origin.
+            $cacheBuster = '?cb={0}' -f [guid]::NewGuid().ToString('N')
+            $downloadResponse = Invoke-WebRequest2 -Uri ($_ProfileUpdateUrl + $cacheBuster) -OutFile $tempFile -UseBasicParsing -PassThru
+            $contentEncoding = $downloadResponse.Headers['Content-Encoding']
+            if (-not $contentEncoding) { $contentEncoding = 'identity' }
+            $wireBytes = $downloadResponse.Headers['Content-Length']
+            $decodedBytes = (Get-Item -LiteralPath $tempFile).Length
+            if ($wireBytes) {
+                Write-Host ("Downloaded {0} bytes over the wire using {1} ({2} bytes after decoding)." -f $wireBytes, $contentEncoding, $decodedBytes) -ForegroundColor DarkGray
+            } else {
+                Write-Host ("Downloaded profile using {0} ({1} bytes after decoding)." -f $contentEncoding, $decodedBytes) -ForegroundColor DarkGray
+            }
+
+            # A broken profile breaks every new shell, including the one needed to fix it.
+            if ($decodedBytes -le 0) {
+                throw 'Downloaded profile is empty.'
+            }
+            $parseErrors = $null
+            $downloadedAst = [System.Management.Automation.Language.Parser]::ParseFile($tempFile, [ref]$null, [ref]$parseErrors)
+            if ($parseErrors -and $parseErrors.Count -gt 0) {
+                throw ('Downloaded profile contains syntax errors (line {0}: {1}).' -f
+                    $parseErrors[0].Extent.StartLineNumber, $parseErrors[0].Message)
+            }
+            # HTML and plain-text error bodies parse without errors; a real profile can
+            # always update itself again.
+            $selfUpdate = $downloadedAst.Find({
+                param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                    $node.Name -eq 'Update-Profile'
+            }, $false)
+            if (-not $selfUpdate) {
+                throw 'Downloaded file does not look like this profile (no Update-Profile function).'
+            }
+
+            if (-not $PSCmdlet.ShouldProcess($PROFILE, 'Replace profile with downloaded version')) {
+                return
+            }
+            # .NET Copy with overwrite is more reliable than Move-Item -Force in PS 5.1,
+            # which can throw IndexOutOfRangeException when replacing a larger file
+            # (and hides the real error inside a broken Out-LineOutput formatter).
+            [System.IO.File]::Copy($tempFile, $PROFILE, $true)
+            return $true
+        }
+        catch {
+            $msg = if ($_.Exception -and $_.Exception.Message) { $_.Exception.Message } else { "$_" }
+            Write-Error "Failed to update profile: $msg"
+        }
+        finally {
+            # -WhatIf:$false: the temp file is ours, and -WhatIf would otherwise leak it.
+            if ($tempFile -and (Test-Path -LiteralPath $tempFile)) {
+                Remove-Item -LiteralPath $tempFile -Force -WhatIf:$false -ErrorAction SilentlyContinue
+            }
+        }
+    })) { return }
+
+    if ($MyInvocation.InvocationName -ne '.') {
+        Write-Host "Profile updated successfully! Restart your shell or run '. `$PROFILE' to apply changes." -ForegroundColor Green
         return
     }
 
-    # Fetch just enough commit metadata to show which version we are updating from.
-    # --filter=blob:none avoids downloading file content, saving bandwidth.
-    if ((Get-Command git -ErrorAction SilentlyContinue) -and
-        ($_ProfileUpdateUrl -match 'raw\.githubusercontent\.com/([^/]+/[^/]+)/refs/heads/[^/]+/(.+)')) {
-        $tmpDir = $null
-        try {
-            $repoUrl  = "https://github.com/$($Matches[1]).git"
-            $filePath = $Matches[2]
-            $tmpDir   = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
-            git clone --filter=blob:none --no-checkout --quiet $repoUrl $tmpDir
-            $commitInfo = git -C $tmpDir log -1 --format="Remote commit at %cs, [%h]  %s" -- $filePath
-            if ($commitInfo) {
-                Write-Host $commitInfo -ForegroundColor DarkGray
-            }
-        } catch {
-        } finally {
-            if ($tmpDir -and (Test-Path -LiteralPath $tmpDir)) {
-                Remove-Item -LiteralPath $tmpDir -Recurse -Force -WhatIf:$false -ErrorAction SilentlyContinue
-            }
-        }
-    }
-
-    Write-Host "Updating profile from $_ProfileUpdateUrl..." -ForegroundColor Cyan
-    $tempFile = $null
     try {
-        # Download to a temp file first; only overwrite $PROFILE on success to avoid corruption
-        $tempFile = [System.IO.Path]::GetTempFileName()
-        # The raw content endpoint is cached at the CDN for several minutes, so
-        # a profile pushed moments ago can be served stale. A unique query
-        # string forces a fresh fetch from the origin.
-        $cacheBuster = '?cb={0}' -f [guid]::NewGuid().ToString('N')
-        $downloadResponse = Invoke-WebRequest2 -Uri ($_ProfileUpdateUrl + $cacheBuster) -OutFile $tempFile -UseBasicParsing -PassThru
-        $contentEncoding = $downloadResponse.Headers['Content-Encoding']
-        if (-not $contentEncoding) { $contentEncoding = 'identity' }
-        $wireBytes = $downloadResponse.Headers['Content-Length']
-        $decodedBytes = (Get-Item -LiteralPath $tempFile).Length
-        if ($wireBytes) {
-            Write-Host ("Downloaded {0} bytes over the wire using {1} ({2} bytes after decoding)." -f $wireBytes, $contentEncoding, $decodedBytes) -ForegroundColor DarkGray
-        } else {
-            Write-Host ("Downloaded profile using {0} ({1} bytes after decoding)." -f $contentEncoding, $decodedBytes) -ForegroundColor DarkGray
-        }
-
-        # A broken profile breaks every new shell, including the one needed to fix it.
-        if ($decodedBytes -le 0) {
-            throw 'Downloaded profile is empty.'
-        }
-        $parseErrors = $null
-        $downloadedAst = [System.Management.Automation.Language.Parser]::ParseFile($tempFile, [ref]$null, [ref]$parseErrors)
-        if ($parseErrors -and $parseErrors.Count -gt 0) {
-            throw ('Downloaded profile contains syntax errors (line {0}: {1}).' -f
-                $parseErrors[0].Extent.StartLineNumber, $parseErrors[0].Message)
-        }
-        # HTML and plain-text error bodies parse without errors; a real profile can
-        # always update itself again.
-        $selfUpdate = $downloadedAst.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Update-Profile'
-        }, $false)
-        if (-not $selfUpdate) {
-            throw 'Downloaded file does not look like this profile (no Update-Profile function).'
-        }
-
-        if (-not $PSCmdlet.ShouldProcess($PROFILE, 'Replace profile with downloaded version')) {
-            return
-        }
-        # .NET Copy with overwrite is more reliable than Move-Item -Force in PS 5.1,
-        # which can throw IndexOutOfRangeException when replacing a larger file
-        # (and hides the real error inside a broken Out-LineOutput formatter).
-        [System.IO.File]::Copy($tempFile, $PROFILE, $true)
-        Write-Host "Profile updated successfully! Restart your shell or run '. `$PROFILE' to apply changes." -ForegroundColor Green
-    }
-    catch {
-        $msg = if ($_.Exception -and $_.Exception.Message) { $_.Exception.Message } else { "$_" }
-        Write-Error "Failed to update profile: $msg"
-    }
-    finally {
-        # -WhatIf:$false: the temp file is ours, and -WhatIf would otherwise leak it.
-        if ($tempFile -and (Test-Path -LiteralPath $tempFile)) {
-            Remove-Item -LiteralPath $tempFile -Force -WhatIf:$false -ErrorAction SilentlyContinue
-        }
+        . $PROFILE
+        Write-Host 'Profile updated and reloaded!' -ForegroundColor Green
+    } catch {
+        Write-Error "Profile updated on disk, but reload failed: $_"
     }
 }
 
