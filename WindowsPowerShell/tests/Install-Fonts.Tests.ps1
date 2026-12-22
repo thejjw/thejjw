@@ -334,8 +334,8 @@ Describe 'Install-Fonts archive handling and catalog' {
         $packs = @($_FontInstallInternal.Packs | Where-Object Name -eq 'AtkinsonHyperlegibleMono')
 
         # Upstream publishes no release assets and no tags, so the pack is the
-        # GitHub source archive of the sole commit; Bytes is the archive size
-        # measured at authoring time.
+        # GitHub archive of Google Fonts source commit 154d503. Bytes is the
+        # archive size measured at authoring time.
         $packs.Count | Should -Be 1
         $packs.Kind | Should -Be 'Zip'
         @($packs | Where-Object { $_.Extended }).Count | Should -Be 0
