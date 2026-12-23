@@ -6018,8 +6018,9 @@ function Add-WingetPackagePaths {
        paths and junction paths), then appends the junction paths.
     Junctions for removed packages are deleted. When an upgrade moves a
     package to a new version folder, only its junction is retargeted; the PATH
-    entry stays the same. When nothing would change, nothing is written.
-    A backup is saved first (Save-UserPathBackup; undo with Restore-UserPath).
+    entry stays the same. Missing entries are also appended to the current
+    session PATH. Only persistent changes require a backup (Save-UserPathBackup;
+    undo with Restore-UserPath).
 
 .PARAMETER JunctionRoot
     Folder holding the junctions. Keep it short; it is part of every entry.
@@ -6040,7 +6041,8 @@ function Add-WingetPackagePaths {
 
 .OUTPUTS
     An object with Entries (Package, Name, Path, Target), Linked (packages
-    skipped because WinGet\Links covers them), Changed and BackupPath.
+    skipped because WinGet\Links covers them), Changed (including session-only
+    repairs) and BackupPath (null for session-only repairs).
 
 .NOTES
     Author: jjw(@thejjw)
@@ -6188,8 +6190,24 @@ function Add-WingetPackagePaths {
     $chars = (($entryPaths | ForEach-Object { $_.Length + 1 }) | Measure-Object -Sum).Sum
     $removedChars = (($current | Where-Object { & $isManaged $_ } | ForEach-Object { $_.Length + 1 }) | Measure-Object -Sum).Sum
     $summary = "WinGet PATH: $($entryPaths.Count) folder(s) of $(@($entries | Select-Object -ExpandProperty Package -Unique).Count) package(s) via junctions in $JunctionRoot ($([int]$chars) characters, replacing $([int]$removedChars)); $($linkedPackages.Count) package(s) already in WinGet\Links."
+    # Check the live PATH after any removal, which also edits the session.
+    $syncSession = {
+        $inSession = @{}
+        foreach ($e in ($env:PATH -split ';')) { $inSession[(& $norm $e)] = $true }
+        $missing = @($entryPaths | Where-Object { -not $inSession.ContainsKey((& $norm $_)) })
+        if (-not $missing.Count) { return }
+        if ($pathChanged -or $junctionsChanged -or $PSCmdlet.ShouldProcess('Current session PATH', "Append $($missing.Count) WinGet entries")) {
+            $env:PATH = (@($env:PATH | Where-Object { $_ }) + $missing) -join ';'
+            $result.Changed = $true
+        }
+    }
     if (-not $pathChanged -and -not $junctionsChanged) {
-        Write-Host "$summary Already up to date." -ForegroundColor Green
+        & $syncSession
+        if ($result.Changed) {
+            Write-Host "$summary Updated current session PATH only." -ForegroundColor Green
+        } else {
+            Write-Host "$summary User PATH and junctions already up to date." -ForegroundColor Green
+        }
         return $result
     }
 
@@ -6232,12 +6250,8 @@ function Add-WingetPackagePaths {
         $added = @($entryPaths | Where-Object { -not $present.ContainsKey((& $norm $_)) })
         Set-UserPathRaw -Value ((@($afterRemove) + $added) -join ';')
         Send-EnvironmentChange
-
-        $session = @($env:PATH -split ';' | Where-Object { $_ })
-        $inSession = @{}
-        foreach ($e in $session) { $inSession[(& $norm $e)] = $true }
-        $env:PATH = (@($session) + @($entryPaths | Where-Object { -not $inSession.ContainsKey((& $norm $_)) })) -join ';'
     }
+    & $syncSession
 
     $result.Changed = $true
     Add-DeferredNote -Message "$summary Backup: $($result.BackupPath) (undo with Restore-UserPath -Latest)." -ForegroundColor Green

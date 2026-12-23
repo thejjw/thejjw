@@ -136,15 +136,35 @@ Describe 'Add-WingetPackagePaths' {
         @(Get-ChildItem -LiteralPath $script:backups) | Should -HaveCount 1
     }
 
+    It 'repairs only the stale session PATH and respects WhatIf' {
+        $options = @{ JunctionRoot = $script:root; BackupDirectory = $script:backups; Confirm = $false }
+        $null = Add-WingetPackagePaths @options
+        $stale = "C:\Session;$script:root\FZF\;C:\Other"
+        $env:PATH = $stale
+
+        (Add-WingetPackagePaths @options -WhatIf).Changed | Should -BeFalse
+        $env:PATH | Should -BeExactly $stale
+        $result = Add-WingetPackagePaths @options
+        $result.Changed | Should -BeTrue
+        $result.BackupPath | Should -BeNullOrEmpty
+        $env:PATH | Should -BeExactly "$stale;$script:root\lnav\bin"
+        (Add-WingetPackagePaths @options).Changed | Should -BeFalse
+        Should -Invoke Set-UserPathRaw -Times 2 -Exactly
+        Should -Invoke Send-EnvironmentChange -Times 2 -Exactly
+        @(Get-ChildItem -LiteralPath $script:backups) | Should -HaveCount 1
+    }
+
     It 'retargets a junction after an upgrade without touching the PATH entry' {
         $null = Add-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -Confirm:$false
         $after = $script:stored
         Remove-Item -LiteralPath (Join-Path $script:lnav.InstallLocation 'lnav-0.14.1') -Recurse -Force
         $null = New-FakePackage -Id 'tstack.lnav' -ExeFiles 'lnav-0.15.0\bin\lnav.exe'
+        $env:PATH = 'C:\Session'
 
         $result = Add-WingetPackagePaths -JunctionRoot $script:root -BackupDirectory $script:backups -Confirm:$false
 
         $result.Changed | Should -BeTrue
+        $env:PATH | Should -BeExactly "C:\Session;$script:root\fzf;$script:root\lnav\bin"
         $script:stored | Should -BeExactly $after
         (Get-Item (Join-Path $script:root 'lnav')).Target | Should -Be (Join-Path $script:lnav.InstallLocation 'lnav-0.15.0')
     }
