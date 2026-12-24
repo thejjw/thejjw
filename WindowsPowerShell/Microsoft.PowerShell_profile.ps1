@@ -6552,6 +6552,8 @@ function Invoke-ImageConversion {
     The script block also runs independently in a background job.
 .PARAMETER Optimize
     Enable static PNG and WebP inputs and keep only smaller JXL outputs.
+.PARAMETER Encoder
+    Forward encoder. The cjxl mode uses ImageMagick only for static WebP.
 .OUTPUTS
     A status object with the source path, byte counts and any error message.
 #>
@@ -6559,7 +6561,9 @@ function Invoke-ImageConversion {
     param(
         [Parameter(Mandatory)]
         [string]$Source,
-        [bool]$Optimize = $false
+        [bool]$Optimize = $false,
+        [ValidateSet('ImageMagick', 'cjxl')]
+        [string]$Encoder = 'ImageMagick'
     )
 
     $result = [pscustomobject]@{
@@ -6624,22 +6628,70 @@ function Invoke-ImageConversion {
 
         # Keep the format suffix for ImageMagick. Move without overwrite so
         # concurrent jobs for photo.jpg and photo.jpeg cannot clobber each other.
-        $temp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Source), ([guid]::NewGuid().ToString() + $extension))
+        $useCjxl = $Optimize -and $Encoder -eq 'cjxl' -and $extension -eq '.jxl'
+        $stageLocal = $useCjxl -and $Source.StartsWith('\\')
+        $tempDir = if ($stageLocal) { [IO.Path]::GetTempPath() } else { $file.DirectoryName }
+        $temp = [IO.Path]::Combine($tempDir, ([guid]::NewGuid().ToString() + $extension))
         try {
-            $null = & magick.exe $Source $temp
-            if ($LASTEXITCODE -ne 0) { throw "ImageMagick exited with code $LASTEXITCODE" }
+            if ($useCjxl -and $file.Extension -ne '.webp') {
+                $options = @('--quiet')
+                if ($file.Extension -in '.jpg', '.jpeg') {
+                    # cjxl auto-detects the codec and ignores lossless_jpeg for non-JPEG data.
+                    $stream = $file.OpenRead()
+                    try {
+                        if ($stream.ReadByte() -ne 255 -or $stream.ReadByte() -ne 216) {
+                            throw 'Not a JPEG bitstream; refusing lossy fallback.'
+                        }
+                    }
+                    finally { $stream.Dispose() }
+                    $options += '--lossless_jpeg=1'
+                }
+                $diagnostics = & cjxl.exe $Source $temp @options 2>&1
+                if ($LASTEXITCODE -ne 0) { throw "cjxl exited with code ${LASTEXITCODE}: $diagnostics" }
+            }
+            else {
+                $null = & magick.exe $Source $temp
+                if ($LASTEXITCODE -ne 0) { throw "ImageMagick exited with code $LASTEXITCODE" }
+            }
             $output = [IO.FileInfo]::new($temp)
-            if (-not $output.Exists -or $output.Length -eq 0) { throw 'ImageMagick produced no image.' }
+            if (-not $output.Exists -or $output.Length -eq 0) { throw 'Encoder produced no image.' }
             $result.OutputBytes = $output.Length
             if ($Optimize -and $extension -eq '.jxl' -and $output.Length -ge $file.Length) {
                 $result.Status = 'Discarded'
                 return $result
             }
-            [IO.File]::Move($temp, $destination)
+            if ($stageLocal) {
+                # Only transfer smaller outputs. Publish with a same-directory,
+                # no-overwrite rename after the copy has closed on the share.
+                $stage = [IO.Path]::Combine($file.DirectoryName, [IO.Path]::GetFileName($temp))
+                $target = [IO.File]::Open($stage, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+                try {
+                    try {
+                        $inputFile = $output.OpenRead()
+                        try { $inputFile.CopyTo($target) } finally { $inputFile.Dispose() }
+                    }
+                    finally { $target.Dispose() }
+                    if ([IO.FileInfo]::new($stage).Length -ne $result.OutputBytes) {
+                        throw 'Incomplete JXL transfer; preserving original.'
+                    }
+                    [IO.File]::Move($stage, $destination)
+                }
+                finally {
+                    if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
+                }
+            }
+            else { [IO.File]::Move($temp, $destination) }
             $result.Published = $true
         }
         finally {
             [IO.File]::Delete($temp)
+        }
+        if ($useCjxl) {
+            # Do not remove a newer download if the source changed while encoding.
+            $current = [IO.FileInfo]::new($Source)
+            if ($current.Length -ne $result.OriginalBytes -or $current.LastWriteTimeUtc -ne $file.LastWriteTimeUtc) {
+                throw 'Source changed during conversion; preserving both files.'
+            }
         }
         Remove-Item -LiteralPath $Source -ErrorAction Stop -Confirm:$false
         $result.Status = 'Success'
@@ -6681,6 +6733,55 @@ function Convert-JpgToJxl {
         [switch]$IncludeWebP,
         [switch]$Log
     )
+    Invoke-JxlBatchConversion -Encoder ImageMagick @PSBoundParameters
+}
+
+function Convert-JpgToJxlCjxl {
+    <#
+.SYNOPSIS
+    Recursively replaces images only when the JPEG XL output is smaller.
+.DESCRIPTION
+    Uses cjxl for reversible JPEG transcoding and visually lossless PNG
+    encoding. No lossy fallback for JPEG. Skips animations and existing
+    destinations. For UNC paths, encodes locally and transfers only smaller
+    outputs. Deletes the original after successful publication.
+.PARAMETER Path
+    Local or UNC directory to search. Defaults to the current directory.
+.PARAMETER ThrottleLimit
+    Maximum concurrent jobs (default 4). Use 1 to run without background jobs.
+.PARAMETER IncludeWebP
+    Also encode static WebP with ImageMagick's default lossy JXL settings.
+.PARAMETER Log
+    Write convert_jpegxl_cjxl_yyyyMMdd_HHmmss.log in the target directory.
+.EXAMPLE
+    Convert-JpgToJxlCjxl -Path '\\server\share\Photos' -IncludeWebP -Log
+.EXAMPLE
+    Convert-JpgToJxlCjxl -ThrottleLimit 1 -WhatIf
+#>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [string]$Path = '.',
+        [ValidateRange(1, 2147483647)]
+        [int]$ThrottleLimit = 4,
+        [switch]$IncludeWebP,
+        [switch]$Log
+    )
+    Invoke-JxlBatchConversion -Encoder cjxl @PSBoundParameters
+}
+
+# Shared discovery, scheduling and reporting for both JPEG XL entry points.
+function Invoke-JxlBatchConversion {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('ImageMagick', 'cjxl')]
+        [string]$Encoder,
+        [string]$Path = '.',
+        [ValidateRange(1, 2147483647)]
+        [int]$ThrottleLimit = 4,
+        [switch]$IncludeWebP,
+        [switch]$Log
+    )
 
     function Format-ImageSize([long]$Bytes) {
         if ([math]::Abs($Bytes) -ge 1GB) { return '{0:N2} GB' -f ($Bytes / 1GB) }
@@ -6698,7 +6799,15 @@ function Convert-JpgToJxl {
 
     $root = Get-Item -LiteralPath $Path -ErrorAction Stop
     if (-not ($root -is [IO.DirectoryInfo])) { throw "Not a directory: $Path" }
-    if (-not $WhatIfPreference) {
+    if (-not $WhatIfPreference -and $Encoder -eq 'cjxl') {
+        if (-not (Get-Command cjxl.exe -ErrorAction SilentlyContinue)) {
+            throw 'Install libjxl.libjxl and put cjxl.exe on PATH.'
+        }
+        $version = & cjxl.exe --version
+        if ($LASTEXITCODE -ne 0) { throw 'Unable to run cjxl.exe --version.' }
+        Write-Verbose ($version -join ' ')
+    }
+    if (-not $WhatIfPreference -and ($Encoder -eq 'ImageMagick' -or $IncludeWebP)) {
         if (-not (Get-Command magick.exe -ErrorAction SilentlyContinue)) {
             throw 'ImageMagick is required. Install it and put magick.exe on PATH.'
         }
@@ -6721,10 +6830,13 @@ function Convert-JpgToJxl {
     $next = $completed = 0
     try {
         if ($Log -and -not $WhatIfPreference) {
-            $logPath = Join-Path $root.FullName ('convert_jpegxl_{0:yyyyMMdd_HHmmss}.log' -f (Get-Date))
+            $prefix = if ($Encoder -eq 'cjxl') { 'convert_jpegxl_cjxl' } else { 'convert_jpegxl' }
+            $logPath = Join-Path $root.FullName ('{0}_{1:yyyyMMdd_HHmmss}.log' -f $prefix, (Get-Date))
             $writer = [IO.StreamWriter]::new($logPath, $true, [Text.UTF8Encoding]::new($false))
             $writer.AutoFlush = $true
         }
+        $encoderLabel = if ($Encoder -eq 'cjxl' -and $IncludeWebP) { 'cjxl (ImageMagick for WebP)' } else { $Encoder }
+        Write-ConversionMessage "Encoder: $encoderLabel"
         Write-ConversionMessage "Found $total candidates in $($root.FullName). ThrottleLimit: $ThrottleLimit; IncludeWebP: $IncludeWebP"
         while ($next -lt $total -or $jobs.Count) {
             if ($next -lt $total -and $jobs.Count -lt $ThrottleLimit) {
@@ -6735,12 +6847,12 @@ function Convert-JpgToJxl {
                     continue
                 }
                 if ($ThrottleLimit -gt 1) {
-                    $job = Start-Job -Name $source -ArgumentList $source, $true `
+                    $job = Start-Job -Name $source -ArgumentList $source, $true, $Encoder `
                         -ScriptBlock ${function:Invoke-ImageConversion} -ErrorAction Stop
                     $jobs.Add($job)
                     continue
                 }
-                $result = Invoke-ImageConversion -Source $source -Optimize $true -Confirm:$false
+                $result = Invoke-ImageConversion -Source $source -Optimize $true -Encoder $Encoder -Confirm:$false
             }
             else {
                 # Drain one result as soon as a slot is needed, then refill it.

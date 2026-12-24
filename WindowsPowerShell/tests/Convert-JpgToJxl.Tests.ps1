@@ -4,12 +4,24 @@ Describe 'Convert-JpgToJxl' {
         $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$null, [ref]$errors)
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-        foreach ($name in 'Invoke-ImageConversion', 'Convert-JpgToJxl') {
+        foreach ($name in 'Invoke-ImageConversion', 'Invoke-JxlBatchConversion', 'Convert-JpgToJxl', 'Convert-JpgToJxlCjxl') {
             $definition = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
             }, $true)
             . ([scriptblock]::Create($definition.Extent.Text))
+        }
+
+        function cjxl.exe {
+            Set-Variable -Scope 1 -Name LASTEXITCODE -Value 0
+            if ($args[0] -eq '--version') { return 'cjxl v0.13.0' }
+            if ($script:failCjxl) {
+                Set-Variable -Scope 1 -Name LASTEXITCODE -Value 1
+                [IO.File]::WriteAllText($args[1], 'partial')
+                return 'unsupported JPEG'
+            }
+            $encoded = if ($args -contains '--lossless_jpeg=1') { 'recon' } else { 'pixels' }
+            [IO.File]::WriteAllText($args[1], $encoded)
         }
 
         # Emulate only the native command so file publication and cleanup are real.
@@ -24,6 +36,7 @@ Describe 'Convert-JpgToJxl' {
 
     BeforeEach {
         $script:called = $false
+        $script:failCjxl = $false
         $script:format = '   JXL* JXL rw+ JPEG XL'
         $script:frames = 'WEBP:1'
         $folder = [IO.Directory]::CreateDirectory((Join-Path $TestDrive ([guid]::NewGuid().ToString()))).FullName
@@ -31,6 +44,39 @@ Describe 'Convert-JpgToJxl' {
         $destination = Join-Path $folder 'photo[1].jxl'
         [IO.File]::WriteAllText($source, 'original')
         Mock Write-Host {}
+    }
+
+    It 'uses reversible JPEG mode, routes WebP to ImageMagick and logs actual savings' {
+        [IO.File]::WriteAllBytes($source, [byte[]](255,216,1,2,3,4,5,6))
+        [IO.File]::WriteAllText((Join-Path $folder 'still.webp'), 'original')
+        Convert-JpgToJxlCjxl -Path $folder -IncludeWebP -Log -ThrottleLimit 1
+        [IO.File]::ReadAllText($destination) | Should -BeExactly 'recon'
+        [IO.File]::ReadAllText((Join-Path $folder 'still.jxl')) | Should -BeExactly 'jxl'
+        [IO.File]::Exists($source) | Should -BeFalse
+        $log = [IO.File]::ReadAllText([IO.Directory]::GetFiles($folder, 'convert_jpegxl_cjxl_*.log')[0])
+        $log | Should -Match 'Space saved: 8 B'
+    }
+
+    It 'preserves the source without fallback on <failure>' -TestCases @(
+        @{ failure = 'mislabeled JPEG'; header = 0 }
+        @{ failure = 'encoder failure'; header = 255 }
+    ) {
+        param($failure, $header)
+        $script:failCjxl = $true
+        $bytes = [byte[]]($header,216,1,2,3,4,5,6)
+        [IO.File]::WriteAllBytes($source, $bytes)
+        Convert-JpgToJxlCjxl -Path $folder -ThrottleLimit 1 -WarningAction SilentlyContinue
+        [BitConverter]::ToString([IO.File]::ReadAllBytes($source)) | Should -BeExactly ([BitConverter]::ToString($bytes))
+        $script:called | Should -BeFalse
+        [IO.Directory]::GetFiles($folder).Count | Should -Be 1
+    }
+
+    It 'discards equal-sized results without requiring ImageMagick' {
+        $script:format = 'JXL JXL r--'
+        [IO.File]::WriteAllBytes($source, [byte[]](255,216,1,2,3))
+        Convert-JpgToJxlCjxl -Path $folder -ThrottleLimit 1
+        [IO.File]::Exists($destination) | Should -BeFalse
+        [IO.File]::Exists($source) | Should -BeTrue
     }
 
     It 'does not start jobs, convert or create logs under WhatIf' {
