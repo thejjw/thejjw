@@ -61,9 +61,21 @@ Describe 'Invoke-ImageConversion' {
         [IO.File]::ReadAllText($destination) | Should -BeExactly 'old'
     }
 
+    It 'skips APNG before encoding even if a decoder would return only one frame' {
+        $png = Join-Path $folder 'animation.png'
+        # PNG signature, IHDR, then acTL: the probe must skip intervening chunks.
+        [byte[]]$header = 137,80,78,71,13,10,26,10, 0,0,0,13,73,72,68,82
+        [byte[]]$animation = 0,0,0,8,97,99,84,76, 0,0,0,2,0,0,0,0
+        [IO.File]::WriteAllBytes($png, ($header + [byte[]]::new(17) + $animation + [byte[]]::new(4)))
+        (Invoke-ImageConversion -Source $png -Optimize $true).Status | Should -Be 'Skipped'
+        $script:called | Should -BeFalse
+        [IO.File]::Exists($png) | Should -BeTrue
+    }
+
     It 'preserves both files if another job publishes first' {
         $script:race = $true
-        (Invoke-ImageConversion -Source $source).Status | Should -Be 'Error'
+        $script:outputText = 'jxl'
+        (Invoke-ImageConversion -Source $source -Optimize $true).Status | Should -Be 'Error'
         [IO.File]::ReadAllText($source) | Should -BeExactly 'original'
         [IO.File]::ReadAllText($destination) | Should -BeExactly 'other'
         [IO.Directory]::GetFiles($folder).Count | Should -Be 2

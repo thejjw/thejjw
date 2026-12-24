@@ -6545,32 +6545,80 @@ function Reset-MacAddress {
 function Invoke-ImageConversion {
     <#
 .SYNOPSIS
-    Converts one JPEG or JXL file and removes the source after publishing the result.
+    Converts one image and removes the source only after publishing the result.
 .DESCRIPTION
     Takes a full filesystem path. Never replaces an existing destination.
     The script block also runs independently in a background job.
+.PARAMETER Optimize
+    Enable static PNG and WebP inputs and keep only smaller JXL outputs.
 .OUTPUTS
-    A status object with the source path and any error message.
+    A status object with the source path, byte counts and any error message.
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)]
-        [string]$Source
+        [string]$Source,
+        [bool]$Optimize = $false
     )
 
+    $result = [pscustomobject]@{
+        Status = 'Error'; Path = $Source; Message = ''
+        OriginalBytes = 0L; OutputBytes = 0L; Published = $false
+    }
     try {
-        # Resolve once so PowerShell and .NET operate on the same file.
-        $Source = (Get-Item -LiteralPath $Source -ErrorAction Stop).FullName
-        $extension = switch ([IO.Path]::GetExtension($Source)) {
+        $file = Get-Item -LiteralPath $Source -ErrorAction Stop
+        $Source = $file.FullName
+        $result.Path = $Source
+        $result.OriginalBytes = $file.Length
+        $extension = switch ($file.Extension) {
             '.jpg'  { '.jxl' }
             '.jpeg' { '.jxl' }
             '.jxl'  { '.jpg' }
+            { $Optimize -and $_ -in '.png', '.webp' } { '.jxl' }
             default { throw "Unsupported image extension: $Source" }
         }
         $destination = [IO.Path]::ChangeExtension($Source, $extension)
         if (-not $PSCmdlet.ShouldProcess($Source, "Convert to $destination and delete original")) { return }
         if (Test-Path -LiteralPath $destination -ErrorAction Stop) {
-            throw "Destination already exists: $destination"
+            if ($Optimize) { $result.Status = 'Skipped' }
+            $result.Message = "Destination already exists: $destination"
+            return $result
+        }
+
+        if ($file.Extension -eq '.png') {
+            # ImageMagick can expose only the first frame of APNG. The PNG
+            # specification requires acTL before IDAT; skip payloads, not pixels.
+            $reader = [IO.BinaryReader]::new($file.OpenRead())
+            try {
+                if ([BitConverter]::ToString($reader.ReadBytes(8)) -ne '89-50-4E-47-0D-0A-1A-0A') {
+                    throw 'Invalid PNG signature.'
+                }
+                while ($true) {
+                    $length = [Net.IPAddress]::NetworkToHostOrder($reader.ReadInt32())
+                    $chunk = [Text.Encoding]::ASCII.GetString($reader.ReadBytes(4))
+                    if ($length -lt 0 -or $reader.BaseStream.Position + $length + 4 -gt $file.Length) {
+                        throw 'Invalid PNG chunk length.'
+                    }
+                    if ($chunk -ceq 'acTL') {
+                        $result.Status = 'Skipped'
+                        $result.Message = 'Animated PNG'
+                        return $result
+                    }
+                    if ($chunk -ceq 'IDAT') { break }
+                    $reader.BaseStream.Position += $length + 4L # Include the CRC.
+                }
+            }
+            finally { $reader.Dispose() }
+        }
+        elseif ($file.Extension -eq '.webp') {
+            # identify emits one line per frame. Only accept a confirmed still.
+            $frames = @(& magick.exe identify -format '%m:%n\n' $Source 2>&1)
+            if ($LASTEXITCODE -ne 0 -or $frames.Count -ne 1 -or $frames[0] -ne 'WEBP:1') {
+                $result.Status = 'Skipped'
+                $result.Message = 'Animated or unreadable WebP'
+                $result | Add-Member NoteProperty Detail ($frames -join '; ')
+                return $result
+            }
         }
 
         # Keep the format suffix for ImageMagick. Move without overwrite so
@@ -6579,150 +6627,170 @@ function Invoke-ImageConversion {
         try {
             $null = & magick.exe $Source $temp
             if ($LASTEXITCODE -ne 0) { throw "ImageMagick exited with code $LASTEXITCODE" }
-            if (-not [IO.File]::Exists($temp) -or [IO.FileInfo]::new($temp).Length -eq 0) {
-                throw 'ImageMagick produced no image.'
+            $output = [IO.FileInfo]::new($temp)
+            if (-not $output.Exists -or $output.Length -eq 0) { throw 'ImageMagick produced no image.' }
+            $result.OutputBytes = $output.Length
+            if ($Optimize -and $extension -eq '.jxl' -and $output.Length -ge $file.Length) {
+                $result.Status = 'Discarded'
+                return $result
             }
             [IO.File]::Move($temp, $destination)
+            $result.Published = $true
         }
         finally {
             [IO.File]::Delete($temp)
         }
         Remove-Item -LiteralPath $Source -ErrorAction Stop -Confirm:$false
-        [PSCustomObject]@{ Status = 'Success'; Path = $Source }
+        $result.Status = 'Success'
     }
     catch {
-        [PSCustomObject]@{ Status = 'Error'; Path = $Source; Message = $_.Exception.Message }
+        $result.Status = 'Error'
+        $result.Message = $_.Exception.Message
     }
+    return $result
 }
 
 function Convert-JpgToJxl {
     <#
 .SYNOPSIS
-    Converts all jpg images in a directory (recursively) to .jxl using ImageMagick, in parallel. DELETES ORIGINALS ON SUCCESS.
+    Recursively replaces images with smaller JPEG XL files using ImageMagick.
 .DESCRIPTION
-    Finds all .jpg and .jpeg files recursively from a target directory (default: current), starts a background job for each conversion,
-    and deletes the original file only on successful conversion. Reports progress and elapsed time.
-    Uses Windows PowerShell Start-Job for parallelism (suitable for PowerShell 5.1+).
+    Converts JPG, JPEG and PNG with ImageMagick's default (lossy) JXL settings.
+    Deletes the original ONLY after publishing a strictly smaller JXL. Skips
+    animations and existing destinations. Use -WhatIf to preview candidates.
 .PARAMETER Path
-    The directory to search for .jpg/.jpeg images. Default is current directory.
+    Directory to search. Defaults to the current directory.
 .PARAMETER ThrottleLimit
-    Maximum number of parallel jobs allowed. Default is 4.
+    Maximum concurrent jobs (default 4). Use 1 to run directly without jobs.
+.PARAMETER IncludeWebP
+    Also process static WebP files.
+.PARAMETER Log
+    Append timestamped progress and totals to convert_jpegxl_yyyyMMdd_HHmmss.log
+    in the target directory. No log is created under -WhatIf.
 .EXAMPLE
-    PS C:\> Convert-JpgToJxl
+    Convert-JpgToJxl -Path D:\Photos -IncludeWebP -Log
 .EXAMPLE
-    PS C:\> Convert-JpgToJxl -Path "D:\Photos" -ThrottleLimit 8
-.NOTES
-    Author: jjw(@thejjw)
-    Last Edit: 2025-06
-    - Compatible with Windows PowerShell and PowerShell Core.
-    - Existing destinations are preserved and the source is skipped.
-    - Requires ImageMagick (magick.exe) in PATH.
-    - Deletes .jpg/.jpeg only on successful conversion.
+    Convert-JpgToJxl -ThrottleLimit 1 -WhatIf
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
-        [string]$Path = ".",
+        [string]$Path = '.',
         [ValidateRange(1, 2147483647)]
-        [int]$ThrottleLimit = 4
+        [int]$ThrottleLimit = 4,
+        [switch]$IncludeWebP,
+        [switch]$Log
     )
 
-    # Collect both extensions explicitly; WinPS 5.1's -Filter does not
-    # accept comma-separated values or -Include reliably with -Recurse.
-    $images = @(Get-ChildItem -LiteralPath $Path -Filter *.jpg -Recurse -File) + @(Get-ChildItem -LiteralPath $Path -Filter *.jpeg -Recurse -File)
-    $total = $images.Count
-    if ($total -eq 0) {
-        Write-Host "No .jpg or .jpeg files found in $Path"
-        return
+    function Format-ImageSize([long]$Bytes) {
+        if ([math]::Abs($Bytes) -ge 1GB) { return '{0:N2} GB' -f ($Bytes / 1GB) }
+        if ([math]::Abs($Bytes) -ge 1MB) { return '{0:N2} MB' -f ($Bytes / 1MB) }
+        if ([math]::Abs($Bytes) -ge 1KB) { return '{0:N2} KB' -f ($Bytes / 1KB) }
+        return "$Bytes B"
     }
-    $startTime = Get-Date
-    $jobs = @()
 
-    foreach ($image in $images) {
-        if (-not $PSCmdlet.ShouldProcess($image.FullName, 'Convert to JXL and delete original')) { continue }
-        # Throttle by polling running-job count; WinPS 5.1 lacks the
-        # -ThrottleLimit parameter available in pwsh's Start-Job.
-        while (@($jobs | Where-Object { $_.State -in 'Running', 'NotStarted' }).Count -ge $ThrottleLimit) {
-            Start-Sleep -Milliseconds 200
+    # Only the parent writes the log, even when several jobs finish together.
+    function Write-ConversionMessage([string]$Message, [switch]$Warning) {
+        $line = '[{0:HH:mm:ss}] [{1:hh\:mm\:ss}] {2}' -f (Get-Date), $timer.Elapsed, $Message
+        if ($writer) { $writer.WriteLine($line) }
+        if ($Warning) { Write-Warning $line } else { Write-Host $line }
+    }
+
+    $root = Get-Item -LiteralPath $Path -ErrorAction Stop
+    if (-not ($root -is [IO.DirectoryInfo])) { throw "Not a directory: $Path" }
+    if (-not $WhatIfPreference) {
+        if (-not (Get-Command magick.exe -ErrorAction SilentlyContinue)) {
+            throw 'ImageMagick is required. Install it and put magick.exe on PATH.'
         }
-        $jobs += Start-Job -ArgumentList $image.FullName -ScriptBlock ${function:Invoke-ImageConversion}
+        $formats = & magick.exe -list format
+        if ($LASTEXITCODE -ne 0 -or -not ($formats -match '^\s*JXL\*?\s+\S+\s+.w')) {
+            throw 'Install an ImageMagick build with JPEG XL write support.'
+        }
     }
 
-    # Drain jobs as they complete rather than Wait-Job on the full array,
-    # so progress updates stream in real time instead of appearing all at once.
-    $completed = 0
-    while ($jobs.Count -gt 0) {
-        $finishedJobs = Wait-Job -Job $jobs -Any
-        $results = Receive-Job -Job $finishedJobs -Wait -AutoRemoveJob
-        $jobs = @($jobs | Where-Object { $finishedJobs.Id -notcontains $_.Id })
-        foreach ($result in $results) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $extensions = @('.jpg', '.jpeg', '.png')
+    if ($IncludeWebP) { $extensions += '.webp' }
+    $images = @(Get-ChildItem -LiteralPath $root.FullName -Recurse -File |
+        Where-Object { $_.Extension -in $extensions })
+    $total = $images.Count
+    $jobs = [Collections.Generic.List[object]]::new()
+    $writer = $null
+    $counts = @{ Converted = 0; Discarded = 0; Skipped = 0; Failed = 0 }
+    $originalBytes = $convertedBytes = $extraBytes = 0L
+    $next = $completed = 0
+    try {
+        if ($Log -and -not $WhatIfPreference) {
+            $logPath = Join-Path $root.FullName ('convert_jpegxl_{0:yyyyMMdd_HHmmss}.log' -f (Get-Date))
+            $writer = [IO.StreamWriter]::new($logPath, $true, [Text.UTF8Encoding]::new($false))
+            $writer.AutoFlush = $true
+        }
+        Write-ConversionMessage "Found $total candidates in $($root.FullName). ThrottleLimit: $ThrottleLimit; IncludeWebP: $IncludeWebP"
+        while ($next -lt $total -or $jobs.Count) {
+            if ($next -lt $total -and $jobs.Count -lt $ThrottleLimit) {
+                $source = $images[$next++].FullName
+                if (-not $PSCmdlet.ShouldProcess($source, 'Replace with JXL only if smaller')) {
+                    $counts.Skipped++
+                    $completed++
+                    continue
+                }
+                if ($ThrottleLimit -gt 1) {
+                    $job = Start-Job -Name $source -ArgumentList $source, $true `
+                        -ScriptBlock ${function:Invoke-ImageConversion} -ErrorAction Stop
+                    $jobs.Add($job)
+                    continue
+                }
+                $result = Invoke-ImageConversion -Source $source -Optimize $true -Confirm:$false
+            }
+            else {
+                # Drain one result as soon as a slot is needed, then refill it.
+                $job = Wait-Job -Job $jobs.ToArray() -Any
+                try {
+                    $result = Receive-Job -Job $job -ErrorAction Stop
+                    if (-not $result) { throw 'Conversion job returned no result.' }
+                }
+                catch {
+                    $result = [pscustomobject]@{ Status = 'Error'; Path = $job.Name; Message = $_.Exception.Message; Published = $false }
+                }
+                finally {
+                    Remove-Job -Job $job -Force -Confirm:$false
+                    [void]$jobs.Remove($job)
+                }
+            }
+
             $completed++
-            $pct = [math]::Round($completed * 100 / $total, 2)
-            $elapsed = (Get-Date) - $startTime
-            if ($result.Status -eq "Success") {
-                Write-Host ("[{0}] Converted [{1}] ({2}/{3}, {4}%) ({5} sec elapsed)" -f (Get-Date), $result.Path, $completed, $total, $pct, [math]::Round($elapsed.TotalSeconds, 2))
+            $status = $result.Status
+            $detail = $result.Message
+            if ($status -eq 'Success') {
+                $status = 'Converted'
+                $originalBytes += $result.OriginalBytes
+                $convertedBytes += $result.OutputBytes
             }
-            elseif ($result.Status -eq "Error") {
-                Write-Warning "Error converting $($result.Path): $($result.Message)"
+            elseif ($status -eq 'Error') {
+                $status = 'Failed'
+                if ($result.Published) { $extraBytes += $result.OutputBytes }
             }
+            if ($status -in 'Converted', 'Discarded') {
+                $change = if ($result.OriginalBytes) {
+                    '{0:+0.0;-0.0;0.0}%' -f (100.0 * ($result.OutputBytes - $result.OriginalBytes) / $result.OriginalBytes)
+                } else { 'n/a' }
+                $detail = '{0} -> {1} ({2})' -f (Format-ImageSize $result.OriginalBytes), (Format-ImageSize $result.OutputBytes), $change
+            }
+            $counts[$status]++
+            Write-ConversionMessage "[$completed/$total] $status $($result.Path) - $detail" -Warning:($status -eq 'Failed')
+            if ($result.PSObject.Properties['Detail']) { Write-Verbose "$($result.Path): $($result.Detail)" }
         }
-        Start-Sleep -Milliseconds 200
+        if ($WhatIfPreference) { return }
+        $saved = $originalBytes - $convertedBytes
+        $reduction = if ($originalBytes) { 100.0 * $saved / $originalBytes } else { 0 }
+        Write-ConversionMessage "Candidates: $total; Converted: $($counts.Converted); Discarded: $($counts.Discarded); Skipped: $($counts.Skipped); Failed: $($counts.Failed)"
+        Write-ConversionMessage ('Original: {0}; Converted: {1}; Reduction: {2:N1}%' -f (Format-ImageSize $originalBytes), (Format-ImageSize $convertedBytes), $reduction)
+        if ($extraBytes) { Write-ConversionMessage "Extra output retained after failure: $(Format-ImageSize $extraBytes)" }
+        Write-ConversionMessage "Space saved: $(Format-ImageSize ($saved - $extraBytes)); Elapsed: $($timer.Elapsed.ToString('hh\:mm\:ss'))"
     }
-
-    $endTime = Get-Date
-    $elapsedTime = $endTime - $startTime
-    Write-Host "The script took $($elapsedTime.TotalSeconds) seconds for $total candidate images."
-}
-
-# Sequential variant kept for systems where background jobs are unavailable
-# or undesirable (e.g., constrained runspaces, CI pipelines, single-core VMs).
-function Convert-JpgToJxl-Sequential {
-    <#
-.SYNOPSIS
-    Converts all jpg images in a directory (recursively) to .jxl using ImageMagick. DELETES ORIGINALS ON SUCCESS.
-.DESCRIPTION
-    Finds all .jpg and .jpeg files recursively from a target directory (default: current), converts each to .jxl using magick.exe,
-    and deletes the original file only on successful conversion.
-    Reports progress and elapsed time. Designed for Windows PowerShell compatibility (v5.1+).
-.PARAMETER Path
-    The directory to search for .jpg/.jpeg images. Default is current directory.
-.EXAMPLE
-    PS C:\> Convert-JpgToJxl-Sequential
-.EXAMPLE
-    PS C:\> Convert-JpgToJxl-Sequential -Path "D:\Photos"
-.NOTES
-    Author: jjw(@thejjw)
-    Last Edit: 2025-06
-    - Compatible with Windows PowerShell and PowerShell Core.
-    - Existing destinations are preserved and the source is skipped.
-    - Requires ImageMagick (magick.exe) in PATH.
-    - Deletes .jpg/.jpeg only on successful conversion.
-#>
-    [CmdletBinding(SupportsShouldProcess)]
-    param(
-        [string]$Path = "."
-    )
-    $images = @(Get-ChildItem -LiteralPath $Path -Filter *.jpg -Recurse -File) + @(Get-ChildItem -LiteralPath $Path -Filter *.jpeg -Recurse -File)
-    $total = $images.Count
-    if ($total -eq 0) {
-        Write-Host "No .jpg or .jpeg files found in $Path"
-        return
+    finally {
+        if ($writer) { $writer.Dispose() }
+        if ($jobs.Count) { Remove-Job -Job $jobs.ToArray() -Force -Confirm:$false }
     }
-    $startTime = Get-Date
-    $i = 0
-    foreach ($image in $images) {
-        if (-not $PSCmdlet.ShouldProcess($image.FullName, 'Convert to JXL and delete original')) { continue }
-        $result = Invoke-ImageConversion -Source $image.FullName -Confirm:$false
-        if ($result.Status -eq 'Error') {
-            Write-Warning "Error converting $($result.Path): $($result.Message)"
-        }
-        $i++
-        $pct = [math]::Round($i * 100 / $total, 2)
-        $elapsed = (Get-Date) - $startTime
-        Write-Host ("[{0}] Processed {1} of {2} images ({3}%) ({4} sec elapsed)" -f (Get-Date), $i, $total, $pct, [math]::Round($elapsed.TotalSeconds, 2))
-    }
-    $endTime = Get-Date
-    $elapsedTime = $endTime - $startTime
-    Write-Host "The script took $($elapsedTime.TotalSeconds) seconds for $total candidate images."
 }
 
 function Convert-JxlToJpg {

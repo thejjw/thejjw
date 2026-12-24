@@ -12,41 +12,116 @@ Describe 'Convert-JpgToJxl' {
             . ([scriptblock]::Create($definition.Extent.Text))
         }
 
+        # Emulate only the native command so file publication and cleanup are real.
         function magick.exe {
-            param($sourceFile, $outputFile)
-            $script:called = $true
             Set-Variable -Scope 1 -Name LASTEXITCODE -Value 0
-            [IO.File]::WriteAllText($outputFile, 'converted')
+            if ($args[0] -eq '-list') { return $script:format }
+            if ($args[0] -eq 'identify') { return $script:frames }
+            $script:called = $true
+            [IO.File]::WriteAllText($args[1], 'jxl')
         }
     }
 
     BeforeEach {
         $script:called = $false
-        $source = Join-Path $TestDrive 'photo[1].jpg'
-        $destination = Join-Path $TestDrive 'photo[1].jxl'
+        $script:format = '   JXL* JXL rw+ JPEG XL'
+        $script:frames = 'WEBP:1'
+        $folder = [IO.Directory]::CreateDirectory((Join-Path $TestDrive ([guid]::NewGuid().ToString()))).FullName
+        $source = Join-Path $folder 'photo[1].jpg'
+        $destination = Join-Path $folder 'photo[1].jxl'
         [IO.File]::WriteAllText($source, 'original')
-        Mock Start-Job {
-            $script:jobResult = & $ScriptBlock @ArgumentList
-            return @()
-        }
+        Mock Write-Host {}
     }
 
-    It 'leaves files untouched under WhatIf' {
-        Convert-JpgToJxl -Path $TestDrive -WhatIf
+    It 'does not start jobs, convert or create logs under WhatIf' {
+        Mock Start-Job { throw 'Unexpected job' }
+        Convert-JpgToJxl -Path $folder -Log -WhatIf
         $script:called | Should -BeFalse
         [IO.File]::ReadAllText($source) | Should -BeExactly 'original'
-        [IO.File]::Exists($destination) | Should -BeFalse
+        [IO.Directory]::GetFiles($folder).Count | Should -Be 1
         Should -Invoke Start-Job -Times 0 -Exactly
     }
 
-    It 'converts a literal filename and preserves wildcard matches' {
-        $neighbor = Join-Path $TestDrive 'photo1.jpg'
+    It 'rejects a read-only JXL delegate before converting anything' {
+        $script:format = '   JXL* JXL r-- JPEG XL'
+        { Convert-JpgToJxl -Path $folder -ThrottleLimit 1 } | Should -Throw '*write support*'
+        [IO.File]::ReadAllText($source) | Should -BeExactly 'original'
+        $script:called | Should -BeFalse
+    }
+
+    It 'converts a literal filename sequentially without touching wildcard matches or logging by default' {
+        $neighbor = Join-Path $folder 'photo1.jpg'
         [IO.File]::WriteAllText($neighbor, 'neighbor')
-        Mock Get-ChildItem {}
-        Mock Get-ChildItem { Get-Item -LiteralPath $source } -ParameterFilter { $Filter -eq '*.jpg' }
-        Convert-JpgToJxl -Path $TestDrive
-        [IO.File]::ReadAllText($destination) | Should -BeExactly 'converted'
+        [IO.File]::WriteAllText((Join-Path $folder 'photo1.jxl'), 'existing')
+        Mock Start-Job { throw 'Unexpected job' }
+        Convert-JpgToJxl -Path $folder -ThrottleLimit 1
+        [IO.File]::ReadAllText($destination) | Should -BeExactly 'jxl'
         [IO.File]::Exists($source) | Should -BeFalse
         [IO.File]::ReadAllText($neighbor) | Should -BeExactly 'neighbor'
+        [IO.Directory]::GetFiles($folder, '*.log').Count | Should -Be 0
+    }
+
+    It 'counts only actual replacements in savings and preserves equal and larger sources' {
+        $sub = [IO.Directory]::CreateDirectory((Join-Path $folder 'nested')).FullName
+        [IO.File]::WriteAllText((Join-Path $sub 'equal.JPEG'), '123')
+        [IO.File]::WriteAllText((Join-Path $sub 'larger.jpg'), '12')
+        [IO.File]::WriteAllText((Join-Path $sub 'bad.png'), 'invalid')
+        [IO.File]::WriteAllText((Join-Path $sub 'ignored.webp'), 'original')
+        Convert-JpgToJxl -Path $folder -ThrottleLimit 1 -Log -WarningAction SilentlyContinue
+        [IO.Directory]::GetFiles($sub, '*.jxl').Count | Should -Be 0
+        [IO.Directory]::GetFiles($sub).Count | Should -Be 4
+        $log = [IO.File]::ReadAllText([IO.Directory]::GetFiles($folder, 'convert_jpegxl_*.log')[0])
+        $log | Should -Match 'Candidates: 4; Converted: 1; Discarded: 2; Skipped: 0; Failed: 1'
+        $log | Should -Match 'Original: 8 B; Converted: 3 B'
+        $log | Should -Match 'Space saved: 5 B'
+    }
+
+    It 'converts static WebP only when requested and leaves animations intact' {
+        $webp = Join-Path $folder 'still.webp'
+        [IO.File]::WriteAllText($webp, 'original')
+        Convert-JpgToJxl -Path $folder -ThrottleLimit 1
+        [IO.File]::Exists($webp) | Should -BeTrue
+        Convert-JpgToJxl -Path $folder -ThrottleLimit 1 -IncludeWebP
+        [IO.File]::ReadAllText((Join-Path $folder 'still.jxl')) | Should -BeExactly 'jxl'
+        [IO.File]::Exists($webp) | Should -BeFalse
+
+        $animated = Join-Path $folder 'animated.webp'
+        [IO.File]::WriteAllText($animated, 'animation')
+        $script:frames = @('WEBP:2', 'WEBP:2')
+        Convert-JpgToJxl -Path $folder -ThrottleLimit 1 -IncludeWebP
+        [IO.File]::ReadAllText($animated) | Should -BeExactly 'animation'
+        [IO.File]::Exists((Join-Path $folder 'animated.jxl')) | Should -BeFalse
+    }
+
+    It 'reports retained output as extra space if deleting the source fails' {
+        Mock Remove-Item { throw 'Access denied' } -ParameterFilter { $LiteralPath -eq $source }
+        Convert-JpgToJxl -Path $folder -ThrottleLimit 1 -Log -WarningAction SilentlyContinue
+        [IO.File]::ReadAllText($source) | Should -BeExactly 'original'
+        [IO.File]::ReadAllText($destination) | Should -BeExactly 'jxl'
+        $log = [IO.File]::ReadAllText([IO.Directory]::GetFiles($folder, '*.log')[0])
+        $log | Should -Match 'Failed: 1'
+        $log | Should -Match 'Space saved: -3 B'
+    }
+
+    It 'applies the same size gate when draining multiple batches of background jobs' {
+        # Finish the newest job first to exercise out-of-order collection.
+        function Start-Job($Name, $ScriptBlock, $ArgumentList) {
+            [pscustomobject]@{ Name = $Name; Result = (& $ScriptBlock @ArgumentList) }
+        }
+        function Wait-Job($Job) { $Job[-1] }
+        function Receive-Job($Job) { $Job.Result }
+        function Remove-Job($Job) {}
+
+        [IO.File]::WriteAllText((Join-Path $folder 'small.jpeg'), 'x')
+        [IO.File]::WriteAllText((Join-Path $folder 'medium.jpg'), '123')
+        [IO.File]::WriteAllText((Join-Path $folder 'large.jpeg'), '12345')
+        Convert-JpgToJxl -Path $folder -ThrottleLimit 2 -Log
+        [IO.File]::ReadAllText($destination) | Should -BeExactly 'jxl'
+        [IO.File]::Exists($source) | Should -BeFalse
+        [IO.File]::ReadAllText((Join-Path $folder 'small.jpeg')) | Should -BeExactly 'x'
+        [IO.File]::ReadAllText((Join-Path $folder 'medium.jpg')) | Should -BeExactly '123'
+        $log = [IO.File]::ReadAllText([IO.Directory]::GetFiles($folder, '*.log')[0])
+        $log | Should -Match 'Candidates: 4; Converted: 2; Discarded: 2; Skipped: 0; Failed: 0'
+        $log | Should -Match 'Space saved: 7 B'
     }
 }
