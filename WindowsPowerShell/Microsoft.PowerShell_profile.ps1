@@ -281,6 +281,7 @@ $_AiToolsInternal = @{
         'Notepad++.Notepad++',
         'Lapce.Lapce',
         'Microsoft.Edit',
+        'alecdotdev.Markpad',
         'Python.PythonInstallManager',
         'cURL.cURL',
         'aria2.aria2',
