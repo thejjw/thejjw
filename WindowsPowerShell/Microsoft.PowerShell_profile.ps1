@@ -6748,7 +6748,7 @@ function Convert-JpgToJxlCjxl {
 .PARAMETER Path
     Local or UNC directory to search. Defaults to the current directory.
 .PARAMETER ThrottleLimit
-    Maximum concurrent jobs (default 4). Use 1 to run without background jobs.
+    Maximum concurrent jobs (default 8). Use 1 to run without background jobs.
 .PARAMETER IncludeWebP
     Also encode static WebP with ImageMagick's default lossy JXL settings.
 .PARAMETER Log
@@ -6762,10 +6762,12 @@ function Convert-JpgToJxlCjxl {
     param(
         [string]$Path = '.',
         [ValidateRange(1, 2147483647)]
-        [int]$ThrottleLimit = 4,
+        [int]$ThrottleLimit = 8,
         [switch]$IncludeWebP,
         [switch]$Log
     )
+    # Splatting alone omits defaults and would use the batch helper's limit of 4.
+    $PSBoundParameters['ThrottleLimit'] = $ThrottleLimit
     Invoke-JxlBatchConversion -Encoder cjxl @PSBoundParameters
 }
 
