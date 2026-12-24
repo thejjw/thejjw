@@ -213,7 +213,10 @@ Use MiniMax MCP server for:
 - Web searches (``web_search``)
 - Image understanding (``understand_image``)
 
-**When using DeepSeek models (deepseek-*):**
+**When using CoralBricks (deepseek-v4.1-flash-value or deepseek-v4.1-flash-abliterated-value):**
+Use native image input. Server-side Web Search is unavailable; use an available MCP search tool or the web-search-ddg or web-search-startpage skill instead.
+
+**When using DeepSeek models through DeepSeek's own API:**
 Use Claude Code's built-in Web Search tool for web searches; DeepSeek supports it natively through its API with costs.
 deepseek-flash natively supports multimodal image understanding (both OpenAI and Anthropic formats). deepseek-v4-pro is text-only; use MiniMax MCP or Z.ai MCP servers if image analysis is required with legacy pro models.
 **When using genuine Anthropic account (Claude Code with native models):**
@@ -11601,6 +11604,124 @@ function claudeds2d {
 #>
     $claudeArgs = $args + '--dangerously-skip-permissions'
     claudeds2 @claudeArgs
+}
+
+function Invoke-CoralBricksClaude {
+    # Shared subscription-only launcher. Match the full switch ourselves so
+    # PowerShell never interprets Claude's -c (--continue) as -CustomKey.
+    param([string]$Model, [System.Collections.Generic.List[object]]$ClaudeArgs, [switch]$SkipPermissions)
+
+    $customKey = $false
+    $i = 0
+    while ($i -lt $ClaudeArgs.Count -and $ClaudeArgs[$i] -ne '--') {
+        if ($ClaudeArgs[$i] -eq '-CustomKey') {
+            $customKey = $true
+            $ClaudeArgs.RemoveAt($i)
+        }
+        else { $i++ }
+    }
+    if ($SkipPermissions) {
+        $ClaudeArgs.Insert($i, '--dangerously-skip-permissions')
+    }
+
+    if ($customKey) {
+        $secret = Read-Host 'CoralBricks subscription key' -AsSecureString
+        if (-not $secret) { return }
+        try {
+            $key = [System.Net.NetworkCredential]::new('', $secret).Password
+        }
+        finally {
+            $secret.Dispose()
+        }
+    }
+    else {
+        $key = $_ProfileHelpers.GetAiApiKey('CORAL_SUBSCRIPTION_KEY')
+    }
+    if ([string]::IsNullOrWhiteSpace($key)) {
+        Write-Host 'Missing CoralBricks subscription key. Use Set-AiApiKeysCS or -CustomKey.' -ForegroundColor Red
+        return
+    }
+
+    $settings = @{
+        ANTHROPIC_BASE_URL                      = 'https://inference.coralbricks.ai'
+        ANTHROPIC_AUTH_TOKEN                    = $key
+        ANTHROPIC_API_KEY                       = $null
+        ANTHROPIC_MODEL                         = $Model
+        ANTHROPIC_SMALL_FAST_MODEL              = $Model
+        ANTHROPIC_DEFAULT_FABLE_MODEL           = $Model
+        ANTHROPIC_DEFAULT_OPUS_MODEL            = $Model
+        ANTHROPIC_DEFAULT_SONNET_MODEL          = $Model
+        ANTHROPIC_DEFAULT_HAIKU_MODEL           = $Model
+        CLAUDE_CODE_SUBAGENT_MODEL              = $Model
+        CLAUDE_CODE_MAX_CONTEXT_TOKENS          = '1048576'
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW         = '786432'
+        CLAUDE_CODE_USE_POWERSHELL_TOOL         = '1'
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
+    }
+    $originalEnvVars = $_ProfileHelpers.SaveProcessEnvVars([string[]]$settings.Keys)
+    try {
+        foreach ($name in $settings.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $settings[$name], 'Process')
+        }
+        Install-GlobalClaudeMd
+        Install-ClaudeGlobalSettings
+        claude @ClaudeArgs
+    }
+    finally {
+        $_ProfileHelpers.RestoreProcessEnvVars($originalEnvVars)
+    }
+}
+
+function claudecb {
+    <#
+.SYNOPSIS
+    Launches Claude Code with deepseek-v4.1-flash-value (CoralBricks subscription only).
+.DESCRIPTION
+    Uses CORAL_SUBSCRIPTION_KEY from Set-AiApiKeysCS. Pass -CustomKey to securely
+    enter a key for this run only. Subscriptions allow one request at a time.
+.EXAMPLE
+    claudecb -CustomKey --resume
+#>
+    Invoke-CoralBricksClaude 'deepseek-v4.1-flash-value' $args
+}
+
+function claudecbd {
+    <#
+.SYNOPSIS
+    Runs deepseek-v4.1-flash-value with permissions skipped (CoralBricks subscription only).
+.DESCRIPTION
+    Uses CORAL_SUBSCRIPTION_KEY from Set-AiApiKeysCS or securely prompts once
+    with -CustomKey. Subscriptions allow one request at a time.
+.EXAMPLE
+    claudecbd -CustomKey "Review this repository"
+#>
+    Invoke-CoralBricksClaude 'deepseek-v4.1-flash-value' $args -SkipPermissions
+}
+
+function claudecba {
+    <#
+.SYNOPSIS
+    Launches Claude Code with deepseek-v4.1-flash-abliterated-value (CoralBricks subscription only).
+.DESCRIPTION
+    Uses CORAL_SUBSCRIPTION_KEY from Set-AiApiKeysCS. Pass -CustomKey to securely
+    enter a key for this run only. Subscriptions allow one request at a time.
+.EXAMPLE
+    claudecba -CustomKey --continue
+#>
+    Invoke-CoralBricksClaude 'deepseek-v4.1-flash-abliterated-value' $args
+}
+
+function claudecbad {
+    <#
+.SYNOPSIS
+    Runs deepseek-v4.1-flash-abliterated-value with permissions skipped (CoralBricks subscription only).
+.DESCRIPTION
+    Uses CORAL_SUBSCRIPTION_KEY from Set-AiApiKeysCS or securely prompts once
+    with -CustomKey. Subscriptions allow one request at a time.
+.EXAMPLE
+    claudecbad -CustomKey --resume
+#>
+    Invoke-CoralBricksClaude 'deepseek-v4.1-flash-abliterated-value' $args -SkipPermissions
 }
 
 function Invoke-RemoteClaudeCodeBase {
