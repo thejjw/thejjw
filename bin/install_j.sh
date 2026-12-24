@@ -108,7 +108,8 @@ _jjw_aikeys_spec() {
     'QWEN_TOKEN_PLAN_API_KEY|BAILIAN_TOKEN_PLAN_API_KEY|Qwen and Bailian aliases' \
     'GEMINI_API_KEY||' \
     'NVIDIA_API_KEY||' \
-    'OPENROUTER_API_KEY||'
+    'OPENROUTER_API_KEY||' \
+    'CORAL_SUBSCRIPTION_KEY||'
 }
 
 # Print the encrypted API-key vault path for the active user.
@@ -1482,7 +1483,10 @@ Use MiniMax MCP server for:
 - Web searches (`web_search`)
 - Image understanding (`understand_image`)
 
-**When using DeepSeek models (deepseek-*):**
+**When using CoralBricks (deepseek-v4.1-flash-value or deepseek-v4.1-flash-abliterated-value):**
+Use native image input. Server-side Web Search is unavailable; use an available MCP search tool or the web-search-ddg or web-search-startpage skill instead.
+
+**When using DeepSeek models through DeepSeek's own API:**
 Use Claude Code's built-in Web Search tool for web searches; DeepSeek supports it natively through its API. Web Search incurs additional model token costs because DeepSeek makes extra LLM API requests to summarize retrieved content.
 deepseek-flash natively supports multimodal image understanding (both OpenAI and Anthropic formats). deepseek-v4-pro is text-only; use MiniMax MCP or Z.ai MCP servers if image analysis is required with legacy pro models.
 **When using genuine Anthropic account (Claude Code with native models):**
@@ -1644,7 +1648,7 @@ fi
 # ---------------------------------------------------------------------------
 # >>> jjw-secrets profile installer >>>
 JJW_SECRETS_MARKER="# >>> jjw-secrets >>>"
-JJW_SECRETS_VERSION_MARKER="# jjw-secrets version 4"
+JJW_SECRETS_VERSION_MARKER="# jjw-secrets version 5"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> jjw-secrets >>>" "# <<< jjw-secrets <<<"
@@ -1959,6 +1963,73 @@ EOF
 
   echo "claudeds: added to $PROFILE"
 fi
+
+# >>> claudecb profile installer >>>
+CLAUDECB_MARKER="# >>> claudecb >>>"
+if $FORCE_REINSTALL; then
+  remove_profile_section "$PROFILE" "$CLAUDECB_MARKER" "# <<< claudecb <<<"
+fi
+
+if grep -qxF "$CLAUDECB_MARKER" "$PROFILE" 2>/dev/null; then
+  echo "claudecb: already in $PROFILE -- skipping"
+else
+  cat >> "$PROFILE" << 'CLAUDECB_EOF'
+
+# >>> claudecb >>>
+# CoralBricks subscription only (one request at a time). Use cloakj to store
+# CORAL_SUBSCRIPTION_KEY, or --custom-key (-CustomKey) for a hidden one-time prompt.
+# Scope tracing, unlocked credentials and model overrides to this launch.
+_jjw_claudecb() (
+  set +x
+  local model="$1" key custom=false options=true arg
+  shift
+  # Rotate the original arguments once, preserving literal arguments after --.
+  for arg in "$@"; do
+    shift
+    if $options; then
+      case "$arg" in
+        --custom-key|-CustomKey) custom=true; continue ;;
+        --) options=false ;;
+      esac
+    fi
+    set -- "$@" "$arg"
+  done
+
+  if $custom; then
+    key="$(_jjw_read_hidden 'Enter CORAL_SUBSCRIPTION_KEY for this session: ')" || return 1
+  else
+    _jjw_prepare_secret "${CORAL_SUBSCRIPTION_KEY:-}" || return 1
+    key="${CORAL_SUBSCRIPTION_KEY:-}"
+  fi
+  if [[ -z "${key//[[:space:]]/}" ]]; then
+    echo 'claudecb: missing subscription key; run cloakj or use --custom-key' >&2
+    return 1
+  fi
+
+  unset ANTHROPIC_API_KEY
+  export ANTHROPIC_BASE_URL=https://inference.coralbricks.ai ANTHROPIC_AUTH_TOKEN="$key"
+  export ANTHROPIC_MODEL="$model" ANTHROPIC_SMALL_FAST_MODEL="$model"
+  export ANTHROPIC_DEFAULT_FABLE_MODEL="$model" ANTHROPIC_DEFAULT_OPUS_MODEL="$model"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="$model" ANTHROPIC_DEFAULT_HAIKU_MODEL="$model"
+  export CLAUDE_CODE_SUBAGENT_MODEL="$model" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+  export CLAUDE_CODE_MAX_CONTEXT_TOKENS=1048576 CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432
+  claude "$@"
+)
+
+# Launch CoralBricks subscription Flash Value.
+claudecb() { _jjw_claudecb deepseek-v4.1-flash-value "$@"; }
+# Launch subscription Flash Value without permission prompts.
+claudecbd() { claudecb --dangerously-skip-permissions "$@"; }
+# Launch CoralBricks subscription Flash Abliterated Value.
+claudecba() { _jjw_claudecb deepseek-v4.1-flash-abliterated-value "$@"; }
+# Launch subscription Flash Abliterated Value without permission prompts.
+claudecbad() { claudecba --dangerously-skip-permissions "$@"; }
+# <<< claudecb <<<
+CLAUDECB_EOF
+
+  echo "claudecb: added to $PROFILE"
+fi
+# <<< claudecb profile installer <<<
 
 # ---------------------------------------------------------------------------
 # claudek / claudekd - Kimi Claude Code functions

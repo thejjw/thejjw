@@ -58,7 +58,7 @@ load_installer_functions() {
 clear_managed_environment() {
   unset DEEPSEEK_API_KEY ZAI_API_KEY MINIMAX_CODE_API_KEY KIMI_CODE_PLAN_API_KEY
   unset QWEN_TOKEN_PLAN_API_KEY BAILIAN_TOKEN_PLAN_API_KEY
-  unset GEMINI_API_KEY NVIDIA_API_KEY OPENROUTER_API_KEY
+  unset GEMINI_API_KEY NVIDIA_API_KEY OPENROUTER_API_KEY CORAL_SUBSCRIPTION_KEY
 }
 
 # Create one disposable HOME/XDG setup and reset fake command state.
@@ -74,7 +74,7 @@ new_case() {
   : > "$PROMPT_LOG"
   unset FAKE_AGE_FAIL_DECRYPT FAKE_AGE_FAIL_ENCRYPT
   unset PROMPT_DEEPSEEK PROMPT_ZAI PROMPT_MINIMAX PROMPT_KIMI
-  unset PROMPT_QWEN PROMPT_GEMINI PROMPT_NVIDIA PROMPT_OPENROUTER
+  unset PROMPT_QWEN PROMPT_GEMINI PROMPT_NVIDIA PROMPT_OPENROUTER PROMPT_CORAL
   clear_managed_environment
 }
 
@@ -113,6 +113,7 @@ _jjw_read_hidden() {
     *GEMINI_API_KEY*) printf '%s' "${PROMPT_GEMINI:-}" ;;
     *NVIDIA_API_KEY*) printf '%s' "${PROMPT_NVIDIA:-}" ;;
     *OPENROUTER_API_KEY*) printf '%s' "${PROMPT_OPENROUTER:-}" ;;
+    *CORAL_SUBSCRIPTION_KEY*) printf '%s' "${PROMPT_CORAL:-}" ;;
     *) fail "unexpected prompt: $prompt" ;;
   esac
 }
@@ -171,12 +172,13 @@ test_metadata() {
   local expected name runtime count
   new_case metadata
   expected=$'DEEPSEEK_API_KEY||\nZAI_API_KEY||\nMINIMAX_CODE_API_KEY||\nKIMI_CODE_PLAN_API_KEY||\nQWEN_TOKEN_PLAN_API_KEY|BAILIAN_TOKEN_PLAN_API_KEY|Qwen and Bailian aliases\nGEMINI_API_KEY||\nNVIDIA_API_KEY||\nOPENROUTER_API_KEY||'
+  expected+=$'\nCORAL_SUBSCRIPTION_KEY||'
   assert_eq 'JJW-AIKEYS-V1' "$(_jjw_aikeys_header)" 'vault header'
   assert_eq "$expected" "$(_jjw_aikeys_spec)" 'key specification'
 
   for name in DEEPSEEK_API_KEY ZAI_API_KEY MINIMAX_CODE_API_KEY KIMI_CODE_PLAN_API_KEY \
     QWEN_TOKEN_PLAN_API_KEY BAILIAN_TOKEN_PLAN_API_KEY GEMINI_API_KEY \
-    NVIDIA_API_KEY OPENROUTER_API_KEY; do
+    NVIDIA_API_KEY OPENROUTER_API_KEY CORAL_SUBSCRIPTION_KEY; do
     _jjw_aikeys_name_allowed "$name" || fail "allowlisted name rejected: $name"
   done
   assert_fails _jjw_aikeys_name_allowed NOT_ALLOWED
@@ -188,7 +190,7 @@ test_metadata() {
   ' "$INSTALLER")"
   for name in DEEPSEEK_API_KEY ZAI_API_KEY MINIMAX_CODE_API_KEY KIMI_CODE_PLAN_API_KEY \
     QWEN_TOKEN_PLAN_API_KEY BAILIAN_TOKEN_PLAN_API_KEY GEMINI_API_KEY \
-    NVIDIA_API_KEY OPENROUTER_API_KEY; do
+    NVIDIA_API_KEY OPENROUTER_API_KEY CORAL_SUBSCRIPTION_KEY; do
     count="$(grep -oF "$name" <<< "$runtime" | wc -l | tr -d ' ')"
     assert_eq 1 "$count" "$name should be declared only in the vault specification"
   done
@@ -224,7 +226,8 @@ test_initial_creation() {
     'Enter QWEN_TOKEN_PLAN_API_KEY (blank skips): ' \
     'Enter GEMINI_API_KEY (blank skips): ' \
     'Enter NVIDIA_API_KEY (blank skips): ' \
-    'Enter OPENROUTER_API_KEY (blank skips): ' > "$expected_prompts"
+    'Enter OPENROUTER_API_KEY (blank skips): ' \
+    'Enter CORAL_SUBSCRIPTION_KEY (blank skips): ' > "$expected_prompts"
   cmp -s "$expected_prompts" "$PROMPT_LOG" || fail 'initial prompts changed'
   output="$(command cat "${CASE_ROOT}/stdout")"
   assert_eq "cloakj: stored and loaded 9 API key(s) in $file" "$output" 'creation status'
@@ -249,7 +252,8 @@ test_missing_only_update() {
     'Enter KIMI_CODE_PLAN_API_KEY (blank skips): ' \
     'Enter GEMINI_API_KEY (blank skips): ' \
     'Enter NVIDIA_API_KEY (blank skips): ' \
-    'Enter OPENROUTER_API_KEY (blank skips): ' > "$expected_prompts"
+    'Enter OPENROUTER_API_KEY (blank skips): ' \
+    'Enter CORAL_SUBSCRIPTION_KEY (blank skips): ' > "$expected_prompts"
   cmp -s "$expected_prompts" "$PROMPT_LOG" || fail 'missing-only prompts changed'
 
   : > "$FAKE_AGE_LOG"
@@ -273,7 +277,7 @@ test_forced_update() {
   cloakj --force > "${CASE_ROOT}/stdout"
   grep -Fqx 'DEEPSEEK_API_KEY=new-deep' "$file" || fail 'forced replacement was not stored'
   grep -Fqx 'ZAI_API_KEY=old-zai' "$file" || fail 'blank force prompt did not preserve value'
-  assert_eq 8 "$(wc -l < "$PROMPT_LOG" | tr -d ' ')" 'forced prompt count'
+  assert_eq 9 "$(wc -l < "$PROMPT_LOG" | tr -d ' ')" 'forced prompt count'
   expected_prompts="${CASE_ROOT}/expected-force-prompts"
   printf '%s\n' \
     'Enter DEEPSEEK_API_KEY (blank keeps stored value): ' \
@@ -283,7 +287,8 @@ test_forced_update() {
     'Enter QWEN_TOKEN_PLAN_API_KEY (blank keeps stored value): ' \
     'Enter GEMINI_API_KEY (blank keeps stored value): ' \
     'Enter NVIDIA_API_KEY (blank keeps stored value): ' \
-    'Enter OPENROUTER_API_KEY (blank keeps stored value): ' > "$expected_prompts"
+    'Enter OPENROUTER_API_KEY (blank keeps stored value): ' \
+    'Enter CORAL_SUBSCRIPTION_KEY (blank skips): ' > "$expected_prompts"
   cmp -s "$expected_prompts" "$PROMPT_LOG" || fail 'forced prompts changed'
 
   unset PROMPT_DEEPSEEK
@@ -409,7 +414,7 @@ test_secret_precedence() {
   assert_fails _jjw_secret z ''
 }
 
-# Verify v3 block replacement and generated Bash/zsh syntax.
+# Verify v4 block replacement and generated Bash/zsh syntax.
 test_profile_upgrade() {
   local profile installer_section
   new_case profile
@@ -417,7 +422,7 @@ test_profile_upgrade() {
   printf '%s\n' \
     before \
     '# >>> jjw-secrets >>>' \
-    '# jjw-secrets version 3' \
+    '# jjw-secrets version 4' \
     old-body \
     '# <<< jjw-secrets <<<' \
     after > "$profile"
@@ -432,8 +437,8 @@ test_profile_upgrade() {
   ' "$INSTALLER")"
   eval "$installer_section" > "${CASE_ROOT}/stdout"
 
-  grep -Fqx '# jjw-secrets version 4' "$profile" || fail 'version 4 marker missing'
-  ! grep -Fq '# jjw-secrets version 3' "$profile" || fail 'version 3 block remained'
+  grep -Fqx '# jjw-secrets version 5' "$profile" || fail 'version 5 marker missing'
+  ! grep -Fq '# jjw-secrets version 4' "$profile" || fail 'version 4 block remained'
   grep -Fqx before "$profile" || fail 'content before upgraded block was lost'
   grep -Fqx after "$profile" || fail 'content after upgraded block was lost'
   grep -Fq '_jjw_aikeys_spec ()' "$profile" || fail 'metadata helper was not emitted'
@@ -443,6 +448,54 @@ test_profile_upgrade() {
   else
     echo 'skip: zsh is unavailable; generated zsh syntax was not checked' >&2
   fi
+}
+
+# Exercise the installed functions without running the bootstrap or calling the API.
+test_coralbricks() {
+  new_case coral
+  local PROFILE="$HOME/profile" installer_section rc
+  # Read by the installer section below.
+  # shellcheck disable=SC2034
+  local FORCE_REINSTALL=false
+  installer_section="$(sed -n '/^# >>> claudecb profile installer >>>$/,/^# <<< claudecb profile installer <<<$/p' "$INSTALLER")"
+  eval "$installer_section" > "$CASE_ROOT/install"
+  eval "$installer_section" >> "$CASE_ROOT/install"
+  assert_eq 1 "$(grep -c '^# >>> claudecb >>>' "$PROFILE")" 'duplicate launcher block'
+  # shellcheck source=/dev/null
+  source "$PROFILE"
+  export ANTHROPIC_API_KEY=other ANTHROPIC_AUTH_TOKEN=original ANTHROPIC_MODEL=previous
+  # Called by the generated launchers, never by the test directly.
+  # shellcheck disable=SC2329
+  claude() {
+    [[ ! ${ANTHROPIC_API_KEY+x} && $ANTHROPIC_BASE_URL == https://inference.coralbricks.ai ]] || return 2
+    [[ $ANTHROPIC_SMALL_FAST_MODEL == "$ANTHROPIC_MODEL" && $CLAUDE_CODE_SUBAGENT_MODEL == "$ANTHROPIC_MODEL" ]] || return 3
+    [[ $ANTHROPIC_DEFAULT_FABLE_MODEL == "$ANTHROPIC_MODEL" && $ANTHROPIC_DEFAULT_OPUS_MODEL == "$ANTHROPIC_MODEL" ]] || return 4
+    [[ $ANTHROPIC_DEFAULT_SONNET_MODEL == "$ANTHROPIC_MODEL" && $ANTHROPIC_DEFAULT_HAIKU_MODEL == "$ANTHROPIC_MODEL" ]] || return 5
+    [[ $CLAUDE_CODE_MAX_CONTEXT_TOKENS == 1048576 && $CLAUDE_CODE_AUTO_COMPACT_WINDOW == 786432 ]] || return 6
+    printf '%s\n' "$ANTHROPIC_MODEL" "$ANTHROPIC_AUTH_TOKEN" "$@" > "$CASE_ROOT/launch"
+    return "${CLAUDE_RC:-0}"
+  }
+  assert_fails claudecb
+  export PROMPT_CORAL=stored
+  cloakj > "$CASE_ROOT/setup"
+  unset CORAL_SUBSCRIPTION_KEY
+  claudecb > "$CASE_ROOT/unlock"
+  assert_eq $'deepseek-v4.1-flash-value\nstored' "$(cat "$CASE_ROOT/launch")" 'vault launch'
+  export CORAL_SUBSCRIPTION_KEY=session PROMPT_CORAL=temporary
+  claudecbd -c -p 'two words'
+  assert_eq $'deepseek-v4.1-flash-value\nsession\n--dangerously-skip-permissions\n-c\n-p\ntwo words' "$(cat "$CASE_ROOT/launch")" 'session launch'
+  claudecba -CustomKey --resume
+  assert_eq $'deepseek-v4.1-flash-abliterated-value\ntemporary\n--resume' "$(cat "$CASE_ROOT/launch")" 'one-time prompt'
+  rc=0
+  CLAUDE_RC=17 claudecbad --custom-key -- --custom-key || rc=$?
+  assert_eq 17 "$rc" 'Claude exit status'
+  assert_eq $'deepseek-v4.1-flash-abliterated-value\ntemporary\n--dangerously-skip-permissions\n--\n--custom-key' "$(cat "$CASE_ROOT/launch")" 'literal arguments'
+  unset PROMPT_CORAL
+  assert_fails claudecb --custom-key
+  assert_eq session "$CORAL_SUBSCRIPTION_KEY" 'session credential'
+  assert_eq 'other original previous' "$ANTHROPIC_API_KEY $ANTHROPIC_AUTH_TOKEN $ANTHROPIC_MODEL" 'caller environment'
+  uncloakj > "$CASE_ROOT/reload"
+  assert_eq stored "$CORAL_SUBSCRIPTION_KEY" 'vault credential'
 }
 
 run_test 'public command behavior is stable' test_public_interface
@@ -455,6 +508,7 @@ run_test 'permissions and symlinks are rejected' test_path_security
 run_test 'failed encryption is atomic' test_atomic_failure
 run_test 'unlock behavior is stable' test_unlock_behavior
 run_test 'secret precedence is stable' test_secret_precedence
-run_test 'version 3 profiles upgrade to version 4' test_profile_upgrade
+run_test 'version 4 profiles upgrade to version 5' test_profile_upgrade
+run_test 'CoralBricks subscription launchers isolate credentials and routing' test_coralbricks
 
 printf 'passed: %d tests\n' "$TEST_COUNT"
