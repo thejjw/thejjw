@@ -2899,7 +2899,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap', 'zstd', 'pi')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'aria2-next', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap', 'zstd', 'pi')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -3068,6 +3068,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-RipgrepReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-BatReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-Aria2ReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
+                (Get-Aria2NextReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-JqReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-ShellCheckReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
                 (Get-LynxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
@@ -3403,6 +3404,15 @@ Describe 'Prepare-PcRecovery.ps1' {
                         $script:Sidecars[$artifactFile] = $artifact.Sidecar
                     }
                 }
+                $nextDir = Join-Path $root 'content\04-etc\aria2-next'
+                New-Item -ItemType Directory -Path $nextDir -Force | Out-Null
+                foreach ($build in $script:Aria2NextBuilds) {
+                    $path = Join-Path $nextDir $build.FileName
+                    Set-Content -LiteralPath $path -Value $build.FileName -NoNewline
+                    $script:VerifiedHashes[$path] = $build.Hash
+                    $script:Sidecars[$path] = $script:FileAria2NextSums
+                }
+                Set-Content -LiteralPath (Join-Path $nextDir $script:FileAria2NextSums) -Value 'sums'
                 $lfDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirLlamaFile
                 New-Item -ItemType Directory -Path $lfDir -Force | Out-Null
                 foreach ($row in @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })) {
@@ -3622,7 +3632,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $nmapText | Should -Match 'nmap\.org/dist/sigs/nmap-7\.993-setup\.exe\.digest\.txt'
             $nmapText.Contains('..\..\README.txt') | Should -BeTrue
             $contentText = [IO.File]::ReadAllText((Join-Path (Join-Path $root 'content') 'README.txt'))
-            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+jq\\,\s+shellcheck\\,\s+lynx\\,\s+cmatrix\\,\s+bwrap\\,\s+zstd\\,\s+mtr\\,\s+nmap\\,\s+testssl\\\.'
+            $contentText | Should -Match 'libarchive\\,\s+vcredist\\,\s+curl\\,\s+busybox\\,\s+edit\\,\s+tmux\\,\s+btop\\,\s+eza\\,\s+ripgrep\\,\s+bat\\,\s+aria2\\,\s+aria2-next\\,\s+jq\\,\s+shellcheck\\,\s+lynx\\,\s+cmatrix\\,\s+bwrap\\,\s+zstd\\,\s+mtr\\,\s+nmap\\,\s+testssl\\\.'
             $contentText.Contains('04-etc\curl\' + $script:FileCurlWinX64) | Should -BeTrue
             $contentText.Contains('04-etc\curl\' + $script:FileCurlLinuxArm64) | Should -BeTrue
             $contentText.Contains('04-etc\busybox\' + $script:FileBusyboxLinuxX64) | Should -BeTrue
@@ -3684,6 +3694,17 @@ Describe 'Prepare-PcRecovery.ps1' {
             $aria2Text.Contains($script:FileAria2Windows) | Should -BeTrue
             $aria2Text.Contains($script:Aria2LinuxX64Sha256) | Should -BeTrue
             $rootText | Should -Match 'DOWNLOAD UTILITY \(ARIA2\)'
+            $rootText | Should -Match '04-etc\\aria2-next\\'
+            $nextText = [IO.File]::ReadAllText((Join-Path $root 'content\04-etc\aria2-next\README.txt'))
+            $nextText | Should -Match 'glibc 2\.35'
+            foreach ($suffix in 'windows-x86_64.exe', 'windows-arm64.exe', 'linux-x86_64', 'linux-aarch64') {
+                $contentText.Contains('04-etc\aria2-next\aria2-next-3.1.5-' + $suffix) | Should -BeTrue
+            }
+            $contentText.Contains('aria2-next-3.1.5-checksums.sha256') | Should -BeTrue
+            foreach ($build in $script:Aria2NextBuilds) {
+                $nextText.Contains($build.FileName) | Should -BeTrue
+                $nextText.Contains($build.Hash) | Should -BeTrue
+            }
             $contentText.Contains('04-etc\jq\' + $script:FileJqWindows) | Should -BeTrue
             $contentText.Contains('04-etc\jq\' + $script:FileJqLinuxX64) | Should -BeTrue
             $contentText.Contains($script:FileJqSums) | Should -BeTrue

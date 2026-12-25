@@ -38,7 +38,9 @@
     bat for Windows x64 (MSVC ZIP) and Linux x86-64 (static musl tar.gz).
     content\04-etc\aria2\ carries aria2 1.37.0: the official Windows x64 ZIP
     and the static Linux x86-64 musl build from thejjw/aria2-static
-    (upstream publishes no Linux binary). content\04-etc\jq\ carries jq 1.8.2
+    (upstream publishes no Linux binary). content\04-etc\aria2-next\ carries
+    AnInsomniacy/aria2-next for Windows and Linux (x64 and ARM64) with
+    the release SHA-256 list. content\04-etc\jq\ carries jq 1.8.2
     official Windows and static Linux binaries with the release
     sha256sum.txt sidecar; content\04-etc\shellcheck\ carries ShellCheck
     0.12.0 official Windows ZIP and static Linux tar.gz; content\04-etc\lynx\
@@ -484,6 +486,22 @@ $script:Aria2LinuxBuildUrlBase = 'https://github.com/thejjw/aria2-static/release
 $script:Aria2LinuxBuildReleasesUrl = 'https://github.com/thejjw/aria2-static/releases/tag/' + $script:Aria2LinuxBuildTag
 $script:FileAria2LinuxX64 = 'aria2-' + $script:Aria2Version + '-x86_64-linux-musl.tar.gz'
 $script:Aria2LinuxX64Sha256 = 'c1f143fe3b933e97bef39d3748646f4b8276e2c308a1fd5d08d54cbdc3277d0f'
+
+# aria2-next ships loose executables. Pins match both the release checksum
+# list and GitHub asset digests. Keep the original aria2 archives separately.
+$script:DirAria2Next = 'aria2-next'
+$script:Aria2NextVersion = '3.1.5'
+$script:Aria2NextReleased = '2026-12-15'
+$script:Aria2NextUrlBase = 'https://github.com/AnInsomniacy/aria2-next/releases/download/v' + $script:Aria2NextVersion + '/'
+$script:Aria2NextReleasesUrl = 'https://github.com/AnInsomniacy/aria2-next/releases/tag/v' + $script:Aria2NextVersion
+$script:Aria2NextPrefix = 'aria2-next-' + $script:Aria2NextVersion + '-'
+$script:FileAria2NextSums = $script:Aria2NextPrefix + 'checksums.sha256'
+$script:Aria2NextBuilds = @(
+    @{ Platform = 'Windows x64'; FileName = $script:Aria2NextPrefix + 'windows-x86_64.exe'; Size = '18,385,920 bytes'; Hash = 'd75ad2c0df54f55bfbbac368b891328e4d5cedafce2b7f78ce58663474b5b9ca' }
+    @{ Platform = 'Windows ARM64'; FileName = $script:Aria2NextPrefix + 'windows-arm64.exe'; Size = '16,199,168 bytes'; Hash = 'b76095d5485cfde81c761dc1acbc75018d97172b35a8f545a705a39294d6366a' }
+    @{ Platform = 'Linux x64'; FileName = $script:Aria2NextPrefix + 'linux-x86_64'; Size = '19,248,656 bytes'; Hash = '628dc97a0b467e108050e8a454b88ec9e94014605bbc1145a458a9a2de64f119' }
+    @{ Platform = 'Linux ARM64'; FileName = $script:Aria2NextPrefix + 'linux-aarch64'; Size = '18,295,512 bytes'; Hash = '726910b2a0d40579e47bbdfb3223d29d2d64c15c0f41fa6cd1eca28eaa779416' }
+)
 # jq: official Windows x64 and static Linux x86_64 executables plus the
 # release's shared sha256sum.txt sidecar. No archives to extract.
 $script:DirJq = 'jq'
@@ -883,6 +901,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
         'aria2' {
             [pscustomobject]@{ Package = 'aria2 (download utility)'; Version = $script:Aria2Version; Released = $script:Aria2Released; Source = ($script:Aria2ReleasesUrl + ' (Windows; upstream) and ' + $script:Aria2LinuxBuildReleasesUrl + ' (Linux static musl build; thejjw/aria2-static)'); Trust = 'first-download SHA-256 pin matching aria2.org for Windows, plus GitHub asset digest for the thejjw Linux static build; see INTEGRITY'; Note = 'Official Windows x64 ZIP is upstream''s only x86 binary and uses native Windows TLS/system certificate validation (no CA bundle needed; TLSv1.3 does not work). Upstream publishes no Linux binary, so Linux uses the static musl thejjw/aria2-static v1.37.0 build linked with OpenSSL 3.5.10, libssh2, c-ares, sqlite3, expat, and zlib, with ca-certificates.crt and licenses included. A patch makes a missing OpenSSL legacy provider non-fatal, so RC4-based BitTorrent MSE is unavailable; prefer a distro package for HTTPS when available.' }
         }
+        'aria2-next' {
+            [pscustomobject]@{ Package = 'aria2-next'; Version = $script:Aria2NextVersion; Released = $script:Aria2NextReleased; Source = $script:Aria2NextReleasesUrl; Trust = 'Release SHA-256 list and GitHub asset digests; see INTEGRITY'; Note = 'Separate from aria2. Linux requires glibc 2.35 or newer.' }
+        }
         'jq' {
             [pscustomobject]@{ Package = 'jq'; Version = $script:JqVersion; Released = $script:JqReleased; Source = $script:JqReleasesUrl; Trust = 'release sha256sum.txt sidecar (saved beside the binaries) plus GitHub asset digest; see INTEGRITY'; Note = 'Official Windows x64 and static Linux x86_64 executables; no extraction; both unsigned.' }
         }
@@ -1079,7 +1100,8 @@ STRUCTURE
                         Linux x64), eza\ (Windows and static Linux x64),
                         ripgrep\ (Windows and static Linux x64), bat\ (Windows
                         and static Linux x64), aria2\ (download utility for
-                        Windows and static Linux x64), jq\ (JSON processor),
+                        Windows and static Linux x64), aria2-next\ (Windows
+                        and Linux x64 and ARM64), jq\ (JSON processor),
                         shellcheck\ (shell linter), lynx\ (static text
                         browser), cmatrix\ (static terminal animation), bwrap\
                         (static sandbox helper), zstd\ (compressor for Windows
@@ -1254,6 +1276,11 @@ DOWNLOAD UTILITY (ARIA2)
   (RC4 BitTorrent MSE unavailable). Prefer a distro aria2 package for HTTPS
   when available. The topic README has the commands and integrity notes.
 
+ARIA2-NEXT
+  content\04-etc\aria2-next\ carries separate Windows and Linux executables
+  for x64 and ARM64 from AnInsomniacy/aria2-next. Linux needs glibc 2.35
+  or newer. On older x64 rescue systems use the static build in aria2\.
+
 JSON PROCESSOR (JQ)
   content\04-etc\jq\ carries official jq 1.8.2 Windows x64 and static Linux
   x64 executables with the release's sha256sum.txt sidecar. Run jq.exe or
@@ -1331,7 +1358,7 @@ FOLDERS
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  pi\, python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
                  winscp\, libarchive\, vcredist\, curl\, busybox\,
-                 edit\, tmux\, btop\, eza\, ripgrep\, bat\, aria2\, jq\,
+                 edit\, tmux\, btop\, eza\, ripgrep\, bat\, aria2\, aria2-next\, jq\,
                  shellcheck\, lynx\, cmatrix\, bwrap\, zstd\, mtr\, nmap\,
                  testssl\.
 
@@ -2631,6 +2658,34 @@ INTEGRITY
   Linux static build page: AZBUILDURL
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('AZWINFILE', $script:FileAria2Windows).Replace('AZLNFILE', $script:FileAria2LinuxX64).Replace('AZWINHASH', $script:Aria2WindowsSha256).Replace('AZLNHASH', $script:Aria2LinuxX64Sha256).Replace('AZVERSION', $script:Aria2Version).Replace('AZRELEASEURL', $script:Aria2ReleasesUrl).Replace('AZBUILDURL', $script:Aria2LinuxBuildReleasesUrl) -Meta (Get-TopicReadmeMeta -Topic 'aria2') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Generate the offline platform guide and reference hashes from the same pins.
+function Get-Aria2NextReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $files = foreach ($build in $script:Aria2NextBuilds) {
+        "  $($build.Platform): $($build.FileName) ($($build.Size))`r`n    SHA-256: $($build.Hash)"
+    }
+    $text = @"
+ARIA2-NEXT - DOWNLOAD UTILITY (WINDOWS AND LINUX)
+=================================================
+{HEADER}
+
+USAGE
+  Choose the executable for your OS and CPU below. No extraction is needed.
+  On Linux, copy it to a writable filesystem that allows execution and set
+  the executable bit. For x64 systems without glibc 2.35 or newer, use the
+  static aria2 archive in ..\aria2\ instead.
+
+INTEGRITY
+$($files -join "`r`n")
+
+  Compare the SHA-256 of the executable you use with the pin above.
+  The release list ($script:FileAria2NextSums), when available,
+  also lists platforms not included on this USB. The pins match that list
+  and the GitHub asset digests; these are not cryptographic signatures.
+"@
+    return Add-TopicReadmeHeader -Text $text -Meta (Get-TopicReadmeMeta -Topic 'aria2-next') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline jq sheet for content\04-etc\jq\: official Windows and static Linux
@@ -5662,6 +5717,20 @@ function Get-RecoveryCatalog {
     $scCheck = 'GitHub release asset digest (stunnel/static-curl ' + $script:StaticCurlTag + '), a platform digest and not a publisher-signed checksum; the release publishes no separate checksum file, and its notes and the SHA256SUMS inside each archive list the binary hashes. A tag with an -N suffix marks a rebuild that supersedes the plain tag: re-pin to the newest tag. Download '
     $scHand = ' into content\04-etc\' + $script:DirCurl + '\ by hand; the next run verifies it against the pinned hash and skips it.'
     @(
+        foreach ($build in $script:Aria2NextBuilds) {
+            $url = $script:Aria2NextUrlBase + $build.FileName
+            [pscustomobject]@{
+                Name = "aria2-next $script:Aria2NextVersion $($build.Platform)"
+                Category = '04-etc\aria2-next'; FileName = $build.FileName; Url = $url; AlternateUrl = ''
+                Hash = $build.Hash; HashKind = 'Pinned'; SidecarName = $script:FileAria2NextSums
+                SidecarUrl = $script:Aria2NextUrlBase + $script:FileAria2NextSums
+                ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''
+                About = "AnInsomniacy/aria2-next download utility for $($build.Platform); single executable, no extraction."
+                Released = "Version $script:Aria2NextVersion (GitHub release published $script:Aria2NextReleased)."
+                SizeNote = $build.Size
+                Check = "The release list $script:FileAria2NextSums and GitHub asset digest match this SHA-256. Download $url into content\04-etc\aria2-next\ by hand; the next run verifies it against the pinned hash and skips it."
+            }
+        }
         # jq: official Windows x64 and static Linux x86_64 executables with
         # the shared sha256sum.txt sidecar saved under a versioned name.
         [pscustomobject]@{ Name = ('jq ' + $script:JqVersion + ' Windows x64'); Category = '04-etc\jq'; FileName = $script:FileJqWindows; Url = ($script:JqUrlBase + $script:FileJqWindows); AlternateUrl = ''; Hash = $script:JqWindowsSha256; SidecarUrl = $script:JqSumsUrl; SidecarName = $script:FileJqSums; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'jq 1.8.2 command-line JSON processor for Windows x64: one official unsigned jq-windows-amd64.exe, no installer; filter and transform JSON from files or pipes; MIT license.'; Released = 'Version 1.8.2, June 2026 (GitHub release published 2026-06-20; 1,035,264 bytes; unsigned).'; SizeNote = 'About 1.0 MB (1,035,264 bytes).'; Check = ('Official jq-1.8.2 sha256sum.txt sidecar (saved as ' + $script:FileJqSums + ') lists this hash and it matches the GitHub asset digest. The executable is unsigned. Download ' + $script:JqUrlBase + $script:FileJqWindows + ' into content\04-etc\jq\ by hand; the next run verifies it against the pinned hash and skips it.') },
@@ -7778,6 +7847,7 @@ function Write-PlanTable {
     Write-Detail "ripgrep $($script:RipgrepVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (with .sha256 sidecars)."
     Write-Detail "bat $($script:BatVersion): Windows x64 MSVC ZIP and static Linux x64 musl tarball under 04-etc (no installer)."
     Write-Detail "aria2 $($script:Aria2Version): official Windows x64 ZIP (native Windows TLS, no CA bundle; TLSv1.3 unsupported) and static Linux x64 musl tarball from thejjw/aria2-static (OpenSSL 3.5.10; legacy provider patch means RC4 BitTorrent MSE unavailable; includes ca-certificates.crt) under 04-etc."
+    Write-Detail "aria2-next ${script:Aria2NextVersion}: Windows and Linux x64 and ARM64 executables with shared SHA-256 list under 04-etc\aria2-next."
     Write-Detail "jq $($script:JqVersion): official Windows x64 and static Linux x64 executables with sha256sum.txt sidecar under 04-etc."
     Write-Detail "ShellCheck $($script:ShellCheckVersion): official Windows x64 ZIP and static Linux x64 tar.gz under 04-etc."
     Write-Detail "lynx $($script:LynxVersion): static Linux x64 musl tarball from thejjw/lynx-static under 04-etc (upstream 2.9.3 source only; includes lynx.cfg and run-lynx wrapper; raw binary needs -cfg or LYNX_CFG)."
@@ -8140,6 +8210,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBat)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirAria2)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirAria2Next)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirJq)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirShellCheck)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLynx)
@@ -8172,6 +8243,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirRipgrep) $script:FileReadme) -Text (Get-RipgrepReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirBat) $script:FileReadme) -Text (Get-BatReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirAria2) $script:FileReadme) -Text (Get-Aria2ReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirAria2Next) $script:FileReadme) -Text (Get-Aria2NextReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirJq) $script:FileReadme) -Text (Get-JqReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirShellCheck) $script:FileReadme) -Text (Get-ShellCheckReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirLynx) $script:FileReadme) -Text (Get-LynxReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
