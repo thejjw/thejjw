@@ -4249,7 +4249,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $b25Row[0].Url | Should -Be ($script:LlamaFileBonsai25UrlBase + $script:FileLlamaFileBonsai25)
         }
 
-        It 'documents all four models, both engines, GPU lookup order, and the trust boundary' {
+        It 'documents all five models, both engines, GPU lookup order, and the trust boundary' {
             $text = Get-LlamaFileReadmeText -RunStartedUtc '2026-11-29 00:00 UTC' -WrittenUtc '2026-11-29 00:00 UTC'
             $text.Contains($script:FileLlamaFileExe) | Should -BeTrue
             $text.Contains($script:FileLlamaFileEngine) | Should -BeTrue
@@ -4307,7 +4307,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'not\s+publisher-signed checksums'
             $text | Should -Match 'unofficial jjwsl'
             $text | Should -Match 'Defender'
-            $text | Should -Not -CMatch 'LFEXE|LFENGINE|BONSAI|QWEN4EXE|QWEN4REV|QWEN4TREE|QWENGGUF|QWENMM|QWEN|GEMMA|LFREV|LFTREE|LFDOC|TB25TREE|TB25REV|TB25GGUF|TB25MM|TB25'
+            $text.Contains('sh ./' + $script:FileLlamaFileLfm + ' --cli --gpu disable --image screen.png') | Should -BeTrue
+            $text | Should -Match ('jjwsl/lfm3-vl-2b-llamafile at commit\s+' + $script:LlamaFileLfmRevision)
+            $text | Should -Not -CMatch 'LFEXE|LFENGINE|BONSAI|QWEN4EXE|QWEN4REV|QWEN4TREE|QWENGGUF|QWENMM|QWEN|GEMMA|LFREV|LFTREE|LFDOC|TB25TREE|TB25REV|TB25GGUF|TB25MM|TB25|VLFILE|VLSUMS|VLREV|VLTREE'
             # The engine cannot pick between the two GGUF members of the large bundle.
             $text.Contains('$b = ''.\' + $script:FileLlamaFileBonsai25 + '@' + $script:FileLlamaFileBonsai25Gguf + '''') | Should -BeTrue
             $text.Contains('$bm = ''.\' + $script:FileLlamaFileBonsai25 + '@' + $script:FileLlamaFileBonsai25Mmproj + '''') | Should -BeTrue

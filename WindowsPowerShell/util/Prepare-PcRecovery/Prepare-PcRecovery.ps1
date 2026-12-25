@@ -3529,9 +3529,10 @@ IMAGE INPUT (THE MID-SIZE, TERNARY 2.5, AND LARGE MODELS, WINDOWS)
   Linux direct run is untested (see NOTES).
 
 LINUX
-    chmod +x LFEXE BONSAI GEMMA TB25 QWEN
+    chmod +x LFEXE BONSAI VLFILE GEMMA TB25 QWEN
     ./LFEXE -m ./BONSAI --cli -p "Your question"
     ./BONSAI --cli -p "Your question"
+    sh ./VLFILE --cli --gpu disable --image screen.png -p "Read the text."
     ./GEMMA -c 16384 --cli -p "Your question"
     ./TB25 --cli -p "Your question"
     ./TB25 --cli --image pic.png -p "Describe this picture"
