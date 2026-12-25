@@ -43,11 +43,11 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [ValidateNotNullOrEmpty()][string]$Destination = (Join-Path $env:APPDATA 'herdr-core\templates'),
-    [string[]]$Harness,
-    [string[]]$Role,
+    [ValidateNotNullOrEmpty()][string[]]$Harness = @(),
+    [ValidateNotNullOrEmpty()][string[]]$Role = @(),
     [switch]$IncludeMissing,
     [switch]$Force,
-    [ValidateNotNullOrEmpty()][string]$SourceRoot = (Split-Path -Parent $PSScriptRoot)
+    [ValidateNotNullOrEmpty()][string]$SourceRoot
 )
 
 Set-StrictMode -Version 2.0
@@ -102,6 +102,8 @@ function New-Result([string]$Name, [string]$Action, [string]$Reason, [string]$Pa
     [pscustomobject]@{ Name = $Name; Action = $Action; Reason = $Reason; Path = $Path }
 }
 
+# Windows PowerShell can bind parameter defaults before PSScriptRoot is set.
+if (-not $SourceRoot) { $SourceRoot = Split-Path -Parent $PSScriptRoot }
 # File APIs use the process directory, which can differ from Get-Location.
 $SourceRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SourceRoot)
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
@@ -130,12 +132,11 @@ foreach ($r in $roles) {
     if ($edits -cnotin 'yes', 'no') { throw "roles\$($r.Name).md must specify edits: yes or edits: no" }
     if ($edits -ceq 'no' -and -not $readOnlyText) { throw "Missing or empty instructions in $readOnlyPath" }
 }
-$wantedHarnesses = @($Harness | Where-Object { $_ })
-$wantedRoles = @($Role | Where-Object { $_ })
-foreach ($pair in @(@{ Wanted = $wantedHarnesses; Known = $harnesses; Kind = 'harness' }, @{ Wanted = $wantedRoles; Known = $roles; Kind = 'role' })) {
-    foreach ($w in $pair.Wanted) {
-        if (-not ($pair.Known | Where-Object { $_.Name -ceq $w })) { throw "Unknown $($pair.Kind) '$w'" }
-    }
+foreach ($name in $Harness) {
+    if ($name -cnotin $harnesses.Name) { throw "Unknown harness '$name'" }
+}
+foreach ($name in $Role) {
+    if ($name -cnotin $roles.Name) { throw "Unknown role '$name'" }
 }
 
 $expected = @{}
@@ -167,13 +168,13 @@ if (-not (Test-Path -LiteralPath $Destination)) {
 }
 
 foreach ($h in $harnesses) {
-    if ($wantedHarnesses.Count -gt 0 -and $wantedHarnesses -notcontains $h.Name) { continue }
+    if ($Harness.Count -and $h.Name -cnotin $Harness) { continue }
     $probe = Get-HeaderValue $h.Header 'probe'
     if (-not $probe) { $probe = ($h.Header['command'] -split ' ')[0] }
     $installed = [bool](Get-Command -Name $probe -CommandType Application -ErrorAction SilentlyContinue)
 
     foreach ($r in $roles) {
-        if ($wantedRoles.Count -gt 0 -and $wantedRoles -notcontains $r.Name) { continue }
+        if ($Role.Count -and $r.Name -cnotin $Role) { continue }
         $name = "$($h.Name)-$($r.Name)"
         $path = Join-Path $Destination "$name.md"
         if (-not $installed -and -not $IncludeMissing) { New-Result $name 'Skipped' "$probe not found" $path; continue }
@@ -200,7 +201,7 @@ foreach ($h in $harnesses) {
             if (-not (Test-Managed $path) -and -not $Force) { New-Result $name 'Skipped' 'existing template is not managed by herdr-orchestrate (use -Force)' $path; continue }
             # Compare bytes, not text: ReadAllText would hide a BOM or other encoding.
             $existing = [IO.File]::ReadAllBytes($path)
-            if ($existing.Length -eq $bytes.Length -and [Convert]::ToBase64String($existing) -ceq [Convert]::ToBase64String($bytes)) { New-Result $name 'Unchanged' '' $path; continue }
+            if ([Linq.Enumerable]::SequenceEqual($existing, $bytes)) { New-Result $name 'Unchanged' '' $path; continue }
             $action = 'Updated'
         }
         if ($PSCmdlet.ShouldProcess($path, $(if ($action -eq 'Added') { 'Add template' } else { 'Update template' }))) {
@@ -212,7 +213,7 @@ foreach ($h in $harnesses) {
 
 # Remove managed templates whose harness or role no longer exists in the sources
 # (skipped on filtered runs so -Harness/-Role only touch matching templates).
-if ($wantedHarnesses.Count -eq 0 -and $wantedRoles.Count -eq 0 -and (Test-Path -LiteralPath $Destination -PathType Container)) {
+if (-not $Harness.Count -and -not $Role.Count -and (Test-Path -LiteralPath $Destination -PathType Container)) {
     foreach ($file in @(Get-ChildItem -LiteralPath $Destination -Filter '*.md' -File)) {
         $name = $file.BaseName
         if ($expected.ContainsKey($name)) { continue }
