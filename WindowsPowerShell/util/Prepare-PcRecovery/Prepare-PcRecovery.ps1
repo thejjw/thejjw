@@ -2160,8 +2160,9 @@ INTEGRITY
   In content/04-etc/busybox/, use the checksum file BBSUMS
   if present. Replace CHECKSUM_FILE with its name to verify both archives:
     sha256sum -c CHECKSUM_FILE
-  Updates leave older files in place. After verifying both archives,
-  remove obsolete BusyBox binaries, archives and checksum files by hand.
+  Use -Prune to remove obsolete tracked BusyBox archives and checksum
+  files. After verifying both archives, remove untracked old downloads
+  and extracted binaries by hand.
   The build verifies the upstream source signature, not a signature
   on the finished archives. The release checksums are unsigned.
 

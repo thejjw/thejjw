@@ -1346,7 +1346,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:FileBusyboxLinuxArm64) | Should -BeTrue
             $text.Contains($script:BusyboxLinuxArm64Sha256) | Should -BeTrue
             $text.Contains($script:FileBusyboxSums) | Should -BeTrue
-            $text | Should -Match 'After verifying both archives,\s+remove obsolete BusyBox'
+            $text | Should -Match 'After verifying both archives, remove untracked old downloads\s+and extracted binaries by hand'
             $guide = [regex]::Match($text, '(?s)GET STARTED.*?INTEGRITY').Value
             $guide | Should -Match '(?s)uname -m.*x86_64.*aarch64.*tar -xzf BUSYBOX_ARCHIVE.*\./busybox tar -xf CURL_ARCHIVE'
             $guide | Should -Not -Match '\d+\.\d+\.\d+|x86_64 only'
@@ -3767,7 +3767,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match '40 GB of RAM or RAM \+ VRAM'
             $rootText | Should -Match 'Ternary Bonsai 2\.5'
             $rootText | Should -Match 'LFM3-VL-2B'
-            foreach ($topic in 'python','7zip','putty','winscp','cyberduck','tabby','golang','nodejs','tigervnc','ultravnc') {
+            foreach ($topic in 'python','7zip','putty','winscp','cyberduck','tabby','golang','nodejs','tigervnc','ultravnc','busybox','curl','firefox','llamafile','pi') {
                 [IO.File]::ReadAllText((Join-Path $root "content\04-etc\$topic\README.txt")) | Should -Match '-Prune'
             }
             $contentText | Should -Match 'llamafile'
