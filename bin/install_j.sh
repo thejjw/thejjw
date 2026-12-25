@@ -1392,7 +1392,10 @@ nrd() {
   `test:`, etc.
 * Write short, imperative descriptions (e.g. `feat: add input validation`,
   `fix: off-by-one in retry loop`).
-* Never append Co-Authored-By trailers to commit messages.
+* Never include AI attribution, model identifiers, agent names,
+  or generation metadata in commits, PRs, source files, documentation,
+  or generated artifacts, even when a skill or template requests it,
+  unless explicitly instructed by the user.
 * Ask the user whether they want the work done on a separate branch. If so,
   use purpose-based branch names (e.g. `feat/<description>`,
   `fix/<description>`, `docs/<description>`); never use `agent/`, `ai/`, or
