@@ -76,6 +76,12 @@
 .PARAMETER CleanDownloads
     Delete tool ZIPs after extraction instead of keeping them for offline
     reuse.
+.PARAMETER Prune
+    After a successful refresh, remove obsolete managed downloads whose
+    SHA-256 still matches tools\managed-files.json. All successful runs
+    maintain this inventory. The first run establishes a baseline only.
+    Use only on a trusted, private tree. -WhatIf previews catalog removals
+    offline; live releases are decided only during a real run.
 .PARAMETER SkipTiny11
     Skip the Tiny11 build even when an official ISO and elevation are ready.
 .PARAMETER Elevate
@@ -222,8 +228,7 @@
     and verifies the release SHA256SUMS (publisher checksum). The pinned
     153.9.0esr release is the fallback ONLY when the metadata or checksum
     lookup fails; refresh that pin when ESR 153 leaves support. The EXE is
-    about 86 MB; old installers stay in content\04-etc\firefox\ and are deleted
-    by hand after a newer one verifies.
+    about 86 MB; -Prune can retire tracked installers after live verification.
     llamafile rows: four Hugging Face repos pinned to commits
     (mozilla-ai/llamafile_0.10 for the stock engine, backends, Bonsai-8B,
     and Gemma 4 E4B; jjwsl/lfm3-vl-2b-llamafile for LFM3-VL-2B (pin matches
@@ -264,6 +269,7 @@ param(
     [ValidateSet('None', '6.17', '7.0')]
     [string]$MintHwe = 'None',
     [switch]$CleanDownloads,
+    [switch]$Prune,
     [switch]$SkipTiny11,
     [switch]$Elevate
 )
@@ -1025,6 +1031,16 @@ This file was written $WrittenUtc.
 Built by util/Prepare-PcRecovery/Prepare-PcRecovery.ps1. Re-running the script is safe: files
 that already match their expected hash are skipped, interrupted downloads
 resume from their .partial file.
+
+CLEANUP
+  Successful runs record verified catalog downloads, checksum files, Firefox
+  installers and verified Ventoy and Tiny11 builder ZIPs in tools\managed-files.json.
+  The first run establishes a baseline. Later, use -Prune -WhatIf for an
+  offline preview or -Prune to remove unchanged, obsolete downloads after a
+  successful refresh. Live releases need an online run. Other netboot and
+  Mint HWE selections are retained. Manual files, extracted folders, Rufus
+  and locally built images are not tracked. Keep this tree and its manifest
+  private and trusted; do not run multiple updates at once.
 
 STRUCTURE
   ventoy\               Ventoy media tool (Ventoy2Disk.exe lives here).
@@ -2089,8 +2105,7 @@ NOTES
     release page.
   - The Windows builds need the Universal CRT (part of Windows 10 and
     11). Windows PE is untested.
-  - After a version bump the old curl-* archives stay in this folder;
-    delete the previous set by hand.
+  - Use -Prune to remove obsolete tracked curl archives after a version bump.
 '@
     # One line per archive: the file name padded to the longest one, then
     # the description or the pinned hash, so the columns line up once the
@@ -3368,8 +3383,8 @@ VERSIONS AND UPDATES
   The prep script resolves FIREFOX_ESR from product-details.mozilla.org on
   every run and verifies the release SHA256SUMS. If that lookup or its
   checksum entry fails, it falls back to the pinned FBVER release and warns.
-  Old installers stay in this folder; delete the previous one after a newer
-  one verifies. An offline PC does not update Firefox by itself: re-run the
+  -Prune removes older tracked installers after live verification, never
+  on fallback. An offline PC does not update Firefox by itself: re-run the
   prep script and carry the newer installer.
 
 INTEGRITY
@@ -3649,10 +3664,9 @@ NOTES
     files in this folder take precedence over QWEN4EXE's bundled backends.
     The Qwen4 repo ships no ROCm backend; the standalone ggml-rocm.* files
     beside this README are untested with Qwen4.
-  - A model swap keeps the old bundle in this folder because re-runs do
-    not delete files that left the catalog. Delete it by hand (for example
-    the previous Qwen3.8-27B bundle, about 19.1 GB) and remove any old
-    engine you no longer use.
+  - By default re-runs do not delete files that left the catalog. Use
+    -Prune to remove obsolete tracked bundles and engines. Files predating
+    the first inventory and no longer in the catalog need manual cleanup.
   - The large model's native context is 1048576 tokens and the mid-size
     model's is 131072; an engine's default (-c 0) uses the model's own, so
     pass -c explicitly through an engine (32768 for Qwen4, 16384 for Gemma).
@@ -3882,8 +3896,8 @@ LICENSE
 NOTES
   - pi runs the shell commands the model asks for, with your rights. Start
     it in a folder you are willing to have changed and read what it does.
-  - After a version bump the old archives and the pi-data\pi-<old>-* program
-    folders stay; delete them by hand.
+  - After a version bump, -Prune can remove old tracked archives. Delete
+    unused pi-data\pi-<old>-* program folders by hand.
   - Tested on the prep PC (Windows 11 x64, 2026-12-19): pi-local.ps1 found a
     server on a random port through the listening-port scan; started
     Bonsai-8B on port 8081 while 8080 was taken, with the alias and context
@@ -6375,6 +6389,7 @@ function Install-Ventoy {
         if ($CleanDownloads -and $hasZip -and $PSCmdlet.ShouldProcess($zipPath, 'Remove Ventoy zip')) {
             Remove-Item -LiteralPath $zipPath -Force
         }
+        if ($hasZip -and -not $CleanDownloads) { $script:VerifiedHashes[$zipPath] = $expected }
         Write-Ok 'Skipped (verified): Ventoy2Disk.exe'
         $script:Results += [pscustomobject]@{ Name = 'Ventoy'; Status = 'Skipped'; Detail = 'installed release and executable match' }
         return $true
@@ -6419,6 +6434,7 @@ function Install-Ventoy {
             Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
         }
         [IO.File]::WriteAllText($marker, "${expected}:$exeHash")
+        if (-not $CleanDownloads) { $script:VerifiedHashes[$zipPath] = $expected }
         if ($CleanDownloads -and $PSCmdlet.ShouldProcess($zipPath, 'Remove Ventoy zip')) {
             Remove-Item -LiteralPath $zipPath -Force
         }
@@ -7593,6 +7609,9 @@ function Invoke-Tiny11Build {
     }
     $zipPath = Join-Path $builderDir $release.Name
     if (-not (Save-VerifiedFile -Url $release.ZipUrl -OutFile $zipPath -ExpectedHash $expected -Name 'Tiny11 builder')) { return $false }
+    if (-not $CleanDownloads -and (Test-Path -LiteralPath $zipPath -PathType Leaf)) {
+        $script:VerifiedHashes[$zipPath] = $expected
+    }
     if ($PSCmdlet.ShouldProcess($builderDir, "Extract $($release.Name)")) {
         Expand-Archive -LiteralPath $zipPath -DestinationPath $builderDir -Force
     }
@@ -7822,6 +7841,156 @@ function Write-Summary {
     return 1
 }
 
+# Reject aliases, traversal, streams and links before hashing or deleting.
+# A missing leaf is normal after a manual cleanup or an interrupted prune.
+function Test-ManagedFile([string]$Root, [string]$Relative) {
+    $path = $Root
+    if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Linked recovery root: $path"
+    }
+    foreach ($part in ($Relative -split '\\')) {
+        if ($part -match '[<>:"/|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)' -or !$part) {
+            throw "Invalid managed path: $Relative"
+        }
+        $path = [IO.Path]::Combine($path, $part)
+        try { $attributes = [IO.File]::GetAttributes($path) }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $false }
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked managed path: $path" }
+    }
+    if ($attributes -band [IO.FileAttributes]::Directory) { throw "Expected a file: $path" }
+    return $true
+}
+
+# Load the entire inventory before accepting any removal. Scope distinguishes
+# optional variants and live releases from ordinary catalog retirements.
+function Read-ManagedFiles([string]$Root, [string]$Relative) {
+    $files = @{}
+    if (-not (Test-ManagedFile $Root $Relative)) { return $files }
+    $data = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $Root $Relative))) -ErrorAction Stop
+    if ($data.Version -ne 1 -or $data.Files -isnot [array]) { throw "Invalid inventory: $Relative" }
+    foreach ($entry in $data.Files) {
+        $name = $entry.Path
+        if ($name -isnot [string] -or $files.ContainsKey($name) -or
+            $entry.Hash -isnot [string] -or $entry.Hash -notmatch '\A[0-9a-f]{64}\z' -or
+            $entry.Scope -isnot [string] -or $entry.Scope -notmatch '\A(catalog|netboot:x64|netboot:multi|mint:6\.17|mint:7\.0|firefox|ventoy|builder)\z') {
+            throw "Invalid inventory entry in $Relative"
+        }
+        $allowed = switch ($entry.Scope) {
+            'ventoy'  { '^ventoy\\ventoy-[^\\]+-windows\.zip$' }
+            'builder' { '^tools\\tiny11builder\\Tiny11Builder-[^\\]+-win-x64\.zip$' }
+            'firefox' { '^content\\04-etc\\firefox\\Firefox Setup [\d.]+esr\.exe$' }
+            default   { '^content\\(01-Network|02-Rescue|03-Installers|04-etc\\[^\\]+)\\[^\\]+$' }
+        }
+        if ($name -notmatch $allowed -or $name -match '\\(README\.txt|Win11_.*\.iso|en-us_windows_11_.*\.iso|pi-local\..*|models\.example\.json)$') {
+            throw "Unexpected managed path: $name"
+        }
+        if (Test-ManagedFile $Root $name) { $files[$name] = $entry }
+    }
+    return $files
+}
+
+# Stage beside the destination. Never truncate the last good inventory.
+function Write-ManagedFiles([string]$Path, [hashtable]$Files) {
+    $data = [ordered]@{ Version = 1; Files = @($Files.Values | Sort-Object Path) }
+    $temp = "$Path.$([guid]::NewGuid()).tmp"
+    try {
+        [IO.File]::WriteAllText($temp, (ConvertTo-Json -InputObject $data -Depth 4), [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp, $Path, [NullString]::Value) }
+        else { [IO.File]::Move($temp, $Path) }
+    } finally {
+        if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
+    }
+}
+
+# Merge verified downloads into the last successful inventory. Absence from
+# VerifiedHashes alone never implies retirement (optional rows, declined work).
+function Update-ManagedFiles {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Root, [string]$NetbootArch = 'x64', [string]$MintHwe = 'None', [switch]$Prune)
+    if ($script:Failures.Count -and -not $WhatIfPreference) {
+        Write-Detail 'Skipping inventory and pruning because preparation failed.'
+        return
+    }
+    $relative = 'tools\managed-files.json'
+    $manifest = Join-Path $Root $relative
+    if ($WhatIfPreference -and -not [IO.Directory]::Exists($Root)) {
+        Write-Detail 'Prune: first successful run establishes the baseline; nothing to remove.'
+        return
+    }
+    $files = Read-ManagedFiles $Root $relative
+    $current = @{}
+    $active = @{ catalog = $true; "netboot:$NetbootArch" = $true; "mint:$MintHwe" = $true }
+    $complete = $true
+    foreach ($row in Get-RecoveryCatalog) {
+        $dir = Join-Path $script:DirContent $row.Category
+        $name = Join-Path $dir $row.FileName
+        $current[$name] = $true
+        if ($row.SidecarName) { $current[(Join-Path $dir $row.SidecarName)] = $true }
+        $scope = if ($row.NetbootVariant) { "netboot:$($row.NetbootVariant)" }
+                 elseif ($row.MintHwe) { "mint:$($row.MintHwe)" } else { 'catalog' }
+        if ($WhatIfPreference -or !$active[$scope]) { continue }
+        $path = Join-Path $Root $name
+        $hash = $script:VerifiedHashes[$path]
+        if (!$hash -or -not (Test-ManagedFile $Root $name)) { $complete = $false; continue }
+        $files[$name] = [pscustomobject]@{ Path = $name; Hash = $hash; Scope = $scope }
+        if ($script:Sidecars[$path]) {
+            $sidecar = Join-Path $dir $script:Sidecars[$path]
+            # A shared checksum list can contain local additions. Never adopt
+            # a changed sidecar merely because it still lists a valid digest.
+            if (!$files.ContainsKey($sidecar) -and (Test-ManagedFile $Root $sidecar)) {
+                $digest = (Get-FileHash -LiteralPath (Join-Path $Root $sidecar) -Algorithm SHA256 -ErrorAction Stop).Hash
+                $files[$sidecar] = [pscustomobject]@{ Path = $sidecar; Hash = $digest; Scope = $scope }
+            }
+        }
+    }
+    if ($WhatIfPreference) {
+        Write-Detail 'Prune preview: catalog only; Firefox, Ventoy and Tiny11 builder versions require a live run.'
+    } else {
+        if (!$complete) {
+            Write-Detail 'Skipping inventory and pruning: not all selected catalog files verified.'
+            return
+        }
+        $prefix = $Root.TrimEnd('\') + '\'
+        foreach ($path in $script:VerifiedHashes.Keys) {
+            if (!$path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $name = $path.Substring($prefix.Length)
+            if ($name -like 'ventoy\ventoy-*-windows.zip') { $scope = 'ventoy' }
+            elseif ($name -like 'tools\tiny11builder\Tiny11Builder-*-win-x64.zip') { $scope = 'builder' }
+            elseif ($script:FirefoxRelease -and $path -eq $script:FirefoxRelease.OutFile) { $scope = 'firefox' }
+            else { continue }
+            if (-not (Test-ManagedFile $Root $name)) { continue }
+            $current[$name] = $true
+            $files[$name] = [pscustomobject]@{ Path = $name; Hash = $script:VerifiedHashes[$path]; Scope = $scope }
+            if ($scope -ne 'firefox' -or $script:FirefoxRelease.Source -eq 'live') { $active[$scope] = $true }
+        }
+    }
+    if (!$WhatIfPreference -and !$PSCmdlet.ShouldProcess($manifest, 'Update verified download inventory')) { return }
+    $removed = 0
+    if ($Prune) {
+        foreach ($name in @($files.Keys)) {
+            $entry = $files[$name]
+            if ($current[$name] -or !$active[$entry.Scope]) { continue }
+            $path = Join-Path $Root $name
+            if (-not (Test-ManagedFile $Root $name)) { continue }
+            if (-not (Test-LocalFileHash -Path $path -ExpectedHash $entry.Hash)) {
+                Write-Detail "Keeping modified file: $name"
+                continue
+            }
+            if ($PSCmdlet.ShouldProcess($path, 'Prune obsolete verified download')) {
+                [IO.File]::Delete($path)
+                $files.Remove($name)
+                Write-Detail "Pruned: $name"
+                $removed++
+            }
+        }
+        Write-Detail "Pruned: $removed file(s)."
+    }
+    if (!$WhatIfPreference) {
+        Write-ManagedFiles $manifest $files
+        Write-Detail "Inventory: $($files.Count) managed files in $manifest"
+    }
+}
+
 # Main flow: folders, Ventoy, Rufus/Fido, catalog ISOs, Windows ISO, Tiny11.
 # Returns the process exit code (0 clean, 1 with failures). Never throws out.
 function Invoke-PreparePcRecovery {
@@ -7831,17 +8000,23 @@ function Invoke-PreparePcRecovery {
         [string]$NetbootArch = 'x64',
         [string]$MintHwe = 'None',
         [switch]$CleanDownloads,
+        [switch]$Prune,
         [switch]$SkipTiny11,
         [switch]$Elevate
     )
     $savedEncoding = [Console]::OutputEncoding
     try {
         [Console]::OutputEncoding = [Text.Encoding]::UTF8
+        $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
+        $inventoryHint = 'Check tools\managed-files.json, permissions and links. Restore a trusted inventory or move it aside to start a fresh baseline, then re-run.'
         if (-not $PSCmdlet.ShouldProcess($Root, 'Download and verify the recovery USB file set')) {
             Write-PlanTable -NetbootArch $NetbootArch -MintHwe $MintHwe
+            if ($Prune -and $WhatIfPreference) {
+                try { Update-ManagedFiles -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe -Prune -WhatIf }
+                catch { Write-Failure -Name 'Prune preview' -Detail $_.Exception.Message -Manual @($inventoryHint); return 1 }
+            }
             return 0
         }
-        $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
         Write-Section "Preparing recovery files in $Root"
         $runStartedUtc = Get-UtcStamp
         $writtenUtc = Get-UtcStamp
@@ -8074,6 +8249,7 @@ function Invoke-PreparePcRecovery {
         } else {
             $isoBlocks += '== ImgBurn portable (not present) ==' + "`r`n" + 'Run the prep script again; the payload is extracted from the official installer.'
         }
+        $firefoxIndex = $isoBlocks.Count
         $isoBlocks += (Get-FirefoxContentBlock -Root $Root)
         $installersDir = Join-Path (Join-Path $Root $script:DirContent) '03-Installers'
         $winIso = Find-WindowsIso -InstallersDir $installersDir | Select-Object -First 1
@@ -8091,6 +8267,17 @@ function Invoke-PreparePcRecovery {
         }
         $contentWrittenUtc = Get-UtcStamp
         Write-ReadmeFile -Path (Join-Path (Join-Path $Root $script:DirContent) $script:FileReadme) -Text ((Get-ContentReadmeTemplate -WrittenUtc $contentWrittenUtc -RunStartedUtc $runStartedUtc) -f ($isoBlocks -join "`r`n`r`n"))
+        Invoke-SafeStep -Name 'Download inventory' -Manual @($inventoryHint) -Body {
+            Update-ManagedFiles -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe -Prune:$Prune
+        }
+        # The Firefox block also lists other installers found on disk.
+        if ($Prune -and $script:FirefoxRelease) {
+            $block = Get-FirefoxContentBlock -Root $Root
+            if ($block -ne $isoBlocks[$firefoxIndex]) {
+                $isoBlocks[$firefoxIndex] = $block
+                Write-ReadmeFile -Path (Join-Path (Join-Path $Root $script:DirContent) $script:FileReadme) -Text ((Get-ContentReadmeTemplate -WrittenUtc $contentWrittenUtc -RunStartedUtc $runStartedUtc) -f ($isoBlocks -join "`r`n`r`n"))
+            }
+        }
         return (Write-Summary)
     } finally {
         [Console]::OutputEncoding = $savedEncoding
@@ -8100,5 +8287,5 @@ function Invoke-PreparePcRecovery {
 $script:Catalog = Get-RecoveryCatalog
 
 if ($MyInvocation.InvocationName -ne '.') {
-    exit (Invoke-PreparePcRecovery -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe -CleanDownloads:$CleanDownloads -SkipTiny11:$SkipTiny11 -Elevate:$Elevate)
+    exit (Invoke-PreparePcRecovery -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe -CleanDownloads:$CleanDownloads -Prune:$Prune -SkipTiny11:$SkipTiny11 -Elevate:$Elevate)
 }

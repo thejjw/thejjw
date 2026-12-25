@@ -4163,6 +4163,148 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'managed download cleanup' {
+        BeforeEach {
+            Reset-State
+            $root = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+            $dir = Join-Path $root 'content\04-etc\python'
+            $inventory = Join-Path $root 'tools\managed-files.json'
+            New-Item -ItemType Directory -Path $dir, (Join-Path $root 'tools') -Force | Out-Null
+            $old = Join-Path $dir 'package-1.zip'
+            $sums = Join-Path $dir 'sums-1.txt'
+            $manual = Join-Path $dir 'my-notes.txt'
+            [IO.File]::WriteAllText($old, 'original')
+            [IO.File]::WriteAllText($manual, 'personal')
+            $script:VerifiedHashes[$old] = (Get-FileHash -LiteralPath $old).Hash
+            [IO.File]::WriteAllText($sums, $script:VerifiedHashes[$old])
+            $script:Sidecars[$old] = 'sums-1.txt'
+            $script:pruneRows = @([pscustomobject]@{
+                Category = '04-etc\python'; FileName = 'package-1.zip'; SidecarName = 'sums-1.txt'
+                NetbootVariant = ''; MintHwe = ''
+            })
+            Mock Get-RecoveryCatalog { $script:pruneRows }
+        }
+
+        It 'baselines without deletion, retains history through a normal upgrade, then prunes just obsolete bytes' {
+            Update-ManagedFiles -Root $root -Prune
+            $baseline = [IO.File]::ReadAllText($inventory) | ConvertFrom-Json
+            $baseline.Files.Path | Should -Contain 'content\04-etc\python\package-1.zip'
+            $baseline.Files.Path | Should -Contain 'content\04-etc\python\sums-1.txt'
+            $baseline.Files.Count | Should -Be 2
+            $new = Join-Path $dir 'package-2.zip'
+            [IO.File]::WriteAllText($new, 'upgrade')
+            $script:pruneRows[0].FileName = 'package-2.zip'
+            $script:pruneRows[0].SidecarName = ''
+            Reset-State
+            $script:VerifiedHashes[$new] = (Get-FileHash -LiteralPath $new).Hash
+            Update-ManagedFiles -Root $root
+            [IO.File]::ReadAllText($old) | Should -Be 'original'
+            $saved = [IO.File]::ReadAllText($inventory)
+            Mock Write-PlanTable {}
+            Mock Test-LocalFileHash { $true }
+            Invoke-PreparePcRecovery -Root $root -Prune -WhatIf | Should -Be 0
+            Should -Invoke Test-LocalFileHash -Times 2 -Exactly
+            [IO.File]::ReadAllText($inventory) | Should -Be $saved
+            [IO.File]::Exists($sums) | Should -BeTrue
+            [IO.File]::Exists($old) | Should -BeTrue
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::Exists($old) | Should -BeFalse
+            [IO.File]::Exists($sums) | Should -BeFalse
+            [IO.File]::ReadAllText($new) | Should -Be 'upgrade'
+            [IO.File]::ReadAllText($manual) | Should -Be 'personal'
+            ([IO.File]::ReadAllText($inventory) | ConvertFrom-Json).Files.Count | Should -Be 1
+        }
+
+        It 'does not adopt changed sidecars or delete modified obsolete files' {
+            Update-ManagedFiles -Root $root
+            [IO.File]::AppendAllText($sums, 'my own checksums')
+            Update-ManagedFiles -Root $root
+            [IO.File]::WriteAllText($old, 'modified')
+            $script:pruneRows = @()
+            Reset-State
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::ReadAllText($old) | Should -Be 'modified'
+            [IO.File]::ReadAllText($sums) | Should -Match 'my own checksums'
+        }
+
+        It 'keeps both files and history on a failed run or an unverified replacement' {
+            Update-ManagedFiles -Root $root
+            $saved = [IO.File]::ReadAllText($inventory)
+            $script:pruneRows = @()
+            $script:Failures = @('failed')
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::ReadAllText($inventory) | Should -Be $saved
+            Reset-State
+            $script:pruneRows = @([pscustomobject]@{ Category = '04-etc\python'; FileName = 'new.zip' })
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::ReadAllText($inventory) | Should -Be $saved
+            [IO.File]::Exists($old) | Should -BeTrue
+            [IO.File]::Exists($sums) | Should -BeTrue
+        }
+
+        It 'retains retired optional downloads until their variant is selected' -TestCases @(
+            @{ Netboot = 'multi'; Hwe = 'None' }, @{ Netboot = 'x64'; Hwe = '6.17' }
+        ) {
+            param($Netboot, $Hwe)
+            if ($Hwe -eq 'None') { $script:pruneRows[0].NetbootVariant = $Netboot }
+            else { $script:pruneRows[0].MintHwe = $Hwe }
+            Update-ManagedFiles -Root $root -NetbootArch $Netboot -MintHwe $Hwe
+            $script:pruneRows = @()
+            Reset-State
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::Exists($old) | Should -BeTrue
+            Update-ManagedFiles -Root $root -NetbootArch $Netboot -MintHwe $Hwe -Prune
+            [IO.File]::Exists($old) | Should -BeFalse
+            [IO.File]::Exists($sums) | Should -BeFalse
+        }
+
+        It 'requires live Firefox verification before retiring an installer' {
+            $ff = Join-Path $root 'content\04-etc\firefox'
+            New-Item -ItemType Directory -Path $ff | Out-Null
+            $first = Join-Path $ff 'Firefox Setup 151.1esr.exe'
+            $next = Join-Path $ff 'Firefox Setup 152.1esr.exe'
+            foreach ($file in @($first, $next)) {
+                [IO.File]::WriteAllText($file, $file)
+                $script:FirefoxRelease = [pscustomobject]@{ Source = 'fallback'; OutFile = $file }
+                $script:VerifiedHashes[$file] = (Get-FileHash -LiteralPath $file).Hash
+                Update-ManagedFiles -Root $root -Prune
+            }
+            [IO.File]::Exists($first) | Should -BeTrue
+            $script:FirefoxRelease.Source = 'live'
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::Exists($first) | Should -BeFalse
+            [IO.File]::Exists($next) | Should -BeTrue
+        }
+
+        It 'fails closed before deleting anything from an unsafe inventory' -TestCases @(
+            @{ Bad = 'content\04-etc\..\my-notes.txt' }, @{ Bad = 'D:\outside.txt' },
+            @{ Bad = 'content\04-etc\python\README.txt' }, @{ Bad = 'content\04-etc\python\test:stream' }
+        ) {
+            param($Bad)
+            Update-ManagedFiles -Root $root
+            $data = [IO.File]::ReadAllText($inventory) | ConvertFrom-Json
+            $data.Files[1].Path = $Bad
+            $saved = ConvertTo-Json $data -Depth 4
+            [IO.File]::WriteAllText($inventory, $saved)
+            $script:pruneRows = @()
+            { Update-ManagedFiles -Root $root -Prune } | Should -Throw
+            [IO.File]::Exists($old) | Should -BeTrue
+            [IO.File]::ReadAllText($inventory) | Should -Be $saved
+        }
+
+        It 'refuses to traverse a junction to a directory of matching files' {
+            Update-ManagedFiles -Root $root
+            $target = Join-Path $root 'elsewhere'
+            Move-Item -LiteralPath $dir -Destination $target
+            New-Item -ItemType Junction -Path $dir -Target $target | Out-Null
+            try {
+                $script:pruneRows = @()
+                { Update-ManagedFiles -Root $root -Prune } | Should -Throw -ExpectedMessage '*Linked managed path*'
+                [IO.File]::Exists((Join-Path $target 'package-1.zip')) | Should -BeTrue
+            } finally { [IO.Directory]::Delete($dir) }
+        }
+    }
+
     Context 'llamafile kit' {
         It 'pins the engines, all five model bundles, and six GPU backends to their commits' {
             $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })
