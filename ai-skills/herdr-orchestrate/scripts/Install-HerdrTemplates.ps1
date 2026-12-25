@@ -113,6 +113,9 @@ foreach ($dir in $harnessDir, $roleDir) {
 
 $harnesses = @(Get-ChildItem -LiteralPath $harnessDir -Filter '*.md' -File | Sort-Object Name | ForEach-Object { Read-SourceFile $_.FullName })
 $roles = @(Get-ChildItem -LiteralPath $roleDir -Filter '*.md' -File | Where-Object { $_.Name -notlike '_*' } | Sort-Object Name | ForEach-Object { Read-SourceFile $_.FullName })
+# An empty source set would mark every managed template as stale.
+if (-not $harnesses.Count) { throw "No harnesses found in $harnessDir" }
+if (-not $roles.Count) { throw "No roles found in $roleDir" }
 $readOnlyPath = Join-Path $roleDir '_read-only.md'
 $readOnlyText = if (Test-Path -LiteralPath $readOnlyPath -PathType Leaf) { (Read-SourceFile $readOnlyPath).Body } else { '' }
 
@@ -121,6 +124,11 @@ foreach ($item in @($harnesses) + @($roles)) {
 }
 foreach ($h in $harnesses) {
     if (-not (Get-HeaderValue $h.Header 'command')) { throw "harnesses\$($h.Name).md has no command" }
+}
+foreach ($r in $roles) {
+    $edits = Get-HeaderValue $r.Header 'edits'
+    if ($edits -cnotin 'yes', 'no') { throw "roles\$($r.Name).md must specify edits: yes or edits: no" }
+    if ($edits -ceq 'no' -and -not $readOnlyText) { throw "Missing or empty instructions in $readOnlyPath" }
 }
 $wantedHarnesses = @($Harness | Where-Object { $_ })
 $wantedRoles = @($Role | Where-Object { $_ })

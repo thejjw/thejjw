@@ -78,6 +78,7 @@ report() {
 # and read with getline, so empty files and paths with backslashes work.
 #   mode=value  FILE         print header KEY (nothing if missing or unclosed)
 #   mode=check  FILE...      report the first file whose header never closes; exit 1
+#   mode=body   FILE         succeed only for a nonempty trimmed body
 #   mode=render H R [RO]     print the template for harness file H, role file R
 #                            and the shared read-only rules RO
 AWK_PROG='
@@ -124,6 +125,9 @@ BEGIN {
     if (mode == "value") {
         load(ARGV[1], 1)
         if (!unclosed[1] && val(1, key) != "") print val(1, key)
+    } else if (mode == "body") {
+        load(ARGV[1], 1)
+        exit (body[1] == "")
     } else if (mode == "check") {
         for (a = 1; a < ARGC; a++) {
             load(ARGV[a], a)
@@ -221,8 +225,21 @@ for rfile in "$role_dir"/*.md; do
     set -- "$@" "$rfile"
 done
 if [ -f "$read_only" ]; then set -- "$@" "$read_only"; else read_only=; fi
-if [ $# -gt 0 ]; then
-    bad=$(awk -v mode=check "$AWK_PROG" "$@") || die "$bad"
+# An empty source set would mark every managed template as stale.
+[ -n "$known_harnesses" ] || die "no harnesses found in $harness_dir"
+[ -n "$known_roles" ] || die "no roles found in $role_dir"
+bad=$(awk -v mode=check "$AWK_PROG" "$@") || die "$bad"
+needs_read_only=0
+for r in $known_roles; do
+    case $(header_value "$role_dir/$r.md" edits) in
+        yes) ;;
+        no) needs_read_only=1 ;;
+        *) die "roles/$r.md must specify edits: yes or edits: no" ;;
+    esac
+done
+if [ "$needs_read_only" = 1 ]; then
+    [ -n "$read_only" ] && awk -v mode=body "$AWK_PROG" "$read_only" ||
+        die "missing or empty instructions in $role_dir/_read-only.md"
 fi
 for h in $known_harnesses; do
     [ -n "$(header_value "$harness_dir/$h.md" command)" ] || die "harnesses/$h.md has no command"
