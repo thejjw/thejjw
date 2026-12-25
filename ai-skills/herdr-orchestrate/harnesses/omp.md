@@ -42,6 +42,7 @@ instructions and task. Leave templates and saved settings unchanged.
   6. `omp --model minimax-code/MiniMax-M4 --thinking max`
   7. `omp --model kimi-code-global/k3.1-pro --thinking max`
   8. `omp --model kimi-code-global/k3.2-flash --thinking high`
+  9. `omp --model coralbricks-subscription/deepseek-v4.1-flash-abliterated-value --thinking max`
 
   [Ergo](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0-coding-tools.html)
   uses fixed effort. omp lists only `high` for this CoralBricks model.
