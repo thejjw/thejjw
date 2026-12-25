@@ -7984,7 +7984,12 @@ function Update-ManagedFiles {
             $path = Join-Path $Root $name
             try {
                 if (-not (Test-ManagedFile $Root $name)) { continue }
-                if (-not (Test-LocalFileHash -Path $path -ExpectedHash $entry.Hash)) {
+                # Windows PowerShell 5.1 suppresses Get-FileHash's ProviderPath
+                # lookup under script-wide -WhatIf. Hash the read-only stream.
+                $stream = [IO.File]::OpenRead($path)
+                try { $actual = (Get-FileHash -InputStream $stream -Algorithm SHA256 -ErrorAction Stop).Hash }
+                finally { $stream.Dispose() }
+                if ($actual -ne $entry.Hash) {
                     Write-Detail "Keeping modified file: $name"
                     continue
                 }

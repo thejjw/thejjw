@@ -4219,6 +4219,22 @@ Describe 'Prepare-PcRecovery.ps1' {
             ([IO.File]::ReadAllText($inventory) | ConvertFrom-Json).Files.Count | Should -Be 1
         }
 
+        It 'hashes retired files under the script-wide WhatIf preference in Windows PowerShell' {
+            Update-ManagedFiles -Root $root
+            $script:pruneRows = @()
+            [IO.File]::WriteAllText($old, 'modified')
+            Mock Write-Detail {}
+            $previous = $global:WhatIfPreference
+            try {
+                $global:WhatIfPreference = $true
+                Update-ManagedFiles -Root $root -Prune -WhatIf
+            } finally { $global:WhatIfPreference = $previous }
+            $script:Failures.Count | Should -Be 0
+            Should -Invoke Write-Detail -ParameterFilter { $Text -eq 'Would prune: 1 file(s).' } -Times 1 -Exactly
+            [IO.File]::Exists($sums) | Should -BeTrue
+            [IO.File]::ReadAllText($old) | Should -Be 'modified'
+        }
+
         It 'keeps an undeletable download tracked while removing other obsolete files' {
             Update-ManagedFiles -Root $root
             $script:pruneRows = @()
