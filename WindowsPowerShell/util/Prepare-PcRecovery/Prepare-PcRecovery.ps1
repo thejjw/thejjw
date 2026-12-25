@@ -8025,18 +8025,23 @@ function Invoke-PreparePcRecovery {
     $savedEncoding = [Console]::OutputEncoding
     try {
         [Console]::OutputEncoding = [Text.Encoding]::UTF8
-        $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
         $inventoryHint = 'Check tools\managed-files.json, permissions and links. Restore a trusted inventory or move it aside to start a fresh baseline, then re-run.'
         if (-not $PSCmdlet.ShouldProcess($Root, 'Download and verify the recovery USB file set')) {
             Write-PlanTable -NetbootArch $NetbootArch -MintHwe $MintHwe
             if ($Prune -and $WhatIfPreference) {
                 $priorFailures = $script:Failures.Count
-                try { Update-ManagedFiles -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe -Prune -WhatIf }
-                catch { Write-Failure -Name 'Prune preview' -Detail $_.Exception.Message -Manual @($inventoryHint); return 1 }
+                try {
+                    $previewRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
+                    Update-ManagedFiles -Root $previewRoot -NetbootArch $NetbootArch -MintHwe $MintHwe -Prune -WhatIf
+                } catch {
+                    Write-Failure -Name 'Prune preview' -Detail $_.Exception.Message -Manual @('Check that the destination is connected and its inventory is readable, then retry -Prune -WhatIf.')
+                    return 1
+                }
                 if ($script:Failures.Count -gt $priorFailures) { return 1 }
             }
             return 0
         }
+        $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
         Write-Section "Preparing recovery files in $Root"
         $runStartedUtc = Get-UtcStamp
         $writtenUtc = Get-UtcStamp

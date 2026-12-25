@@ -4241,6 +4241,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             finally { $lock.Dispose() }
             Should -Invoke Write-Detail -ParameterFilter { $Text -eq 'Would prune: 1 file(s).' } -Times 1 -Exactly
             $script:Failures[0].Manual | Should -Match 'Close programs'
+            $script:Failures[0].Detail | Should -Not -Match 'null-valued'
             $script:Failures[0].Manual | Should -Not -Match 'baseline'
             [IO.File]::ReadAllText($inventory) | Should -Be $saved
             [IO.File]::Exists($sums) | Should -BeTrue
@@ -4293,6 +4294,13 @@ Describe 'Prepare-PcRecovery.ps1' {
             Remove-Item -LiteralPath $new
             Update-ManagedFiles -Root $root -Prune
             [IO.File]::Exists($zip) | Should -BeFalse
+        }
+
+        It 'can plan without a connected drive but needs the drive to preview pruning' {
+            Mock Write-PlanTable {}
+            Invoke-PreparePcRecovery -Root 'NoSuchRecoveryDrive:\test' -WhatIf | Should -Be 0
+            Invoke-PreparePcRecovery -Root 'NoSuchRecoveryDrive:\test' -Prune -WhatIf | Should -Be 1
+            $script:Failures[0].Manual | Should -Match 'connected'
         }
 
         It 'rejects an unreadable preview without rewriting its inventory' {
