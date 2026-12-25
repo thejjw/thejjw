@@ -4230,7 +4230,23 @@ Describe 'Prepare-PcRecovery.ps1' {
             [IO.File]::Exists($old) | Should -BeFalse
         }
 
-        It 'retires a checksum file replaced by the downloader under its original name' {
+        It 'previews other files when one is locked without suggesting an inventory reset' {
+            Update-ManagedFiles -Root $root
+            $saved = [IO.File]::ReadAllText($inventory)
+            $script:pruneRows = @()
+            Mock Write-PlanTable {}
+            Mock Write-Detail {}
+            $lock = [IO.File]::Open($old, 'Open', 'Read', 'None')
+            try { Invoke-PreparePcRecovery -Root $root -Prune -WhatIf | Should -Be 1 }
+            finally { $lock.Dispose() }
+            Should -Invoke Write-Detail -ParameterFilter { $Text -eq 'Would prune: 1 file(s).' } -Times 1 -Exactly
+            $script:Failures[0].Manual | Should -Match 'Close programs'
+            $script:Failures[0].Manual | Should -Not -Match 'baseline'
+            [IO.File]::ReadAllText($inventory) | Should -Be $saved
+            [IO.File]::Exists($sums) | Should -BeTrue
+        }
+
+        It 'tracks a replaced checksum even when a later step fails before retirement' {
             Update-ManagedFiles -Root $root
             $script:pruneRows = @([pscustomobject]@{
                 Category = '04-etc\python'; FileName = 'package-1.zip'; SidecarName = 'sums-1.txt'
@@ -4243,6 +4259,11 @@ Describe 'Prepare-PcRecovery.ps1' {
                 return $true
             }
             Save-CatalogRow -Root $root -Row $script:pruneRows[0] | Should -BeTrue
+            $script:Failures = @('unrelated failure')
+            Update-ManagedFiles -Root $root -Prune
+            Reset-State
+            Save-CatalogRow -Root $root -Row $script:pruneRows[0] | Should -BeTrue
+            Should -Invoke Invoke-FileDownload -Exactly -Times 1
             Update-ManagedFiles -Root $root
             [IO.File]::ReadAllText($sums) | Should -Match 'package-1.zip'
             Reset-State

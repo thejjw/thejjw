@@ -78,8 +78,9 @@
     reuse.
 .PARAMETER Prune
     After a successful refresh, remove obsolete managed downloads whose
-    SHA-256 still matches tools\managed-files.json. All successful runs
-    maintain this inventory. The first run establishes a baseline only.
+    SHA-256 still matches tools\managed-files.json. Each run records its
+    verified downloads, even if another step fails. The first run only
+    establishes a baseline; failed or incomplete runs never prune.
     Use only on a trusted, private tree. -WhatIf previews catalog removals
     offline; live releases are decided only during a real run.
 .PARAMETER SkipTiny11
@@ -1033,7 +1034,7 @@ that already match their expected hash are skipped, interrupted downloads
 resume from their .partial file.
 
 CLEANUP
-  Successful runs record verified catalog downloads, checksum files, Firefox
+  Each run records verified catalog downloads, checksum files, Firefox
   installers and verified Ventoy and Tiny11 builder ZIPs in tools\managed-files.json.
   The first run establishes a baseline. Later, use -Prune -WhatIf for an
   offline preview or -Prune to remove unchanged, obsolete downloads after a
@@ -7908,15 +7909,11 @@ function Write-ManagedFiles([string]$Path, [hashtable]$Files) {
     }
 }
 
-# Merge verified downloads into the last successful inventory. Absence from
+# Merge verified downloads into the previous inventory. Absence from
 # VerifiedHashes alone never implies retirement (optional rows, declined work).
 function Update-ManagedFiles {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Root, [string]$NetbootArch = 'x64', [string]$MintHwe = 'None', [switch]$Prune)
-    if ($script:Failures.Count -and -not $WhatIfPreference) {
-        Write-Detail 'Skipping inventory and pruning because preparation failed.'
-        return
-    }
     $relative = 'tools\managed-files.json'
     $manifest = Join-Path $Root $relative
     if ($WhatIfPreference -and -not [IO.Directory]::Exists($Root)) {
@@ -7954,9 +7951,11 @@ function Update-ManagedFiles {
     if ($WhatIfPreference) {
         Write-Detail 'Prune preview: catalog only; Firefox, Ventoy and Tiny11 builder versions require a live run.'
     } else {
-        if (!$complete) {
-            Write-Detail 'Skipping inventory and pruning: not all selected catalog files verified.'
-            return
+        # Preserve new verified hashes (especially replaced sidecars) even
+        # when another step failed. Keep all previous retirement candidates.
+        if ($Prune -and (!$complete -or $script:Failures.Count)) {
+            Write-Detail 'Skipping pruning: preparation failed or verification was incomplete.'
+            $Prune = $false
         }
         $prefix = $Root.TrimEnd('\') + '\'
         foreach ($path in $script:VerifiedHashes.Keys) {
@@ -7996,7 +7995,6 @@ function Update-ManagedFiles {
                     $removed++
                 }
             } catch {
-                if ($WhatIfPreference) { throw }
                 Write-Failure -Name "Prune $name" -Detail $_.Exception.Message -Manual @(
                     "Close programs using $path, check permissions and read-only attributes, then re-run with -Prune."
                 )
@@ -8032,8 +8030,10 @@ function Invoke-PreparePcRecovery {
         if (-not $PSCmdlet.ShouldProcess($Root, 'Download and verify the recovery USB file set')) {
             Write-PlanTable -NetbootArch $NetbootArch -MintHwe $MintHwe
             if ($Prune -and $WhatIfPreference) {
+                $priorFailures = $script:Failures.Count
                 try { Update-ManagedFiles -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe -Prune -WhatIf }
                 catch { Write-Failure -Name 'Prune preview' -Detail $_.Exception.Message -Manual @($inventoryHint); return 1 }
+                if ($script:Failures.Count -gt $priorFailures) { return 1 }
             }
             return 0
         }
