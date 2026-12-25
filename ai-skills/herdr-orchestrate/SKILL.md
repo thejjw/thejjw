@@ -112,12 +112,11 @@ its header. Keep agents interactive so they can be watched and steered.
   context (commit hashes, specific findings) to the next child. Avoid direct
   child-to-child messaging loops unless the user explicitly asks for them,
   and never between two writers sharing a working tree.
-- Retire a child (`hc kill <n>` and `hc rm <n>`) and start fresh when
-  switching roles, moving to an unrelated task, when its context has grown
-  stale or bloated after heavy external changes, or when you want an
-  independent final review without prior back-and-forth bias. Otherwise keep
-  needed children parked until the overall work is accepted, then clean up
-  every child you started.
+- Retire a child (`hc kill <n>` and `hc rm <n>`) and start fresh when moving
+  to an unrelated task, when its context has grown stale or bloated after
+  heavy external changes, or when you want an independent final review
+  without prior back-and-forth bias. Otherwise keep needed children parked
+  until the overall work is accepted, then clean up every child you started.
 
 ## 5. Several agents changing one repo
 
