@@ -68,15 +68,15 @@ Describe 'Prepare-PcRecovery.ps1' {
                 FileBusyboxLinuxArm64 = 'busybox-1.38.0-aarch64-linux-musl.tar.gz'; BusyboxLinuxArm64Sha256 = '9ecc36970a720c54e92b69e770c375cbdc51b5247a6147efe6759ce3bac4857d'
             }
             $expected['DirEdit'] = 'edit'
-            $expected['EditVersion'] = '2.0.0'
-            $expected['EditTag'] = 'v2.0.0'
-            $expected['EditReleased'] = '2026-04-28'
-            $expected['EditUrlBase'] = 'https://github.com/microsoft/edit/releases/download/v2.0.0/'
-            $expected['EditReleasesUrl'] = 'https://github.com/microsoft/edit/releases/tag/v2.0.0'
-            $expected['FileEditWindows'] = 'edit-2.0.0-x86_64-windows.zip'
-            $expected['FileEditLinuxX64'] = 'edit-2.0.0-x86_64-linux-gnu.tar.gz'
-            $expected['EditWindowsSha256'] = '97b8f2c667faea8f211af5f9c879602949164911d74d16f540bbe31ad46c14cb'
-            $expected['EditLinuxX64Sha256'] = '7854d477e73e7b94cd02f35959eea778a4d8408f6ffc657644ae1a715124786c'
+            $expected['EditVersion'] = '2.1.0'
+            $expected['EditTag'] = 'v2.1.0'
+            $expected['EditReleased'] = '2026-12-24'
+            $expected['EditUrlBase'] = 'https://github.com/microsoft/edit/releases/download/v2.1.0/'
+            $expected['EditReleasesUrl'] = 'https://github.com/microsoft/edit/releases/tag/v2.1.0'
+            $expected['FileEditWindows'] = 'edit-2.1.0-x86_64-windows.zip'
+            $expected['FileEditLinuxX64'] = 'edit-2.1.0-x86_64-linux-gnu.tar.gz'
+            $expected['EditWindowsSha256'] = '2e3b14025766ca920d4cc88525002bcb451b97746a41d652a5fa2868abc35b9a'
+            $expected['EditLinuxX64Sha256'] = '2dcc47c60c4abfea0bc341a589340814253e08a5a58b886e11a20f5e9264a9d9'
             $expected['DirTmux'] = 'tmux'
             $expected['TmuxVersion'] = '3.8a'
             $expected['TmuxTag'] = 'v3.8a'
@@ -152,19 +152,19 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['JqSumsUrl'] = 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/sha256sum.txt'
             $expected['FileJqSums'] = 'sha256sum-jq-1.8.2.txt'
             $expected['DirPi'] = 'pi'
-            $expected['PiVersion'] = '1.10.0'
-            $expected['PiTag'] = 'v1.10.0'
-            $expected['PiReleased'] = '2026-12-11'
-            $expected['PiUrlBase'] = 'https://github.com/earendil-works/pi/releases/download/v1.10.0/'
-            $expected['PiReleasesUrl'] = 'https://github.com/earendil-works/pi/releases/tag/v1.10.0'
-            $expected['PiSumsUrl'] = 'https://github.com/earendil-works/pi/releases/download/v1.10.0/SHA256SUMS'
-            $expected['FilePiSums'] = 'SHA256SUMS-pi-1.10.0.txt'
+            $expected['PiVersion'] = '1.11.0'
+            $expected['PiTag'] = 'v1.11.0'
+            $expected['PiReleased'] = '2026-12-21'
+            $expected['PiUrlBase'] = 'https://github.com/earendil-works/pi/releases/download/v1.11.0/'
+            $expected['PiReleasesUrl'] = 'https://github.com/earendil-works/pi/releases/tag/v1.11.0'
+            $expected['PiSumsUrl'] = 'https://github.com/earendil-works/pi/releases/download/v1.11.0/SHA256SUMS'
+            $expected['FilePiSums'] = 'SHA256SUMS-pi-1.11.0.txt'
             $expected['PiWindowsAsset'] = 'pi-windows-x64.zip'
             $expected['PiLinuxAsset'] = 'pi-linux-x64.tar.gz'
-            $expected['FilePiWindows'] = 'pi-1.10.0-windows-x64.zip'
-            $expected['FilePiLinux'] = 'pi-1.10.0-linux-x64.tar.gz'
-            $expected['PiWindowsSha256'] = 'ebfb395df6253aebf410f1efb27c8bc763d126b525f6a6b0adef6b952e5761cb'
-            $expected['PiLinuxSha256'] = '9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82'
+            $expected['FilePiWindows'] = 'pi-1.11.0-windows-x64.zip'
+            $expected['FilePiLinux'] = 'pi-1.11.0-linux-x64.tar.gz'
+            $expected['PiWindowsSha256'] = '551ef784e8cb1e9ad72fe0ba266302072517794e695db2463c1b6f5a39115811'
+            $expected['PiLinuxSha256'] = '347e2f9f2a33eca08b60587e227ea9262772bf1f344708a9b7fc31f7d2bcb6ba'
             $expected['FilePiHelperPs1'] = 'pi-local.ps1'
             $expected['FilePiHelperCmd'] = 'pi-local.cmd'
             $expected['FilePiHelperSh'] = 'pi-local.sh'
@@ -286,9 +286,9 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'wires the stable Clonezilla checksum sidecar' {
-            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-11-amd64.iso' } | Select-Object -First 1
+            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-12-amd64.iso' } | Select-Object -First 1
             $clone.SidecarUrl | Should -Be 'https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT'
-            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-11.txt'
+            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-12.txt'
             $hiren = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.2.iso' } | Select-Object -First 1
             $hiren.FileName | Should -Be 'HBCD_PE_x64_v2.0.2.iso'
             $hiren.Url | Should -Be 'https://www.hirensbootcd.org/files/HBCD_PE_x64_v2.0.2.iso'
@@ -1370,7 +1370,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://github\.com/microsoft/edit/releases/download/v2\.0\.0/edit-2\.0\.0-x86_64-(windows\.zip|linux-gnu\.tar\.gz)$'
+                $row.Url | Should -Match '^https://github\.com/microsoft/edit/releases/download/v2\.1\.0/edit-2\.1\.0-x86_64-(windows\.zip|linux-gnu\.tar\.gz)$'
                 $row.SidecarUrl | Should -BeNullOrEmpty
                 $row.SidecarName | Should -BeNullOrEmpty
                 $row.Check | Should -Match 'GitHub release asset digest'
@@ -2934,7 +2934,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be $script:BusyboxReleased
             (Get-TopicReadmeMeta -Topic 'curl').Note | Should -Match 'BusyBox.*x86_64 or aarch64'
             (Get-TopicReadmeMeta -Topic 'busybox').Trust | Should -Match 'Unsigned release SHA256SUMS'
-            (Get-TopicReadmeMeta -Topic 'edit').Released | Should -Be '2026-04-28'
+            (Get-TopicReadmeMeta -Topic 'edit').Released | Should -Be '2026-12-24'
             (Get-TopicReadmeMeta -Topic 'tmux').Released | Should -Be '2026-12-10'
             (Get-TopicReadmeMeta -Topic 'btop').Released | Should -Be '2026-10-25'
             (Get-TopicReadmeMeta -Topic 'eza').Released | Should -Be '2026-07-09'
@@ -2947,7 +2947,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             (Get-TopicReadmeMeta -Topic 'cmatrix').Released | Should -Be '2026-08-08'
             (Get-TopicReadmeMeta -Topic 'bwrap').Released | Should -Be '2026-12-15'
             (Get-TopicReadmeMeta -Topic 'zstd').Released | Should -Be '2026-11-23'
-            (Get-TopicReadmeMeta -Topic 'pi').Released | Should -Be '2026-12-11'
+            (Get-TopicReadmeMeta -Topic 'pi').Released | Should -Be '2026-12-21'
         }
 
         It 'parses published_at as string or datetime' {
@@ -4684,23 +4684,23 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.SidecarUrl | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.10.0/SHA256SUMS'
-                $row.SidecarName | Should -Be 'SHA256SUMS-pi-1.10.0.txt'
+                $row.SidecarUrl | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.11.0/SHA256SUMS'
+                $row.SidecarName | Should -Be 'SHA256SUMS-pi-1.11.0.txt'
                 $row.Check.Contains('content\04-etc\pi\' + $row.FileName + ' by hand') | Should -BeTrue
                 $row.Check | Should -Match 'GitHub asset digest'
             }
-            $win = $rows | Where-Object { $_.FileName -eq 'pi-1.10.0-windows-x64.zip' }
-            $win.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-windows-x64.zip'
-            $win.Hash | Should -Be 'ebfb395df6253aebf410f1efb27c8bc763d126b525f6a6b0adef6b952e5761cb'
-            $linux = $rows | Where-Object { $_.FileName -eq 'pi-1.10.0-linux-x64.tar.gz' }
-            $linux.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.10.0/pi-linux-x64.tar.gz'
-            $linux.Hash | Should -Be '9d3ab63c88f9974b74526b206592f50b2ef6e5858a5016d174a0234b28a6bd82'
+            $win = $rows | Where-Object { $_.FileName -eq 'pi-1.11.0-windows-x64.zip' }
+            $win.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-windows-x64.zip'
+            $win.Hash | Should -Be '551ef784e8cb1e9ad72fe0ba266302072517794e695db2463c1b6f5a39115811'
+            $linux = $rows | Where-Object { $_.FileName -eq 'pi-1.11.0-linux-x64.tar.gz' }
+            $linux.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-linux-x64.tar.gz'
+            $linux.Hash | Should -Be '347e2f9f2a33eca08b60587e227ea9262772bf1f344708a9b7fc31f7d2bcb6ba'
         }
 
         It 'labels the pi trust anchor as an unsigned release checksum file' {
             $meta = Get-TopicReadmeMeta -Topic 'pi'
-            $meta.Version | Should -Be '1.10.0'
-            $meta.Source | Should -Be 'https://github.com/earendil-works/pi/releases/tag/v1.10.0'
+            $meta.Version | Should -Be '1.11.0'
+            $meta.Source | Should -Be 'https://github.com/earendil-works/pi/releases/tag/v1.11.0'
             $meta.Trust | Should -Match 'unsigned'
             $meta.Trust | Should -Not -Match 'publisher-signed'
         }
