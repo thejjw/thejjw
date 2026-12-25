@@ -1,7 +1,7 @@
 ---
 harness: claude
 probe: claude
-command: claude --dangerously-skip-permissions --model opus --effort medium
+command: claude --dangerously-skip-permissions --model opus --effort low
 ---
 Anthropic Claude Code, interactive.
 
@@ -11,7 +11,7 @@ Anthropic Claude Code, interactive.
   version, Claude selects the newest permitted Opus (or warns and uses the
   default model if none is allowed); check `/model` after a substitution.
   See [model configuration](https://code.claude.com/docs/en/model-config).
-- `--effort medium`: pins Opus 5.5's unconfigured default reasoning effort,
+- `--effort low`: sets low reasoning effort for every Claude role,
   overriding both `effortLevel` and per-model levels under `modelSettings`.
   `CLAUDE_CODE_EFFORT_LEVEL` still takes precedence and `maxEffortLevel`
   can cap effort (verified 2026-12, Claude Code 2.1.353).
