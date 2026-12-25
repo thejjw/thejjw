@@ -558,11 +558,11 @@ $_AiSkillsInternal = @{
     RepoUrl               = 'https://github.com/thejjw/thejjw.git'
     Branch                = 'main'
     SparsePath            = 'ai-skills'
-    OpenCodeClaudeSkills  = @('codebase-docs', 'web-search-ddg', 'web-search-startpage', 'z-ai-usage-query', 'minimax-usage-query', 'deepseek-usage-query', 'kimi-usage-query', 'deep-research', 'polish-document', 'rust-style', 'cpp-style', 'herdr-orchestrate')
+    SharedAndClaudeSkills  = @('codebase-docs', 'web-search-ddg', 'web-search-startpage', 'z-ai-usage-query', 'minimax-usage-query', 'deepseek-usage-query', 'kimi-usage-query', 'deep-research', 'polish-document', 'rust-style', 'cpp-style', 'herdr-orchestrate')
     AntigravitySharedSkills  = @('codebase-docs', 'deep-research', 'polish-document', 'rust-style', 'cpp-style', 'herdr-orchestrate')
     AntigravityCliOnlySkills = @('session-exporter', 'agy-usage-query')
     CodexSkills           = @('export-chat-codex', 'polish-document', 'rust-style', 'cpp-style', 'herdr-orchestrate')
-    OpenCodeSkillsPath    = '.agents\skills'
+    SharedAgentSkillsPath    = '.agents\skills'
     ClaudeSkillsPath      = '.claude\skills'
     AntigravityAppSkillsPath = '.gemini\config\skills'
     AntigravityCliSkillsPath = '.gemini\antigravity-cli\skills'
@@ -13509,7 +13509,8 @@ function Install-AiSkills {
     Uses shallow, blobless, narrowed sparse Git clones (tip commit only, no
     history) to fetch only the requested skill directories from the thejjw
     repository and $_AiSkillsInternal.ExternalSources, then installs them into
-    OpenCode, Claude Code, Antigravity App/IDE, Antigravity CLI, and Codex.
+    the shared .agents\skills directory (used by OpenCode, pi, omp, and others)
+    and the Claude Code, Antigravity App/IDE, Antigravity CLI, and Codex directories.
     Clones are cached under %TEMP% by default; each cache clone carries an
     ownership marker in its .git directory, and a directory without it is never
     deleted, reset, or cleaned. When the remote is unreachable, a matching
@@ -13582,12 +13583,12 @@ function Install-AiSkills {
         )
     }
 
-    $openCodeClaudeSkills = @($_AiSkillsInternal.OpenCodeClaudeSkills)
+    $sharedAndClaudeSkills = @($_AiSkillsInternal.SharedAndClaudeSkills)
     $antigravitySharedSkills = @($_AiSkillsInternal.AntigravitySharedSkills)
     $antigravityCliSkills = @($antigravitySharedSkills + @($_AiSkillsInternal.AntigravityCliOnlySkills) | Select-Object -Unique)
     $codexSkills = @($_AiSkillsInternal.CodexSkills)
 
-    $openCodeSkillsDir = Join-Path $env:USERPROFILE $_AiSkillsInternal.OpenCodeSkillsPath
+    $sharedAgentSkillsDir = Join-Path $env:USERPROFILE $_AiSkillsInternal.SharedAgentSkillsPath
     $claudeSkillsDir = Join-Path $env:USERPROFILE $_AiSkillsInternal.ClaudeSkillsPath
     $antigravityTargets = @(
         @{
@@ -15209,7 +15210,7 @@ function Install-AiSkills {
             Write-Verbose "Using uncached temporary clone root: $cloneRoot"
         }
 
-        $allInternalSkills = @($openCodeClaudeSkills + $antigravityCliSkills + $codexSkills | Select-Object -Unique)
+        $allInternalSkills = @($sharedAndClaudeSkills + $antigravityCliSkills + $codexSkills | Select-Object -Unique)
         $skillsSourceDir = $null
         $internalCloneDir = $null
         if ($allInternalSkills.Count -gt 0) {
@@ -15300,18 +15301,18 @@ function Install-AiSkills {
         }
 
         $toolTargets = @(
-            @{ ToolName = 'OpenCode'; DestinationRoot = $openCodeSkillsDir; Skills = $openCodeClaudeSkills; IsOpenCode = $true }
-            @{ ToolName = 'Claude Code'; DestinationRoot = $claudeSkillsDir; Skills = $openCodeClaudeSkills; IsOpenCode = $false }
+            @{ ToolName = 'Shared agent skills'; DestinationRoot = $sharedAgentSkillsDir; Skills = $sharedAndClaudeSkills; ConfigureOpenCodePermissions = $true }
+            @{ ToolName = 'Claude Code'; DestinationRoot = $claudeSkillsDir; Skills = $sharedAndClaudeSkills; ConfigureOpenCodePermissions = $false }
         )
         foreach ($target in $antigravityTargets) {
             $toolTargets += @{
                 ToolName        = $target.ToolName
                 DestinationRoot = $target.DestinationRoot
                 Skills          = $target.Skills
-                IsOpenCode      = $false
+                ConfigureOpenCodePermissions = $false
             }
         }
-        $toolTargets += @{ ToolName = 'Codex'; DestinationRoot = $codexSkillsDir; Skills = $codexSkills; IsOpenCode = $false }
+        $toolTargets += @{ ToolName = 'Codex'; DestinationRoot = $codexSkillsDir; Skills = $codexSkills; ConfigureOpenCodePermissions = $false }
 
         $summaryLines = New-Object System.Collections.Generic.List[string]
         foreach ($target in $toolTargets) {
@@ -15352,11 +15353,11 @@ function Install-AiSkills {
                 $toolSkipped += $extOutcome.Skipped
             }
 
-            # Configure OpenCode as soon as its own installation finishes so a
+            # Configure OpenCode as soon as the shared installation finishes so a
             # failure in another tool cannot leave installed skills inaccessible.
             # Only skills that are actually present (installed or up to date)
             # are allowed; failed ones are left out.
-            if ($target.IsOpenCode) {
+            if ($target.ConfigureOpenCodePermissions) {
                 $openCodeActive = @($toolInstalled + $toolSkipped | Select-Object -Unique)
                 if ($openCodeActive.Count -gt 0) {
                     try {

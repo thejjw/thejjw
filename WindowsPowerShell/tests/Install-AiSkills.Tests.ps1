@@ -42,7 +42,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $fixtureSkills -Force
 
         $allSkills = @(
-            $_AiSkillsInternal.OpenCodeClaudeSkills
+            $_AiSkillsInternal.SharedAndClaudeSkills
             $_AiSkillsInternal.AntigravitySharedSkills
             $_AiSkillsInternal.AntigravityCliOnlySkills
             $_AiSkillsInternal.CodexSkills
@@ -189,7 +189,7 @@ Describe 'Install-AiSkills' {
 
         # Returns the OpenCode skill names (taste-skill also as its alias).
         function Get-OpenCodeCandidateNames {
-            foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+            foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
                 $skill
                 if ($skill -eq 'taste-skill') { 'design-taste-frontend' }
             }
@@ -352,7 +352,7 @@ Describe 'Install-AiSkills' {
 
         $configPath = Join-Path $env:USERPROFILE '.config\opencode\opencode.jsonc'
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             $config.permission.skill.$skill | Should -Be 'allow'
         }
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
@@ -473,7 +473,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.jsonc'
         $skillPermissions = @{}
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             $skillPermissions[$skill] = 'allow'
             if ($skill -eq 'taste-skill') { $skillPermissions['design-taste-frontend'] = 'allow' }
         }
@@ -1026,7 +1026,7 @@ Describe 'Install-AiSkills' {
 
     It 'installs only external skills when all internal selections are empty' {
         $_AiSkillsInternal = $_AiSkillsInternal.Clone()
-        $_AiSkillsInternal.OpenCodeClaudeSkills = @()
+        $_AiSkillsInternal.SharedAndClaudeSkills = @()
         $_AiSkillsInternal.AntigravitySharedSkills = @()
         $_AiSkillsInternal.AntigravityCliOnlySkills = @()
         $_AiSkillsInternal.CodexSkills = @()
@@ -1383,7 +1383,7 @@ Describe 'Install-AiSkills' {
             throw 'backup cleanup failed'
         }
 
-        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*OpenCode/codebase-docs*backup cleanup failed*'
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*Shared agent skills/codebase-docs*backup cleanup failed*'
 
         Get-Content -LiteralPath (Join-Path $skillPath 'old.txt') | Should -Be 'old'
         Test-Path -LiteralPath (Join-Path $skillPath 'b.txt') | Should -BeFalse
@@ -1542,7 +1542,7 @@ Describe 'Install-AiSkills' {
             & $script:copyItemCommand -Path $Path -Destination $Destination -Recurse:$Recurse -Force:$Force -ErrorAction Stop
         }
 
-        { Install-AiSkills -RepoUrl $repo -Branch main } | Should -Throw '*OpenCode/codebase-docs*'
+        { Install-AiSkills -RepoUrl $repo -Branch main } | Should -Throw '*Shared agent skills/codebase-docs*'
 
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
         $config.permission.skill.'herdr-orchestrate' | Should -Be 'allow'
@@ -1726,13 +1726,13 @@ Describe 'Install-AiSkills' {
         $script:skillsParent = Join-Path (Get-TestCacheRoot) 'thejjw\ai-skills'
         $script:realSkills = Join-Path $env:USERPROFILE 'relocated-skills'
         Mock Write-Host { }
-        Mock Write-Host -ParameterFilter { "$Object" -like "*Installing skill 'deep-research' to OpenCode*" } {
+        Mock Write-Host -ParameterFilter { "$Object" -like "*Installing skill 'deep-research' to Shared agent skills*" } {
             [IO.Directory]::Move($script:skillsParent, $script:realSkills)
             $null = New-Item -ItemType Junction -Path $script:skillsParent -Target $script:realSkills
         }
         try {
             { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } |
-                Should -Throw '*OpenCode/deep-research: Refusing to copy linked skill path*ai-skills*'
+                Should -Throw '*Shared agent skills/deep-research: Refusing to copy linked skill path*ai-skills*'
         }
         finally {
             if ([IO.Directory]::Exists($script:realSkills) -and [IO.Directory]::Exists($script:skillsParent)) {
@@ -1751,7 +1751,7 @@ Describe 'Install-AiSkills' {
         $script:deepResearchCopies = 0
         # Plant the link after the cache is validated, right before the copy.
         Mock Write-Host { }
-        Mock Write-Host -ParameterFilter { "$Object" -like "*Installing skill 'deep-research' to OpenCode*" } {
+        Mock Write-Host -ParameterFilter { "$Object" -like "*Installing skill 'deep-research' to Shared agent skills*" } {
             if (-not (Test-Path -LiteralPath $script:plantedLink)) {
                 $null = New-Item -ItemType Junction -Path $script:plantedLink -Target $script:junctionTarget
             }
@@ -1763,7 +1763,7 @@ Describe 'Install-AiSkills' {
         }
 
         try {
-            { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*OpenCode/deep-research: Refusing to copy linked skill path*'
+            { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*Shared agent skills/deep-research: Refusing to copy linked skill path*'
         }
         finally {
             if (Test-Path -LiteralPath $script:plantedLink) { [IO.Directory]::Delete($script:plantedLink) }
@@ -1829,7 +1829,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
         $skillRules = [ordered]@{}
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             $skillRules[$skill] = 'allow'
             if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
         }
@@ -1849,7 +1849,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
         $skillRules = [ordered]@{}
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             $skillRules[$skill] = 'allow'
             if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
         }
@@ -1866,7 +1866,7 @@ Describe 'Install-AiSkills' {
         $wildcardIndex = [array]::IndexOf($names, '*')
         ($rules | Where-Object { $_.Name -eq '*' }).Value | Should -Be 'deny'
         ($rules | Where-Object { $_.Name -eq 'deep-*' }).Value | Should -Be 'ask'
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             [array]::IndexOf($names, $skill) | Should -BeGreaterThan $wildcardIndex
             ($rules | Where-Object { $_.Name -eq $skill }).Value | Should -Be 'allow'
         }
@@ -1883,7 +1883,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
         $skillRules = [ordered]@{}
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             $skillRules[$skill] = 'allow'
             if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
         }
@@ -1905,7 +1905,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
         $skillRules = [ordered]@{}
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             $skillRules[$skill] = 'allow'
             if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
         }
@@ -1917,7 +1917,7 @@ Describe 'Install-AiSkills' {
         $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
         @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('bash', '*', 'skill')
         $permission.'*' | Should -Be 'deny'
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             $permission.skill.$skill | Should -Be 'allow'
         }
         # The replayed '*' deny still governs every unrelated skill.
@@ -2036,7 +2036,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path $configDir -Force
         $configPath = Join-Path $configDir 'opencode.json'
         $skillRules = [ordered]@{}
-        foreach ($skill in $_AiSkillsInternal.OpenCodeClaudeSkills) {
+        foreach ($skill in $_AiSkillsInternal.SharedAndClaudeSkills) {
             $skillRules[$skill.ToUpperInvariant()] = 'allow'
             if ($skill -eq 'taste-skill') { $skillRules['design-taste-frontend'] = 'allow' }
         }
