@@ -3767,6 +3767,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match '40 GB of RAM or RAM \+ VRAM'
             $rootText | Should -Match 'Ternary Bonsai 2\.5'
             $rootText | Should -Match 'LFM3-VL-2B'
+            foreach ($topic in 'python','7zip','putty','winscp','cyberduck','tabby','golang','nodejs','tigervnc','ultravnc') {
+                [IO.File]::ReadAllText((Join-Path $root "content\04-etc\$topic\README.txt")) | Should -Match '-Prune'
+            }
             $contentText | Should -Match 'llamafile'
             $contentText | Should -Match '(?m)^  04-etc\\ {8}Post-boot'
             $contentText | Should -Match '(?m)^ {17}firefox\\'
@@ -4301,6 +4304,18 @@ Describe 'Prepare-PcRecovery.ps1' {
             Invoke-PreparePcRecovery -Root 'NoSuchRecoveryDrive:\test' -WhatIf | Should -Be 0
             Invoke-PreparePcRecovery -Root 'NoSuchRecoveryDrive:\test' -Prune -WhatIf | Should -Be 1
             $script:Failures[0].Manual | Should -Match 'connected'
+        }
+
+        It 'distinguishes an absent folder from an inaccessible volume during preview' {
+            Mock Write-PlanTable {}
+            $missing = Join-Path $root 'missing'
+            Invoke-PreparePcRecovery -Root $missing -Prune -WhatIf | Should -Be 0
+            [IO.Directory]::Exists($missing) | Should -BeFalse
+            $drives = [IO.DriveInfo]::GetDrives().Name
+            $unused = 90..68 | Where-Object { "$([char]$_):\" -notin $drives } | Select-Object -First 1
+            if ($unused) {
+                { Update-ManagedFiles -Root "$([char]$unused):\missing" -Prune -WhatIf } | Should -Throw
+            }
         }
 
         It 'rejects an unreadable preview without rewriting its inventory' {
