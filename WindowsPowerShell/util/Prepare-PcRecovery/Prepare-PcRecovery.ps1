@@ -6301,8 +6301,10 @@ function Save-CatalogRow {
             Write-Detail "Stale sidecar, re-downloading: $($Row.SidecarName)"
             Remove-Item -LiteralPath $sidecarPath -Force -ErrorAction SilentlyContinue
         }
+        $downloadedSidecar = $false
         if (-not (Test-Path -LiteralPath $sidecarPath)) {
-            if (-not (Invoke-FileDownload -Url $Row.SidecarUrl -OutFile $sidecarPath)) {
+            $downloadedSidecar = Invoke-FileDownload -Url $Row.SidecarUrl -OutFile $sidecarPath
+            if (!$downloadedSidecar) {
                 Write-Detail "Sidecar unavailable, skipping: $($Row.SidecarName)"
             }
         }
@@ -6319,6 +6321,9 @@ function Save-CatalogRow {
                 }
             } else {
                 $script:Sidecars[$outFile] = $Row.SidecarName
+                if ($downloadedSidecar) {
+                    $script:VerifiedHashes[$sidecarPath] = Get-LocalSha256 $sidecarPath
+                }
             }
         }
     }
@@ -6389,7 +6394,8 @@ function Install-Ventoy {
         if ($CleanDownloads -and $hasZip -and $PSCmdlet.ShouldProcess($zipPath, 'Remove Ventoy zip')) {
             Remove-Item -LiteralPath $zipPath -Force
         }
-        if ($hasZip -and -not $CleanDownloads) { $script:VerifiedHashes[$zipPath] = $expected }
+        # Record the installed release even when -CleanDownloads removes its ZIP.
+        $script:VerifiedHashes[$zipPath] = $expected
         Write-Ok 'Skipped (verified): Ventoy2Disk.exe'
         $script:Results += [pscustomobject]@{ Name = 'Ventoy'; Status = 'Skipped'; Detail = 'installed release and executable match' }
         return $true
@@ -6434,7 +6440,7 @@ function Install-Ventoy {
             Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
         }
         [IO.File]::WriteAllText($marker, "${expected}:$exeHash")
-        if (-not $CleanDownloads) { $script:VerifiedHashes[$zipPath] = $expected }
+        $script:VerifiedHashes[$zipPath] = $expected
         if ($CleanDownloads -and $PSCmdlet.ShouldProcess($zipPath, 'Remove Ventoy zip')) {
             Remove-Item -LiteralPath $zipPath -Force
         }
@@ -7609,11 +7615,9 @@ function Invoke-Tiny11Build {
     }
     $zipPath = Join-Path $builderDir $release.Name
     if (-not (Save-VerifiedFile -Url $release.ZipUrl -OutFile $zipPath -ExpectedHash $expected -Name 'Tiny11 builder')) { return $false }
-    if (-not $CleanDownloads -and (Test-Path -LiteralPath $zipPath -PathType Leaf)) {
-        $script:VerifiedHashes[$zipPath] = $expected
-    }
     if ($PSCmdlet.ShouldProcess($builderDir, "Extract $($release.Name)")) {
         Expand-Archive -LiteralPath $zipPath -DestinationPath $builderDir -Force
+        $script:VerifiedHashes[$zipPath] = $expected
     }
     if ($CleanDownloads -and -not $WhatIfPreference -and $PSCmdlet.ShouldProcess($zipPath, 'Remove Tiny11 zip')) {
         Remove-Item -LiteralPath $zipPath -Force
@@ -7846,7 +7850,7 @@ function Write-Summary {
 function Test-ManagedFile([string]$Root, [string]$Relative) {
     $path = $Root
     if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) {
-        throw "Linked recovery root: $path"
+        throw [NotSupportedException]::new("Linked recovery root: $path")
     }
     foreach ($part in ($Relative -split '\\')) {
         if ($part -match '[<>:"/|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)' -or !$part) {
@@ -7855,7 +7859,9 @@ function Test-ManagedFile([string]$Root, [string]$Relative) {
         $path = [IO.Path]::Combine($path, $part)
         try { $attributes = [IO.File]::GetAttributes($path) }
         catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $false }
-        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked managed path: $path" }
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw [NotSupportedException]::new("Linked managed path: $path")
+        }
     }
     if ($attributes -band [IO.FileAttributes]::Directory) { throw "Expected a file: $path" }
     return $true
@@ -7937,8 +7943,10 @@ function Update-ManagedFiles {
             $sidecar = Join-Path $dir $script:Sidecars[$path]
             # A shared checksum list can contain local additions. Never adopt
             # a changed sidecar merely because it still lists a valid digest.
-            if (!$files.ContainsKey($sidecar) -and (Test-ManagedFile $Root $sidecar)) {
-                $digest = (Get-FileHash -LiteralPath (Join-Path $Root $sidecar) -Algorithm SHA256 -ErrorAction Stop).Hash
+            $sidecarPath = Join-Path $Root $sidecar
+            $digest = $script:VerifiedHashes[$sidecarPath]
+            if (($digest -or !$files.ContainsKey($sidecar)) -and (Test-ManagedFile $Root $sidecar)) {
+                if (!$digest) { $digest = (Get-FileHash -LiteralPath $sidecarPath -Algorithm SHA256 -ErrorAction Stop).Hash }
                 $files[$sidecar] = [pscustomobject]@{ Path = $sidecar; Hash = $digest; Scope = $scope }
             }
         }
@@ -7958,32 +7966,44 @@ function Update-ManagedFiles {
             elseif ($name -like 'tools\tiny11builder\Tiny11Builder-*-win-x64.zip') { $scope = 'builder' }
             elseif ($script:FirefoxRelease -and $path -eq $script:FirefoxRelease.OutFile) { $scope = 'firefox' }
             else { continue }
+            # Verified, installed ZIPs may already be gone under -CleanDownloads.
+            if ($scope -ne 'firefox') { $active[$scope] = $true }
             if (-not (Test-ManagedFile $Root $name)) { continue }
+            if ($scope -eq 'firefox' -and $script:FirefoxRelease.Source -eq 'live') { $active[$scope] = $true }
             $current[$name] = $true
             $files[$name] = [pscustomobject]@{ Path = $name; Hash = $script:VerifiedHashes[$path]; Scope = $scope }
-            if ($scope -ne 'firefox' -or $script:FirefoxRelease.Source -eq 'live') { $active[$scope] = $true }
         }
     }
     if (!$WhatIfPreference -and !$PSCmdlet.ShouldProcess($manifest, 'Update verified download inventory')) { return }
     $removed = 0
+    $eligible = 0
     if ($Prune) {
         foreach ($name in @($files.Keys)) {
             $entry = $files[$name]
             if ($current[$name] -or !$active[$entry.Scope]) { continue }
             $path = Join-Path $Root $name
-            if (-not (Test-ManagedFile $Root $name)) { continue }
-            if (-not (Test-LocalFileHash -Path $path -ExpectedHash $entry.Hash)) {
-                Write-Detail "Keeping modified file: $name"
-                continue
-            }
-            if ($PSCmdlet.ShouldProcess($path, 'Prune obsolete verified download')) {
-                [IO.File]::Delete($path)
-                $files.Remove($name)
-                Write-Detail "Pruned: $name"
-                $removed++
+            try {
+                if (-not (Test-ManagedFile $Root $name)) { continue }
+                if (-not (Test-LocalFileHash -Path $path -ExpectedHash $entry.Hash)) {
+                    Write-Detail "Keeping modified file: $name"
+                    continue
+                }
+                $eligible++
+                if ($PSCmdlet.ShouldProcess($path, 'Prune obsolete verified download')) {
+                    [IO.File]::Delete($path)
+                    $files.Remove($name)
+                    Write-Detail "Pruned: $name"
+                    $removed++
+                }
+            } catch {
+                if ($WhatIfPreference) { throw }
+                Write-Failure -Name "Prune $name" -Detail $_.Exception.Message -Manual @(
+                    "Close programs using $path, check permissions and read-only attributes, then re-run with -Prune."
+                )
             }
         }
-        Write-Detail "Pruned: $removed file(s)."
+        if ($WhatIfPreference) { Write-Detail "Would prune: $eligible file(s)." }
+        else { Write-Detail "Pruned: $removed file(s)." }
     }
     if (!$WhatIfPreference) {
         Write-ManagedFiles $manifest $files
@@ -8268,7 +8288,11 @@ function Invoke-PreparePcRecovery {
         $contentWrittenUtc = Get-UtcStamp
         Write-ReadmeFile -Path (Join-Path (Join-Path $Root $script:DirContent) $script:FileReadme) -Text ((Get-ContentReadmeTemplate -WrittenUtc $contentWrittenUtc -RunStartedUtc $runStartedUtc) -f ($isoBlocks -join "`r`n`r`n"))
         Invoke-SafeStep -Name 'Download inventory' -Manual @($inventoryHint) -Body {
-            Update-ManagedFiles -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe -Prune:$Prune
+            try { Update-ManagedFiles -Root $Root -NetbootArch $NetbootArch -MintHwe $MintHwe -Prune:$Prune }
+            catch [NotSupportedException] {
+                if ($Prune) { throw }
+                Write-Detail "Skipping inventory: $($_.Exception.Message)"
+            }
         }
         # The Firefox block also lists other installers found on disk.
         if ($Prune -and $script:FirefoxRelease) {

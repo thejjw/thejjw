@@ -4164,6 +4164,7 @@ Describe 'Prepare-PcRecovery.ps1' {
     }
 
     Context 'managed download cleanup' {
+        BeforeAll { $script:inventoryCatalog = @(Get-RecoveryCatalog) }
         BeforeEach {
             Reset-State
             $root = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -4201,9 +4202,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             [IO.File]::ReadAllText($old) | Should -Be 'original'
             $saved = [IO.File]::ReadAllText($inventory)
             Mock Write-PlanTable {}
-            Mock Test-LocalFileHash { $true }
+            Mock Write-Detail {}
             Invoke-PreparePcRecovery -Root $root -Prune -WhatIf | Should -Be 0
-            Should -Invoke Test-LocalFileHash -Times 2 -Exactly
+            Should -Invoke Write-Detail -ParameterFilter { $Text -eq 'Would prune: 2 file(s).' } -Times 1 -Exactly
             [IO.File]::ReadAllText($inventory) | Should -Be $saved
             [IO.File]::Exists($sums) | Should -BeTrue
             [IO.File]::Exists($old) | Should -BeTrue
@@ -4213,6 +4214,137 @@ Describe 'Prepare-PcRecovery.ps1' {
             [IO.File]::ReadAllText($new) | Should -Be 'upgrade'
             [IO.File]::ReadAllText($manual) | Should -Be 'personal'
             ([IO.File]::ReadAllText($inventory) | ConvertFrom-Json).Files.Count | Should -Be 1
+        }
+
+        It 'keeps an undeletable download tracked while removing other obsolete files' {
+            Update-ManagedFiles -Root $root
+            $script:pruneRows = @()
+            (Get-Item $old).IsReadOnly = $true
+            try { Update-ManagedFiles -Root $root -Prune }
+            finally { (Get-Item $old).IsReadOnly = $false }
+            $script:Failures.Count | Should -Be 1
+            $script:Failures[0].Manual | Should -Match 're-run with -Prune'
+            [IO.File]::Exists($sums) | Should -BeFalse
+            Reset-State
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::Exists($old) | Should -BeFalse
+        }
+
+        It 'retires a checksum file replaced by the downloader under its original name' {
+            Update-ManagedFiles -Root $root
+            $script:pruneRows = @([pscustomobject]@{
+                Category = '04-etc\python'; FileName = 'package-1.zip'; SidecarName = 'sums-1.txt'
+                SidecarUrl = 'https://example.invalid/sums'; HashKind = 'Pinned'
+                Hash = $script:VerifiedHashes[$old]; Name = 'package'; Url = 'https://example.invalid/package'
+            })
+            [IO.File]::WriteAllText($sums, 'stale')
+            Mock Invoke-FileDownload {
+                [IO.File]::WriteAllText($OutFile, ($script:pruneRows[0].Hash + '  package-1.zip'))
+                return $true
+            }
+            Save-CatalogRow -Root $root -Row $script:pruneRows[0] | Should -BeTrue
+            Update-ManagedFiles -Root $root
+            [IO.File]::ReadAllText($sums) | Should -Match 'package-1.zip'
+            Reset-State
+            $script:pruneRows = @()
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::Exists($sums) | Should -BeFalse
+        }
+
+        It 'preserves skipped tool ZIPs but prunes them after a verified replacement was cleaned' -TestCases @(
+            @{ Folder = 'ventoy'; Archive = 'ventoy-1-windows.zip' },
+            @{ Folder = 'tools\tiny11builder'; Archive = 'Tiny11Builder-1-win-x64.zip' }
+        ) {
+            param($Folder, $Archive)
+            $script:pruneRows = @()
+            $folderPath = Join-Path $root $Folder
+            New-Item -ItemType Directory -Path $folderPath -Force | Out-Null
+            $zip = Join-Path $folderPath $Archive
+            [IO.File]::WriteAllText($zip, 'old zip')
+            $script:VerifiedHashes[$zip] = (Get-FileHash $zip).Hash
+            Update-ManagedFiles -Root $root
+            Reset-State
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::Exists($zip) | Should -BeTrue
+            $new = Join-Path $folderPath ($Archive.Replace('-1-', '-2-'))
+            [IO.File]::WriteAllText($new, 'new zip')
+            $script:VerifiedHashes[$new] = (Get-FileHash $new).Hash
+            Remove-Item -LiteralPath $new
+            Update-ManagedFiles -Root $root -Prune
+            [IO.File]::Exists($zip) | Should -BeFalse
+        }
+
+        It 'rejects an unreadable preview without rewriting its inventory' {
+            Mock Write-PlanTable {}
+            [IO.File]::WriteAllText($inventory, 'invalid')
+            Invoke-PreparePcRecovery -Root $root -Prune -WhatIf | Should -Be 1
+            [IO.File]::ReadAllText($inventory) | Should -Be 'invalid'
+            [IO.File]::Exists($old) | Should -BeTrue
+        }
+
+        It 'round trips actual catalog names across all netboot and Mint variants' {
+            $script:pruneRows = $script:inventoryCatalog
+            Reset-State
+            $paths = @{}
+            foreach ($row in $script:pruneRows) {
+                $folder = Join-Path (Join-Path $root content) $row.Category
+                [IO.Directory]::CreateDirectory($folder) | Out-Null
+                $path = Join-Path $folder $row.FileName
+                [IO.File]::WriteAllText($path, $path)
+                $script:VerifiedHashes[$path] = (Get-FileHash -LiteralPath $path).Hash
+                $paths[$path] = $true
+                if ($row.SidecarName) {
+                    $checksum = Join-Path $folder $row.SidecarName
+                    [IO.File]::WriteAllText($checksum, $script:VerifiedHashes[$path])
+                    $script:Sidecars[$path] = $row.SidecarName
+                    $paths[$checksum] = $true
+                }
+            }
+            Update-ManagedFiles -Root $root -NetbootArch x64 -MintHwe 6.17
+            Update-ManagedFiles -Root $root -NetbootArch multi -MintHwe 7.0 -Prune
+            (Read-ManagedFiles $root 'tools\managed-files.json').Count | Should -Be $paths.Count
+        }
+
+        It 'updates the Firefox listing after pruning and skips inventory on a normal linked run' {
+            Mock Install-Ventoy {}
+            Mock Save-RufusTools {}
+            Mock Save-CopypartyTools {}
+            Mock Install-ImgBurnPortable {}
+            Mock Install-LibarchiveTools {}
+            Mock Get-WindowsIsoViaFido {}
+            Mock Initialize-ElevationState {}
+            $script:pruneRows = @($script:inventoryCatalog | Select-Object -First 2)
+            Mock Save-CatalogContent {
+                foreach ($row in $script:pruneRows) {
+                    $path = Join-Path (Join-Path (Join-Path $Root content) $row.Category) $row.FileName
+                    [IO.File]::WriteAllText($path, 'fixture')
+                    $script:VerifiedHashes[$path] = (Get-FileHash $path).Hash
+                }
+            }
+            Mock Save-FirefoxEsr {
+                $file = "Firefox Setup $script:testEsr.exe"
+                $path = Join-Path (Join-Path $Root 'content\04-etc\firefox') $file
+                [IO.File]::WriteAllText($path, $file)
+                $script:VerifiedHashes[$path] = (Get-FileHash $path).Hash
+                $script:FirefoxRelease = [pscustomobject]@{
+                    Source = 'live'; OutFile = $path; FileName = $file; Version = $script:testEsr
+                    Hash = $script:VerifiedHashes[$path]; Url = 'https://example.invalid/firefox'
+                }
+            }
+            $script:testEsr = '151.1esr'
+            Invoke-PreparePcRecovery -Root $root -SkipTiny11 -Prune | Should -Be 0
+            $script:testEsr = '152.1esr'
+            Invoke-PreparePcRecovery -Root $root -SkipTiny11 -Prune | Should -Be 0
+            $text = [IO.File]::ReadAllText((Join-Path $root 'content\README.txt'))
+            $text | Should -Match 'Firefox Setup 152\.1esr'
+            $text | Should -Not -Match 'Firefox Setup 151\.1esr'
+            [IO.File]::Exists((Join-Path $root 'content\04-etc\firefox\Firefox Setup 151.1esr.exe')) | Should -BeFalse
+            $link = "$root-link"
+            New-Item -ItemType Junction -Path $link -Target $root | Out-Null
+            $saved = [IO.File]::ReadAllText($inventory)
+            try { Invoke-PreparePcRecovery -Root $link -SkipTiny11 | Should -Be 0 }
+            finally { [IO.Directory]::Delete($link) }
+            [IO.File]::ReadAllText($inventory) | Should -Be $saved
         }
 
         It 'does not adopt changed sidecars or delete modified obsolete files' {
