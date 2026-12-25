@@ -218,6 +218,12 @@ Describe 'Prepare-PcRecovery.ps1' {
             $expected['ZstdLinuxBuildReleasesUrl'] = 'https://github.com/thejjw/zstd-static/releases/tag/v1.6.0'
             $expected['FileZstdLinuxX64'] = 'zstd-1.6.0-x86_64-linux-musl.tar.gz'
             $expected['ZstdLinuxX64Sha256'] = '089c3157b395e48d8e4f1a181ee7ff19346bb6718315a01661bfd2597cb82d36'
+            $expected['LlamaFileLfmRepo'] = 'jjwsl/lfm3-vl-2b-llamafile'
+            $expected['LlamaFileLfmRevision'] = 'ee98de515ede6cc6f99d79982e3d7b404f9352ca'
+            $expected['LlamaFileLfmUrlBase'] = 'https://huggingface.co/jjwsl/lfm3-vl-2b-llamafile/resolve/ee98de515ede6cc6f99d79982e3d7b404f9352ca/'
+            $expected['LlamaFileLfmTreeUrl'] = 'https://huggingface.co/api/models/jjwsl/lfm3-vl-2b-llamafile/tree/ee98de515ede6cc6f99d79982e3d7b404f9352ca'
+            $expected['FileLlamaFileLfm'] = 'LFM3-VL-2B-Q8_0.llamafile'
+            $expected['FileLlamaFileLfmSums'] = 'SHA256SUMS-lfm3-vl-2b-ee98de5'
             $expected['LlamaFileBonsai25Repo'] = 'jjwsl/ternary-bonsai-2.5-27b-llamafile'
             $expected['LlamaFileBonsai25Revision'] = 'f0941040f99a5db45dbc0d80ef9c6990368c0137'
             $expected['LlamaFileBonsai25Released'] = '2026-12-15'
@@ -1145,7 +1151,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lfBonsai | Should -BeGreaterThan $lfVulkanDll
             $lfQwen | Should -BeGreaterThan $lfBonsai
             $lfGemma | Should -BeGreaterThan $lfBonsai
-            $lfBonsai25 | Should -BeGreaterThan $lfGemma
+            $lfLfm = [array]::IndexOf($script:order, $script:FileLlamaFileLfm)
+            $lfLfm | Should -BeGreaterThan $lfGemma
+            $lfBonsai25 | Should -BeGreaterThan $lfLfm
             $lfQwen | Should -BeGreaterThan $lfBonsai25
             $lfGemma | Should -BeLessThan $nodeWin
             $lfBonsai25 | Should -BeLessThan $nodeWin
@@ -3758,6 +3766,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match 'LOCAL LLM'
             $rootText | Should -Match '40 GB of RAM or RAM \+ VRAM'
             $rootText | Should -Match 'Ternary Bonsai 2\.5'
+            $rootText | Should -Match 'LFM3-VL-2B'
             $contentText | Should -Match 'llamafile'
             $contentText | Should -Match '(?m)^  04-etc\\ {8}Post-boot'
             $contentText | Should -Match '(?m)^ {17}firefox\\'
@@ -4155,9 +4164,10 @@ Describe 'Prepare-PcRecovery.ps1' {
     }
 
     Context 'llamafile kit' {
-        It 'pins the engines, all four model bundles, and six GPU backends to their commits' {
+        It 'pins the engines, all five model bundles, and six GPU backends to their commits' {
             $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq ('04-etc\' + $script:DirLlamaFile) })
-            $rows.Count | Should -Be 12
+            $rows.Count | Should -Be 13
+            $lfmBase = [regex]::Escape($script:LlamaFileLfmUrlBase)
             $mozillaBase = [regex]::Escape($script:LlamaFileUrlBase)
             $qwen4Base = [regex]::Escape($script:LlamaFileQwen4UrlBase)
             $b25Base = [regex]::Escape($script:LlamaFileBonsai25UrlBase)
@@ -4170,11 +4180,18 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match ('^(' + $mozillaBase + '|' + $qwen4Base + '|' + $b25Base + ')')
+                $row.Url | Should -Match ('^(' + $mozillaBase + '|' + $qwen4Base + '|' + $b25Base + '|' + $lfmBase + ')')
                 $row.Url | Should -Not -Match '/main/'
                 $row.AlternateUrl | Should -BeNullOrEmpty
-                $row.SidecarUrl | Should -BeNullOrEmpty
-                $row.SidecarName | Should -BeNullOrEmpty
+                if ($row.FileName -eq $script:FileLlamaFileLfm) {
+                    $row.Url | Should -Be ($script:LlamaFileLfmUrlBase + $script:FileLlamaFileLfm)
+                    $row.Hash | Should -Be 'b300e51a41c4efd3f67a4d8a8839a63fc9a456b5886eaf6e920167589dc71135'
+                    $row.SidecarUrl | Should -Be ($script:LlamaFileLfmUrlBase + 'SHA256SUMS')
+                    $row.SidecarName | Should -Be $script:FileLlamaFileLfmSums
+                } else {
+                    $row.SidecarUrl | Should -BeNullOrEmpty
+                    $row.SidecarName | Should -BeNullOrEmpty
+                }
                 $row.Check | Should -Match 'lfs\.oid'
                 $row.Check | Should -Match 'never point a row at main'
                 $row.Check | Should -Match 'not a publisher-signed checksum'
@@ -4207,6 +4224,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $qwen4Engine.Count | Should -Be 1
             $qwen4Engine[0].Url | Should -Be ($script:LlamaFileQwen4UrlBase + $script:FileLlamaFileQwen4Exe)
             $rows.FileName | Should -Contain $script:FileLlamaFileBonsai
+            $rows.FileName | Should -Contain $script:FileLlamaFileLfm
             $rows.FileName | Should -Contain $script:FileLlamaFileQwen4
             $rows.FileName | Should -Contain $script:FileLlamaFileGemma
             $rows.FileName | Should -Contain $script:FileLlamaFileBonsai25
@@ -4237,6 +4255,10 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains($script:FileLlamaFileEngine) | Should -BeTrue
             $text.Contains($script:FileLlamaFileQwen4Exe) | Should -BeTrue
             $text.Contains($script:FileLlamaFileBonsai) | Should -BeTrue
+            $text.Contains('.\' + $script:FileLlamaFileLfm + '.exe --cli --gpu disable --image screen.png') | Should -BeTrue
+            $text.Contains($script:LlamaFileLfmTreeUrl) | Should -BeTrue
+            $text.Contains($script:FileLlamaFileLfmSums) | Should -BeTrue
+            $text | Should -Match 'LFM Open License'
             $text.Contains($script:FileLlamaFileQwen4) | Should -BeTrue
             $text.Contains($script:FileLlamaFileGemma) | Should -BeTrue
             $text.Contains($script:FileLlamaFileBonsai25) | Should -BeTrue
@@ -4317,6 +4339,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $lines | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
             $lines | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
             $lines | Should -Match ([regex]::Escape($script:LlamaFileQwen4Revision.Substring(0, 7)))
+            $lines | Should -Match 'LFM3-VL-2B'
+            $lines | Should -Match $script:LlamaFileLfmRevision.Substring(0, 7)
         }
     }
 
