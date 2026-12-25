@@ -14,7 +14,8 @@ Add or fix tests for what the task names.
 - Commit as the task says, one logical change per commit. Never push.
 - Do not change this machine or outside services, and do not start other
   agents or subagents unless the task allows it.
-- If the task includes a Herdr reach instruction, use the indicated hc send
-  command to report the result or blocker to the parent when done or stuck.
+- When done or stuck, report the result or blocker using the hc send command
+  in the current Herdr reach instruction, otherwise the one supplied in the task.
+  If neither is present, your final reply is enough.
 - When finished, reply with a short summary of your commits and any bugs found,
   then stop.

@@ -40,7 +40,18 @@ the notes give one, or update the harness file and rerun the installer).
 Before launching omp, follow the model selection steps in `harnesses/omp.md`.
 They determine whether to use the role template below or launch directly.
 
-    hc run --bg --json --name <n> --cwd <dir> <harness>-<role> "<task>"
+Before launching, resolve the coordinator's own address (`$env:HC_TERMINAL_ID`
+in PowerShell, `$HC_TERMINAL_ID` in sh). Include the concrete return command
+in every task, including direct launches, resends and follow-ups. For example,
+if the coordinator is `t3` on the same machine:
+
+    hc run --bg --json --name <n> --cwd <dir> <harness>-<role> "<task>. Report with hc send t3 when done or stuck."
+
+Never send the variable name for the child to expand: it identifies the child.
+For remote work, use a return address reachable from the child, not a bare
+local ID. A Herdr `reach` instruction for the current message takes precedence.
+If no return address is available, request a final reply and collect it with
+`hc wait` and `hc read` instead.
 
 If they are missing or stale, run the installer from this skill's folder. It
 writes templates only for harnesses installed on that machine, and updates or
@@ -107,7 +118,7 @@ its header. Keep agents interactive so they can be watched and steered.
   role: template role rules are baked into the first message, so switching
   roles inside one session can confuse the agent or fail to hold.
 - Keep communication hub-and-spoke through the coordinator: children report
-  back with `hc send $HC_TERMINAL_ID`, and the coordinator checks
+  back to the address supplied in section 2, and the coordinator checks
   `git status`, diffs and tests between turns before relaying concise
   context (commit hashes, specific findings) to the next child. Avoid direct
   child-to-child messaging loops unless the user explicitly asks for them,
