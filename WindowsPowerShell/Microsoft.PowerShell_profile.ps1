@@ -588,6 +588,8 @@ $_AiSkillsInternal = @{
     #   SparsePath Optional repo-relative directory containing the skills. When
     #              set, the clone is blobless+sparse and fetches only that path;
     #              omit when the repo root IS the skill tree.
+    #   RootSkill  Set to $true for a single SKILL.md at the repository root.
+    #              Omit SparsePath; Skills supplies the destination name.
     #   Skills     Skill directory names to install from the source root. The
     #              same skill name in two sources overwrites on later install,
     #              so keep the lists disjoint.
@@ -15223,6 +15225,11 @@ function Install-AiSkills {
             [string[]]$DesiredPaths
         )
 
+        # Cone mode with '.' only checks out top-level files. Root skills need all subtrees.
+        if ($DesiredPaths.Count -eq 1 -and $DesiredPaths[0] -eq '.') {
+            $disable = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'sparse-checkout', 'disable')
+            return ($disable.ExitCode -eq 0)
+        }
         $current = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'sparse-checkout', 'list')
         $currentPaths = @(Get-NormalizedSparsePaths -Paths $current.Output)
         if ($current.ExitCode -eq 0 -and (($currentPaths -join "`n") -ceq ($DesiredPaths -join "`n"))) {
@@ -15491,7 +15498,8 @@ function Install-AiSkills {
             [string]$RelativeSkillPath
         )
 
-        $spec = 'HEAD:' + ($RelativeSkillPath -replace '\\', '/').Trim('/')
+        $spec = if ($RelativeSkillPath -eq '.') { 'HEAD^{tree}' }
+                else { 'HEAD:' + ($RelativeSkillPath -replace '\\', '/').Trim('/') }
         $result = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'rev-parse', '--verify', '--quiet', $spec)
         if ($result.ExitCode -eq 0 -and $result.Output.Count -gt 0) {
             $hash = $result.Output[0].Trim()
@@ -15577,10 +15585,11 @@ function Install-AiSkills {
             [string]$SourceRepoUrl,
             [string]$SourceBranch,
             [string]$SourceRepoRoot,
+            [switch]$RootSkill,
             [switch]$ForceInstall
         )
 
-        $src = Join-Path $SourceRoot $SkillName
+        $src = if ($RootSkill) { $SourceRoot } else { Join-Path $SourceRoot $SkillName }
         $dst = Join-Path $DestinationRoot $SkillName
 
         if (-not (Test-Path -LiteralPath $src -PathType Container)) {
@@ -15647,7 +15656,15 @@ function Install-AiSkills {
 
             Write-Verbose "Staging '$src\*' in '$staging'"
             $null = New-Item -ItemType Directory -Path $staging -Force -ErrorAction Stop
-            Copy-Item -Path ([WildcardPattern]::Escape($src) + '\*') -Destination $staging -Recurse -Force -ErrorAction Stop
+            if ($RootSkill) {
+                # Copy hidden files too, but never ship the clone's Git metadata.
+                Get-ChildItem -LiteralPath $src -Force -ErrorAction Stop |
+                    Where-Object { $_.Name -ne '.git' } |
+                    Copy-Item -Destination $staging -Recurse -Force -ErrorAction Stop
+            }
+            else {
+                Copy-Item -Path ([WildcardPattern]::Escape($src) + '\*') -Destination $staging -Recurse -Force -ErrorAction Stop
+            }
             if (-not (Test-Path -LiteralPath (Join-Path $staging 'SKILL.md') -PathType Leaf)) {
                 throw "Copy verification failed for skill '$SkillName': $staging"
             }
@@ -16212,6 +16229,7 @@ function Install-AiSkills {
             [string]$ToolName,
             [hashtable]$TreeHashes,
             [string]$SourceRepoRoot,
+            [switch]$RootSkill,
             [System.Collections.Generic.List[object]]$FailureList,
             [switch]$ForceInstall
         )
@@ -16230,6 +16248,7 @@ function Install-AiSkills {
                     -SourceRepoUrl $SourceRepoUrl `
                     -SourceBranch $SourceBranch `
                     -SourceRepoRoot $SourceRepoRoot `
+                    -RootSkill:$RootSkill `
                     -ForceInstall:$ForceInstall
                 if ($result -eq 'Skipped') {
                     $skipped += $skill
@@ -16365,7 +16384,14 @@ function Install-AiSkills {
                     Write-Verbose "External skill source '$extName' lists no skills; skipping."
                     continue
                 }
-                $extSparsePaths = if ($extSparse) {
+                $rootSkill = [bool](Get-SourceField -Source $source -Field 'RootSkill')
+                $extSparsePaths = if ($rootSkill) {
+                    if ($extSparse -or $extSkills.Count -ne 1) {
+                        throw 'RootSkill requires one skill name and no SparsePath.'
+                    }
+                    '.'
+                }
+                elseif ($extSparse) {
                     @($extSkills | ForEach-Object { "$extSparse/$_" })
                 }
                 else {
@@ -16387,7 +16413,7 @@ function Install-AiSkills {
                 $extTreeHashes = @{}
                 if ($useCache) {
                     foreach ($skill in $extSkills) {
-                        $relPath = if ($extSparse) { "$extSparse/$skill" } else { $skill }
+                        $relPath = if ($rootSkill) { '.' } elseif ($extSparse) { "$extSparse/$skill" } else { $skill }
                         $hash = Get-SkillTreeHash -RepoDir $extCloneDir -RelativeSkillPath $relPath
                         if ($hash) { $extTreeHashes[$skill] = $hash }
                     }
@@ -16398,6 +16424,7 @@ function Install-AiSkills {
                     RepoUrl    = $extUrl
                     Branch     = $extBranch
                     SourceDir  = $extSourceDir
+                    RootSkill  = $rootSkill
                     CloneDir   = $extCloneDir
                     Skills     = $extSkills
                     TreeHashes = $extTreeHashes
@@ -16457,6 +16484,7 @@ function Install-AiSkills {
                     -ToolName $target.ToolName `
                     -TreeHashes $ext.TreeHashes `
                     -SourceRepoRoot $ext.CloneDir `
+                    -RootSkill:$ext.RootSkill `
                     -FailureList $failures `
                     -ForceInstall:$Force
                 $toolInstalled += $extOutcome.Installed

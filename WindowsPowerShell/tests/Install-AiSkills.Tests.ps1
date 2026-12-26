@@ -680,6 +680,40 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-test-skill\.aiskills-receipt.json') | Should -BeTrue
     }
 
+    It 'installs, skips and refreshes a repository-root skill without Git metadata' {
+        $repo = New-FixtureCopy
+        Set-FixtureFile $repo 'SKILL.md' '# demo'
+        $_AiSkillsInternal.ExternalSources = @(
+            @{ Name = 'demo-repo'; RepoUrl = $repo; Branch = 'main'; RootSkill = $true; Skills = @('demo') }
+        )
+        $dst = Join-Path $env:USERPROFILE '.claude\skills\demo'
+        $payload = 'ai-skills\deep-research\payload.txt'
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Get-Content (Join-Path $dst 'SKILL.md') | Should -Be '# demo'
+        Test-Path (Join-Path $dst '.git') | Should -BeFalse
+        Test-Path (Join-Path $dst $payload) | Should -BeTrue
+        $receipt = Get-Content (Join-Path $dst '.aiskills-receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $receipt.treeHash | Should -Be (& git -C $repo rev-parse 'HEAD^{tree}')
+
+        $marker = Join-Path $dst 'local.txt'
+        Set-Content $marker 'keep on skip'
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Test-Path $marker | Should -BeTrue
+
+        Set-FixtureFile $repo $payload 'updated'
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Get-Content (Join-Path $dst $payload) | Should -Be 'updated'
+        Test-Path $marker | Should -BeFalse
+    }
+
+    It 'rejects a repository-root skill missing SKILL.md' {
+        $_AiSkillsInternal.ExternalSources = @(
+            @{ Name = 'demo-repo'; RepoUrl = $script:rootRepo; Branch = 'main'; RootSkill = $true; Skills = @('demo') }
+        )
+        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*Missing SKILL.md*'
+        Test-Path (Join-Path $env:USERPROFILE '.claude\skills\demo') | Should -BeFalse
+    }
+
     It 'makes a shallow clone from a file:// URL' {
         $repo = New-FixtureCopy
         Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\deep-research\payload.txt' -Value 'second commit'
