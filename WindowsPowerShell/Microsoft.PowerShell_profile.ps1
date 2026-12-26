@@ -12726,24 +12726,18 @@ function claudeds2d {
     claudeds2 @claudeArgs
 }
 
-function Invoke-CoralBricksClaude {
-    # Shared subscription-only launcher. Match the full switch ourselves so
-    # PowerShell never interprets Claude's -c (--continue) as -CustomKey.
-    param([string]$Model, [System.Collections.Generic.List[object]]$ClaudeArgs, [switch]$SkipPermissions)
-
+function Get-CoralBricksLaunchKey {
+    # Consume only the full switch before -- so short app flags stay intact.
+    param([System.Collections.Generic.List[object]]$LaunchArgs)
     $customKey = $false
     $i = 0
-    while ($i -lt $ClaudeArgs.Count -and $ClaudeArgs[$i] -ne '--') {
-        if ($ClaudeArgs[$i] -eq '-CustomKey') {
+    while ($i -lt $LaunchArgs.Count -and $LaunchArgs[$i] -ne '--') {
+        if ($LaunchArgs[$i] -eq '-CustomKey') {
             $customKey = $true
-            $ClaudeArgs.RemoveAt($i)
+            $LaunchArgs.RemoveAt($i)
         }
         else { $i++ }
     }
-    if ($SkipPermissions) {
-        $ClaudeArgs.Insert($i, '--dangerously-skip-permissions')
-    }
-
     if ($customKey) {
         $secret = Read-Host 'CoralBricks subscription key' -AsSecureString
         if (-not $secret) { return }
@@ -12760,6 +12754,88 @@ function Invoke-CoralBricksClaude {
     if ([string]::IsNullOrWhiteSpace($key)) {
         Write-Host 'Missing CoralBricks subscription key. Use Set-AiApiKeysCS or -CustomKey.' -ForegroundColor Red
         return
+    }
+
+    return $key
+}
+
+function Invoke-CoralBricksDsh {
+    # Apply a temporary provider and fresh-session default without editing DSH settings.
+    param([string]$Model, [System.Collections.Generic.List[object]]$DshArgs)
+
+    $key = Get-CoralBricksLaunchKey $DshArgs
+    if (-not $key) { return }
+
+    $app = 'web'
+    if ($DshArgs.Count -and $DshArgs[0] -in 'web', 'headless') {
+        $app = $DshArgs[0].ToLowerInvariant()
+        $DshArgs.RemoveAt(0)
+    }
+
+    # A unique reference prevents DSH's saved credentials overriding a one-time key.
+    $keyName = 'CORALBRICKS_API_KEY_' + [guid]::NewGuid().ToString('N').ToUpperInvariant()
+    $patch = [IO.Path]::GetTempFileName()
+    try {
+        $yaml = @"
+- id: llm-pi-ai
+  config:
+    providers:
+      coralbricks:
+        api: anthropic-messages
+        baseURL: https://inference.coralbricks.ai
+        apiKeyEnv: $keyName
+        models:
+          - id: $Model
+            contextWindow: 1048576
+- id: agent-default-model
+  config:
+    provider: coralbricks
+    model: $Model
+"@
+        [IO.File]::WriteAllText($patch, $yaml, [Text.UTF8Encoding]::new($false))
+        [Environment]::SetEnvironmentVariable($keyName, $key, 'Process')
+        dsh $app --patch $patch @DshArgs
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable($keyName, $null, 'Process')
+        Remove-Item -LiteralPath $patch -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function dshcb {
+    <#
+    .SYNOPSIS
+    Launches DSH Web with CoralBricks DeepSeek V4.1 Flash Value.
+    .DESCRIPTION
+    Uses CORAL_SUBSCRIPTION_KEY from Set-AiApiKeysCS or prompts once with -CustomKey.
+    .EXAMPLE
+    dshcb -CustomKey headless "Review the changes"
+    #>
+    Invoke-CoralBricksDsh 'deepseek-v4.1-flash-value' $args
+}
+
+function dshcba {
+    <#
+    .SYNOPSIS
+    Launches DSH Web with CoralBricks DeepSeek V4.1 Flash Abliterated Value.
+    .DESCRIPTION
+    Uses CORAL_SUBSCRIPTION_KEY from Set-AiApiKeysCS or prompts once with -CustomKey.
+    .EXAMPLE
+    dshcba -CustomKey --port 3081
+    #>
+    Invoke-CoralBricksDsh 'deepseek-v4.1-flash-abliterated-value' $args
+}
+
+function Invoke-CoralBricksClaude {
+    # Shared subscription-only launcher for Claude Code.
+    param([string]$Model, [System.Collections.Generic.List[object]]$ClaudeArgs, [switch]$SkipPermissions)
+
+    $key = Get-CoralBricksLaunchKey $ClaudeArgs
+    if (-not $key) { return }
+    if ($SkipPermissions) {
+        $i = $ClaudeArgs.IndexOf('--')
+        if ($i -lt 0) { $i = $ClaudeArgs.Count }
+        $ClaudeArgs.Insert($i, '--dangerously-skip-permissions')
     }
 
     $settings = @{

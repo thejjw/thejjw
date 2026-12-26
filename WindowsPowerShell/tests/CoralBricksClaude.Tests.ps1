@@ -11,7 +11,8 @@ Describe 'CoralBricks subscription launchers' {
             ($node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
                 $node.Left.Extent.Text -eq '$_ProfileHelpers') -or
             ($node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -in 'Invoke-CoralBricksClaude', 'claudecb', 'claudecbd', 'claudecba', 'claudecbad')
+                $node.Name -in 'Get-CoralBricksLaunchKey', 'Invoke-CoralBricksDsh', 'dshcb', 'dshcba',
+                    'Invoke-CoralBricksClaude', 'claudecb', 'claudecbd', 'claudecba', 'claudecbad')
         }, $true)
         foreach ($node in $nodes) { . ([scriptblock]::Create($node.Extent.Text)) }
 
@@ -26,6 +27,14 @@ Describe 'CoralBricks subscription launchers' {
             param($Prompt, [switch]$AsSecureString)
             if (-not $AsSecureString) { throw 'Insecure prompt' }
             return $script:secret
+        }
+        function dsh {
+            $script:forwarded = @($args)
+            $script:patch = $args[2]
+            $script:yaml = [IO.File]::ReadAllText($script:patch)
+            $script:reference = [regex]::Match($script:yaml, 'apiKeyEnv: (\w+)').Groups[1].Value
+            $script:launch = [Environment]::GetEnvironmentVariable($script:reference)
+            if ($script:failLaunch) { throw 'DSH failed' }
         }
         function claude {
             $script:launch = $_ProfileHelpers.SaveProcessEnvVars($script:names)
@@ -58,6 +67,40 @@ Describe 'CoralBricks subscription launchers' {
             }
         }
         finally { $_ProfileHelpers.RestoreProcessEnvVars($script:original) }
+    }
+
+    It 'routes <command> to CoralBricks for new DSH sessions' -ForEach @(
+        @{ command = 'dshcb'; model = 'deepseek-v4.1-flash-value' }
+        @{ command = 'dshcba'; model = 'deepseek-v4.1-flash-abliterated-value' }
+    ) {
+        & $command --no-open --port 3100
+        $script:launch | Should -Be 'stored'
+        ($script:forwarded -join '|') | Should -Be "web|--patch|$script:patch|--no-open|--port|3100"
+        $script:yaml | Should -Match 'api: anthropic-messages'
+        $script:yaml | Should -Match 'baseURL: https://inference\.coralbricks\.ai'
+        $script:yaml | Should -Match 'contextWindow: 1048576'
+        $script:yaml | Should -Match "id: $([regex]::Escape($model))\s"
+        $script:yaml | Should -Match "provider: coralbricks\s+model: $([regex]::Escape($model))$"
+        $script:yaml | Should -Not -Match 'stored'
+        Test-Path -LiteralPath $script:patch | Should -BeFalse
+        [Environment]::GetEnvironmentVariable($script:reference) | Should -BeNullOrEmpty
+    }
+
+    It 'cleans up a one-time DSH key and patch after a failed headless task' {
+        $script:secret = ConvertTo-SecureString 'temporary' -AsPlainText -Force
+        $script:failLaunch = $true
+        { dshcba -CustomKey headless 'two words' } | Should -Throw '*DSH failed*'
+        $script:launch | Should -Be 'temporary'
+        $script:yaml | Should -Not -Match 'temporary'
+        ($script:forwarded -join '|') | Should -Be "headless|--patch|$script:patch|two words"
+        Test-Path -LiteralPath $script:patch | Should -BeFalse
+        [Environment]::GetEnvironmentVariable($script:reference) | Should -BeNullOrEmpty
+    }
+
+    It 'does not start DSH with a blank custom key' {
+        $script:secret = [System.Security.SecureString]::new()
+        dshcb -CustomKey
+        $script:launch | Should -BeNullOrEmpty
     }
 
     It 'routes <command> and forwards Claude flags' -ForEach @(
