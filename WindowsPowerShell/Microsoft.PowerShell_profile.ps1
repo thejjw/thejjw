@@ -6000,6 +6000,21 @@ function Get-WingetPackageExeDirectory {
         Sort-Object
 }
 
+# Reading the reparse target alone does not prove Windows allows traversal.
+function Test-WingetJunctionTraversal {
+    param([string]$Path)
+
+    try {
+        $null = [IO.Directory]::GetFiles($Path, '*.exe')
+        return $true
+    }
+    catch [IO.IOException] {
+        # Only ERROR_UNTRUSTED_MOUNT_POINT warrants rebuilding a matching junction.
+        if (($_.Exception.HResult -band 0xffff) -eq 448) { return $false }
+        throw
+    }
+}
+
 function Add-WingetPackagePaths {
     <#
 .SYNOPSIS
@@ -6025,7 +6040,8 @@ function Add-WingetPackagePaths {
        paths and junction paths), then appends the junction paths.
     Junctions for removed packages are deleted. When an upgrade moves a
     package to a new version folder, only its junction is retargeted; the PATH
-    entry stays the same. Missing entries are also appended to the current
+    entry stays the same. Matching junctions that Windows rejects as untrusted
+    mount points are recreated. Missing entries are also appended to the current
     session PATH. Only persistent changes require a backup (Save-UserPathBackup;
     undo with Restore-UserPath).
 
@@ -6165,7 +6181,9 @@ function Add-WingetPackagePaths {
         $item.EntryPaths = @($item.SubPaths | ForEach-Object { if ($_) { Join-Path $junction $_ } else { $junction } })
         $current = & $junctionTarget $item.Path
         $item.Action = if ($null -ne $current) {
-            if ($current -eq (& $norm $item.Target)) { 'Keep' } else { 'Retarget' }
+            if ($current -ne (& $norm $item.Target)) { 'Retarget' }
+            elseif (-not (Test-WingetJunctionTraversal -Path $item.Path)) { 'Repair' }
+            else { 'Keep' }
         }
         elseif (Test-Path -LiteralPath $item.Path) { 'Blocked' }
         else { 'Create' }
@@ -6239,8 +6257,13 @@ function Add-WingetPackagePaths {
     foreach ($s in $stale) { [IO.Directory]::Delete($s.FullName, $false) }
     foreach ($item in $entries) {
         # Directory.Delete without recursion removes only the junction, never its target's files.
-        if ($item.Action -eq 'Retarget') { [IO.Directory]::Delete($item.Path, $false) }
-        if ($item.Action -in 'Create', 'Retarget') { $null = New-Item -ItemType Junction -Path $item.Path -Target $item.Target }
+        if ($item.Action -in 'Retarget', 'Repair') { [IO.Directory]::Delete($item.Path, $false) }
+        if ($item.Action -ne 'Keep') {
+            $null = New-Item -ItemType Junction -Path $item.Path -Target $item.Target -ErrorAction Stop
+            if (-not (Test-WingetJunctionTraversal -Path $item.Path)) {
+                throw "Windows still rejects $($item.Path) as an untrusted mount point."
+            }
+        }
     }
 
     if ($pathChanged) {

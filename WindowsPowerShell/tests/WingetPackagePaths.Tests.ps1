@@ -8,7 +8,7 @@ BeforeAll {
 
     foreach ($functionName in @(
         'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope', 'Save-UserPathBackup',
-        'Get-WingetPackageShortName', 'Get-WingetPackageExeDirectory', 'Add-WingetPackagePaths', 'Remove-WingetPackagePaths'
+        'Get-WingetPackageShortName', 'Get-WingetPackageExeDirectory', 'Test-WingetJunctionTraversal', 'Add-WingetPackagePaths', 'Remove-WingetPackagePaths'
     )) {
         $functionAst = $ast.Find({
             param($node)
@@ -134,6 +134,26 @@ Describe 'Add-WingetPackagePaths' {
         $script:stored | Should -BeExactly $after
         Should -Invoke Set-UserPathRaw -Times 2 -Exactly
         @(Get-ChildItem -LiteralPath $script:backups) | Should -HaveCount 1
+    }
+
+    It 'repairs an untrusted matching junction without changing either PATH' {
+        $options = @{ JunctionRoot = $script:root; BackupDirectory = $script:backups; Confirm = $false }
+        $null = Add-WingetPackagePaths @options
+        $before = $env:PATH
+        Mock Test-WingetJunctionTraversal { $true }
+        $script:probes = 0
+        Mock Test-WingetJunctionTraversal { (++$script:probes) -gt 2 } -ParameterFilter { $Path -eq "$script:root\fzf" }
+
+        $preview = Add-WingetPackagePaths @options -WhatIf
+        $preview.Changed | Should -BeFalse
+        $preview.Entries.Action | Should -Be @('Repair', 'Keep')
+        $result = Add-WingetPackagePaths @options
+        $result.Changed | Should -BeTrue
+        $script:probes | Should -Be 3
+        Test-Path -LiteralPath "$script:root\fzf\fzf.exe" | Should -BeTrue
+        $env:PATH | Should -BeExactly $before
+        Should -Invoke Set-UserPathRaw -Times 2 -Exactly
+        (Add-WingetPackagePaths @options).Changed | Should -BeFalse
     }
 
     It 'repairs only the stale session PATH and respects WhatIf' {
