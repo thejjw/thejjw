@@ -19444,6 +19444,18 @@ function Install-ClaudeCode {
 
 Set-Alias -Name aiu -Value Invoke-AiUpgrade
 
+function Invoke-Oppi {
+    <#
+.SYNOPSIS
+    Launches Pi with the Hugging Face Oppi extension for this session only.
+.EXAMPLE
+    oppi -p "Fix the failing tests"
+#>
+    & pi -e 'git:github.com/huggingface/oppi' @args
+}
+
+Set-Alias -Name oppi -Value Invoke-Oppi
+
 # === AI provider usage-query functions ===
 # Provides provider-specific Get-*Usage functions and Get-AllAiUsage to discover
 # and run the currently loaded usage functions. Call the provider functions after
