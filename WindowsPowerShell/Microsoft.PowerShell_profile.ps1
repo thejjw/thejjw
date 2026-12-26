@@ -7424,7 +7424,8 @@ function Invoke-Av1Encode {
     param($Item, [string]$Workspace, [hashtable]$Log, [switch]$Filter, [switch]$TryCrfFirst)
 
     $common = @('-hide_banner', '-nostdin', '-n', '-xerror', '-loglevel', 'warning', '-stats', '-stats_period', '180')
-    $map = @('-map', '0', '-map_metadata', '0', '-map_chapters', '0', '-c', 'copy')
+    # Map video first so v:0 is always output stream #0:0, matching pass 1's -0.log even on audio-first containers.
+    $map = @('-map', '0:v', '-map', '0:a?', '-map', '0:s?', '-map', '0:d?', '-map', '0:t?', '-map_metadata', '0', '-map_chapters', '0', '-c', 'copy')
     $encoder = @('-c:v:0', 'libsvtav1')
     if ($Filter) { $encoder += '-filter:v:0', 'unsharp=5:5:1.0:5:5:0.0,hqdn3d=4:3:6:4' }
     $source = $Item.Source

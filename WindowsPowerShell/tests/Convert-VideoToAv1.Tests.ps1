@@ -163,3 +163,58 @@ Describe 'Convert-VideoToAv1 in Invoke-And' {
         Get-ChildItem -LiteralPath $folder -Filter '*.mkv' | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Invoke-Av1Encode two-pass stream order' {
+    BeforeDiscovery {
+        $hasRealSvtAv1 = $false
+        if ((Get-Command ffmpeg -CommandType Application -ErrorAction SilentlyContinue) -and
+            (Get-Command ffprobe -CommandType Application -ErrorAction SilentlyContinue)) {
+            $encoders = & ffmpeg -hide_banner -encoders 2>&1
+            if ($LASTEXITCODE -eq 0 -and ($encoders -match '^\s*\S+\s+libsvtav1\s')) {
+                $hasRealSvtAv1 = $true
+            }
+        }
+    }
+
+    It 'encodes a synthetic audio-first MKV in two-pass mode with preserved audio' -Skip:(-not $hasRealSvtAv1) {
+        $folder = [IO.Directory]::CreateDirectory((Join-Path $TestDrive ([guid]::NewGuid().ToString()))).FullName
+        $workspace = [IO.Directory]::CreateDirectory((Join-Path $folder 'work')).FullName
+        $source = Join-Path $folder 'audio-first.mkv'
+
+        $synth = Invoke-Av1Process ffmpeg @(
+            '-hide_banner', '-nostdin', '-y', '-loglevel', 'error',
+            '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=0.4',
+            '-f', 'lavfi', '-i', 'testsrc=s=128x128:r=25:d=0.4',
+            '-map', '0:a', '-map', '1:v',
+            '-c:a', 'pcm_s16le', '-c:v', 'mpeg4', $source
+        )
+        $synth.ExitCode | Should -Be 0
+
+        $order = Invoke-Av1Process ffprobe @('-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', '-i', $source)
+        $order.ExitCode | Should -Be 0
+        @($order.StdOut.Trim() -split '\r?\n') | Should -Be @('audio', 'video')
+
+        $media = Get-Av1Media -Path $source
+        $media | Should -Not -BeNullOrEmpty
+        $media.VideoCount | Should -Be 1
+        $media.AudioCount | Should -Be 1
+
+        $item = [pscustomobject]@{
+            Source = $source
+            File = Get-Item -LiteralPath $source
+            Media = $media
+            TargetKbps = 250
+        }
+
+        $encoded = Invoke-Av1Encode -Item $item -Workspace $workspace -Log @{}
+        $encoded | Should -Not -BeNullOrEmpty
+        $encoded.Exists | Should -BeTrue
+
+        $outMedia = Get-Av1Media -Path $encoded.FullName
+        $outMedia | Should -Not -BeNullOrEmpty
+        $outMedia.Codec | Should -BeExactly 'av1'
+        $outMedia.VideoCount | Should -Be 1
+        $outMedia.AudioCount | Should -Be 1
+        $outMedia.StreamCount | Should -Be $media.StreamCount
+    }
+}
