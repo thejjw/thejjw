@@ -6993,8 +6993,11 @@ function Get-Av1Candidates {
 
     $extensions = '.mp4', '.m4v', '.mkv', '.mov', '.mpg', '.mpeg', '.avi', '.wmv', '.webm', '.ts',
                   '.3gp', '.flv', '.m2ts', '.mts', '.f4v', '.rmvb', '.rm', '.ogv', '.divx', '.xvid'
+    # Like find -type f, skip file symlinks: they report length 0, so every encode looks larger.
+    # Check LinkType, not ReparsePoint, which also marks cloud and deduplicated files.
     Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction Stop | Where-Object {
-        $_.Extension -in $extensions -and $_.Name -notmatch '\.av1\.(?:[^.]+|r(?:\.\d[\d_-]*)?\.mkv)$'
+        $_.Extension -in $extensions -and $_.Name -notmatch '\.av1\.(?:[^.]+|r(?:\.\d[\d_-]*)?\.mkv)$' -and
+            $_.LinkType -ne 'SymbolicLink'
     }
 }
 

@@ -33,6 +33,29 @@ Describe 'AV1 media helpers' {
         $files.FullName | Should -Contain $second
     }
 
+    It 'does not discover videos through a directory junction or file symlink' {
+        $outside = [IO.Directory]::CreateDirectory((Join-Path $folder 'outside')).FullName
+        $root = [IO.Directory]::CreateDirectory((Join-Path $folder 'library')).FullName
+        $target = Join-Path $outside 'external.mp4'
+        $inside = Join-Path $root 'inside.mp4'
+        foreach ($path in $target, $inside) { [IO.File]::WriteAllText($path, 'video') }
+        $junction = Join-Path $root 'junction'
+        $link = Join-Path $root 'link.mp4'
+        $null = New-Item -ItemType Junction -Path $junction -Value $outside
+        try {
+            @(Get-Av1Candidates -Path $root).FullName | Should -Be $inside
+            # Creating symlinks needs Developer Mode or elevation; junctions do not.
+            try { $null = New-Item -ItemType SymbolicLink -Path $link -Value $target -ErrorAction Stop }
+            catch { Set-ItResult -Skipped -Because "file symlinks are unavailable: $($_.Exception.Message)" }
+            @(Get-Av1Candidates -Path $root).FullName | Should -Be $inside
+        }
+        finally {
+            # Unlink before TestDrive cleanup so it cannot recurse into the target.
+            [IO.Directory]::Delete($junction)
+            [IO.File]::Delete($link)
+        }
+    }
+
     Context 'Publishing verified output' {
         BeforeEach {
             $original = Join-Path $folder 'clip [1].mp4'
