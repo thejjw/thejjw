@@ -33,6 +33,24 @@ Describe 'Install-AiSkills' {
         . ([scriptblock]::Create($runConfigAst.Extent.Text))
         . ([scriptblock]::Create($runInstallerAst.Extent.Text))
         . ([scriptblock]::Create($runHelpersAst.Extent.Text))
+        # Exercise pure validation and config edits without cloning and installing every skill.
+        foreach ($name in 'Assert-SafeRepoUrl', 'Invoke-FileOpWithRetry', 'Get-JsonObjectDepth', 'Set-OpenCodeSkillPermissions') {
+            $helper = $runInstallerAst.Body.EndBlock.Statements.Where({
+                $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq $name
+            })
+            if ($helper.Count -ne 1) { throw "Expected one installer helper named $name" }
+            . ([scriptblock]::Create($helper[0].Extent.Text))
+        }
+
+        # Supply the path locals normally selected by the installer, scoped to this fixture.
+        function Update-TestSkillPermissions {
+            [CmdletBinding()]
+            param([string]$Path)
+            $openCodeConfigFile = $Path
+            $openCodeConfigDir = Split-Path -Parent $Path
+            Set-OpenCodeSkillPermissions -SkillNames $_AiSkillsInternal.SharedAndClaudeSkills
+        }
+
         $script:productionExternalSources = $_AiSkillsInternal.ExternalSources
         $_AiSkillsInternal.ExternalSources = @()
         $script:copyItemCommand = Get-Command Copy-Item -CommandType Cmdlet
@@ -54,6 +72,15 @@ Describe 'Install-AiSkills' {
             Set-Content -LiteralPath (Join-Path $skillDir 'SKILL.md') -Value "# $skill" -Encoding UTF8
             Set-Content -LiteralPath (Join-Path $skillDir 'payload.txt') -Value "payload-$skill" -Encoding UTF8
         }
+
+        # Keep a full-catalog routing case. Cache and failure tests need only the
+        # named fixture skills, regardless of how many new skills the profile gains.
+        $routingConfig = $_AiSkillsInternal.Clone()
+        $fixtureNames = 'codebase-docs', 'deep-research', 'polish-document', 'herdr-orchestrate'
+        foreach ($key in 'SharedAndClaudeSkills', 'AntigravitySharedSkills', 'CodexSkills') {
+            $_AiSkillsInternal[$key] = @($routingConfig[$key] | Where-Object { $_ -in $fixtureNames })
+        }
+        $_AiSkillsInternal.AntigravityCliOnlySkills = @()
 
         $polishSkill = Join-Path $fixtureSkills 'polish-document'
         $polishReferences = Join-Path $polishSkill 'references'
@@ -243,6 +270,7 @@ Describe 'Install-AiSkills' {
     }
 
     It 'routes shared and CLI-only skills to the current Antigravity roots' {
+        $_AiSkillsInternal = $routingConfig.Clone()
         $appRoot = Join-Path $env:USERPROFILE '.gemini\config\skills'
         $cliRoot = Join-Path $env:USERPROFILE '.gemini\antigravity-cli\skills'
         $null = New-Item -ItemType Directory -Path (Join-Path $appRoot 'unrelated-skill') -Force
@@ -271,25 +299,6 @@ Describe 'Install-AiSkills' {
             Test-Path -LiteralPath (Join-Path $root 'polish-document\stale.txt') | Should -BeFalse
         }
         Get-Content -LiteralPath (Join-Path $appRoot 'unrelated-skill\keep.txt') | Should -Be 'keep'
-    }
-
-    It 'installs external skills into both current Antigravity roots' {
-        $_AiSkillsInternal.ExternalSources = @(
-            @{
-                Name       = 'fixture-external'
-                RepoUrl    = $script:fixtureRepo
-                Branch     = 'main'
-                SparsePath = 'external-skills'
-                Skills     = @('external-test-skill')
-            }
-        )
-
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
-
-        foreach ($relativeRoot in @('.gemini\config\skills', '.gemini\antigravity-cli\skills')) {
-            $payload = Join-Path $env:USERPROFILE "$relativeRoot\external-test-skill\payload.txt"
-            Get-Content -LiteralPath $payload | Should -Be 'external-payload'
-        }
     }
 
     It 'preserves the previous installation when staging copy fails' {
@@ -377,7 +386,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path (Split-Path -Parent $configPath) -Force
         [IO.File]::WriteAllText($configPath, '{"permission":"ask","model":"test/model"}', [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
         $config.permission.'*' | Should -Be 'ask'
@@ -390,7 +399,7 @@ Describe 'Install-AiSkills' {
         $null = New-Item -ItemType Directory -Path (Split-Path -Parent $configPath) -Force
         [IO.File]::WriteAllText($configPath, '{"permission":{"skill":"deny"},"model":"test/model"}', [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
         $config.permission.skill.'*' | Should -Be 'deny'
@@ -442,7 +451,7 @@ Describe 'Install-AiSkills' {
         [IO.File]::WriteAllText($configPath, $jsonc, [Text.UTF8Encoding]::new($false))
 
         $warnings = @()
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -WarningVariable warnings
+        Update-TestSkillPermissions -Path $configPath -WarningVariable warnings
 
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
         $config.model | Should -Be 'test/model'
@@ -459,7 +468,7 @@ Describe 'Install-AiSkills' {
         [IO.File]::WriteAllText($configPath, '{"model":"test/model","permission":{"skill":{"existing":"allow"},},}', [Text.UTF8Encoding]::new($false))
 
         $warnings = @()
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -WarningVariable warnings
+        Update-TestSkillPermissions -Path $configPath -WarningVariable warnings
 
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
         $config.permission.skill.existing | Should -Be 'allow'
@@ -481,7 +490,7 @@ Describe 'Install-AiSkills' {
         $existingText = $existing | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($configPath, $existingText, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         Get-Content -LiteralPath $configPath -Raw | Should -BeExactly $existingText
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.jsonc.backup-*').Count | Should -Be 0
@@ -502,7 +511,7 @@ Describe 'Install-AiSkills' {
         $text = '{"model":"test/model","deep":' + $inner + '}'
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
         $node = $config.deep
@@ -511,7 +520,7 @@ Describe 'Install-AiSkills' {
         $config.permission.skill.'deep-research' | Should -Be 'allow'
 
         $bytes = [IO.File]::ReadAllBytes($configPath)
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
@@ -539,7 +548,7 @@ Describe 'Install-AiSkills' {
             $InputObject | & $script:convertFromJsonCommand
         }
 
-        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw '*more than the 101 levels*'
+        { Update-TestSkillPermissions -Path $configPath } | Should -Throw '*more than the 101 levels*'
 
         [IO.File]::ReadAllText($configPath) | Should -BeExactly $text
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
@@ -553,7 +562,7 @@ Describe 'Install-AiSkills' {
         $jsonc = @{ note = $label } | ConvertTo-Json -Depth 5
         [IO.File]::WriteAllText($configPath, $jsonc, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $bytes = [IO.File]::ReadAllBytes($configPath)
         @($bytes | Select-Object -First 3) | Should -Not -Be @(0xEF, 0xBB, 0xBF)
@@ -649,37 +658,6 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $skillPath 'old.txt') | Should -BeFalse
     }
 
-    It 'caches shallow clones under temp and narrows sparse-checkout to requested skills' {
-        $unusedDir = Join-Path $script:fixtureRepo 'external-skills\unused-sibling'
-        $null = New-Item -ItemType Directory -Path $unusedDir -Force
-        Set-Content -LiteralPath (Join-Path $unusedDir 'SKILL.md') -Value '# unused-sibling' -Encoding UTF8
-        & git -C $script:fixtureRepo add external-skills/unused-sibling
-        $null = & git -C $script:fixtureRepo -c commit.gpgsign=false commit -m 'add unused sibling'
-        $LASTEXITCODE | Should -Be 0
-
-        $_AiSkillsInternal.ExternalSources = @(
-            @{
-                Name       = 'fixture-external'
-                RepoUrl    = $script:fixtureRepo
-                Branch     = 'main'
-                SparsePath = 'external-skills'
-                Skills     = @('external-test-skill')
-            }
-        )
-
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
-
-        $cacheRoot = Join-Path $env:USERPROFILE 'AppData\Local\Temp\Install-AiSkills\cache-v2'
-        $extClone = Join-Path $cacheRoot 'fixture-external'
-        Test-Path -LiteralPath (Join-Path $extClone 'external-skills\external-test-skill\SKILL.md') | Should -BeTrue
-        Test-Path -LiteralPath (Join-Path $extClone 'external-skills\unused-sibling') | Should -BeFalse
-        $sparseList = @(& git -C $extClone sparse-checkout list)
-        $sparseList | Should -Contain 'external-skills/external-test-skill'
-        $sparseList | Should -Not -Contain 'external-skills/unused-sibling'
-        Test-Path -LiteralPath (Join-Path $extClone '.git\aiskills-cache-owner') -PathType Leaf | Should -BeTrue
-        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-test-skill\.aiskills-receipt.json') | Should -BeTrue
-    }
-
     It 'installs, skips and refreshes a repository-root skill without Git metadata' {
         $repo = New-FixtureCopy
         Set-FixtureFile $repo 'SKILL.md' '# demo'
@@ -726,11 +704,14 @@ Describe 'Install-AiSkills' {
         Test-Path (Join-Path $env:USERPROFILE '.claude\skills\demo') | Should -BeFalse
     }
 
-    It 'makes a shallow clone from a file:// URL' {
-        $repo = New-FixtureCopy
+    It 'makes a shallow clone from a file:/// URL with @ in the path' {
+        $parent = Join-Path $TestDrive ('dir@home-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $parent -Force
+        $repo = Join-Path $parent 'repo'
+        & $script:copyItemCommand -LiteralPath $script:fixtureRepo -Destination $repo -Recurse -Force
         Set-FixtureFile -Repo $repo -RelativePath 'ai-skills\deep-research\payload.txt' -Value 'second commit'
-        $url = ([uri]$repo).AbsoluteUri
-        $url | Should -BeLike 'file:///*'
+        $url = 'file:///' + ($repo -replace '\\', '/')
+        $url | Should -Match '^file:///[A-Za-z]:/.*@'
 
         Install-AiSkills -RepoUrl $url -Branch main
 
@@ -738,19 +719,6 @@ Describe 'Install-AiSkills' {
         (& git -C $clone rev-parse --is-shallow-repository) | Should -Be 'true'
         @(& git -C $clone rev-list --count HEAD) | Should -Be '1'
         Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\payload.txt') | Should -Be 'second commit'
-    }
-
-    It 'installs from a file:/// URL whose path has @ in a directory segment' {
-        $parent = Join-Path $TestDrive ('dir@home-' + [guid]::NewGuid().ToString('N'))
-        $null = New-Item -ItemType Directory -Path $parent -Force
-        $repo = Join-Path $parent 'repo'
-        & $script:copyItemCommand -LiteralPath $script:fixtureRepo -Destination $repo -Recurse -Force
-        $url = 'file:///' + ($repo -replace '\\', '/')
-        $url | Should -Match '^file:///[A-Za-z]:/.*@'
-
-        Install-AiSkills -RepoUrl $url -Branch main
-
-        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\deep-research\SKILL.md') | Should -Be '# deep-research'
     }
 
     It 'applies a changed sparse selection on a warm cache at the same commit' {
@@ -764,13 +732,25 @@ Describe 'Install-AiSkills' {
         }
         $_AiSkillsInternal.ExternalSources = @($source)
         Install-AiSkills -RepoUrl $repo -Branch main
+        foreach ($relativeRoot in @('.gemini\config\skills', '.gemini\antigravity-cli\skills')) {
+            $payload = Join-Path $env:USERPROFILE "$relativeRoot\external-test-skill\payload.txt"
+            Get-Content -LiteralPath $payload | Should -Be 'external-payload'
+        }
+        $extClone = Join-Path (Get-TestCacheRoot) 'fixture-external'
+        Test-Path -LiteralPath (Join-Path $extClone 'external-skills\external-test-skill\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $extClone 'external-skills\external-second-skill') | Should -BeFalse
+        $sparseList = @(& git -C $extClone sparse-checkout list)
+        $sparseList | Should -Contain 'external-skills/external-test-skill'
+        $sparseList | Should -Not -Contain 'external-skills/external-second-skill'
+        Test-Path -LiteralPath (Join-Path $extClone '.git\aiskills-cache-owner') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-test-skill\.aiskills-receipt.json') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-second-skill') | Should -BeFalse
 
         $source.Skills = @('external-test-skill', 'external-second-skill')
         Install-AiSkills -RepoUrl $repo -Branch main
 
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\external-second-skill\SKILL.md') | Should -BeTrue
-        $sparseList = @(& git -C (Join-Path (Get-TestCacheRoot) 'fixture-external') sparse-checkout list)
+        $sparseList = @(& git -C $extClone sparse-checkout list)
         $sparseList | Should -Contain 'external-skills/external-second-skill'
     }
 
@@ -1400,14 +1380,6 @@ Describe 'Install-AiSkills' {
         @{ Label = 'drive path with encoded colon before @'; Url = 'C:\repos\a%3Ab@c' }
     ) {
         param($Label, $Url)
-        $assertAst = [System.Management.Automation.Language.Parser]::ParseFile(
-            (Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'), [ref]$null, [ref]$null
-        ).Find({
-                param($node)
-                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                    $node.Name -eq 'Assert-SafeRepoUrl'
-            }, $true)
-        . ([scriptblock]::Create($assertAst.Extent.Text))
         { Assert-SafeRepoUrl -Url $Url -Label 'Test' } | Should -Not -Throw
     }
 
@@ -1709,12 +1681,6 @@ Describe 'Install-AiSkills' {
     }
 
     It 'retries an IOException wrapped in MethodInvocationException' {
-        $retryAst = $runInstallerAst.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Invoke-FileOpWithRetry'
-        }, $true)
-        . ([scriptblock]::Create($retryAst.Extent.Text))
         $src = Join-Path $TestDrive ('move-src-' + [guid]::NewGuid().ToString('N'))
         $dst = Join-Path $TestDrive ('move-dst-' + [guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $src, $dst -Force
@@ -1884,7 +1850,7 @@ Describe 'Install-AiSkills' {
         $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules } } | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         [IO.File]::ReadAllText($configPath) | Should -BeExactly $text
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
@@ -1905,7 +1871,7 @@ Describe 'Install-AiSkills' {
         $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules } } | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $rules = @((Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission.skill.PSObject.Properties)
         $names = @($rules | ForEach-Object { $_.Name })
@@ -1919,7 +1885,7 @@ Describe 'Install-AiSkills' {
 
         # Now properly ordered: a second run must not rewrite the file.
         $bytes = [IO.File]::ReadAllBytes($configPath)
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
@@ -1937,7 +1903,7 @@ Describe 'Install-AiSkills' {
         $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules } } | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $rules = @((Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission.skill.PSObject.Properties)
         $names = @($rules | ForEach-Object { $_.Name })
@@ -1958,7 +1924,7 @@ Describe 'Install-AiSkills' {
         $text = [ordered]@{ permission = [ordered]@{ skill = $skillRules; bash = 'ask'; '*' = 'deny' } } | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
         @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('bash', '*', 'skill')
@@ -1971,7 +1937,7 @@ Describe 'Install-AiSkills' {
 
         # Now properly ordered: a second run must not rewrite the file.
         $bytes = [IO.File]::ReadAllBytes($configPath)
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
     }
 
@@ -1989,7 +1955,7 @@ Describe 'Install-AiSkills' {
         $expected = @{}
         foreach ($probe in $probes) { $expected[$probe] = Get-EffectiveSkillAction -Permission $before -Name $probe }
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
         @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('S*', 'skill')
@@ -2005,7 +1971,7 @@ Describe 'Install-AiSkills' {
         }
 
         $bytes = [IO.File]::ReadAllBytes($configPath)
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
     }
 
@@ -2024,7 +1990,7 @@ Describe 'Install-AiSkills' {
         $expected = @{}
         foreach ($probe in $probes) { $expected[$probe] = Get-EffectiveSkillAction -Permission $before -Name $probe }
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
         @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('S*', 'bash', 'skill')
@@ -2041,7 +2007,7 @@ Describe 'Install-AiSkills' {
         }
 
         $bytes = [IO.File]::ReadAllBytes($configPath)
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
@@ -2095,7 +2061,7 @@ Describe 'Install-AiSkills' {
         $text = [ordered]@{ permission = $permission } | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         [IO.File]::ReadAllText($configPath) | Should -BeExactly $text
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
@@ -2114,7 +2080,7 @@ Describe 'Install-AiSkills' {
         $before = (ConvertFrom-Json $text).permission
         Get-EffectiveSkillAction -Permission $before -Name 'deep-research' | Should -Be 'ask'
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
         @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('skill *', 'skill')
@@ -2126,7 +2092,7 @@ Describe 'Install-AiSkills' {
         }
 
         $bytes = [IO.File]::ReadAllBytes($configPath)
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
@@ -2144,7 +2110,7 @@ Describe 'Install-AiSkills' {
         # OpenCode evaluates '123' before 'deep-*', so 123 is denied today.
         Get-EffectiveSkillAction -Permission (ConvertFrom-Json $Text).permission -Name '123' | Should -Be 'deny'
 
-        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw "*effective action for rule '123'*"
+        { Update-TestSkillPermissions -Path $configPath } | Should -Throw "*effective action for rule '123'*"
 
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
@@ -2164,7 +2130,7 @@ Describe 'Install-AiSkills' {
             Get-EffectiveSkillAction -Permission $before -Name $name | Should -Be $expected[$name]
         }
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $after = (ConvertFrom-Json ([IO.File]::ReadAllText($configPath))).permission
         foreach ($name in $expected.Keys) {
@@ -2172,7 +2138,7 @@ Describe 'Install-AiSkills' {
         }
         Get-EffectiveSkillAction -Permission $after -Name 'deep-research' | Should -Be 'allow'
         $bytes = [IO.File]::ReadAllBytes($configPath)
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
@@ -2184,7 +2150,7 @@ Describe 'Install-AiSkills' {
         $text = '{"permission":{"skill":{"*":"deny"},"s*":{"123":"deny","deep-*":"ask"}}}'
         [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $permission = (Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).permission
         @($permission.PSObject.Properties | ForEach-Object { $_.Name }) | Should -Be @('s*', 'skill')
@@ -2197,7 +2163,7 @@ Describe 'Install-AiSkills' {
         }
 
         $bytes = [IO.File]::ReadAllBytes($configPath)
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
     }
@@ -2282,7 +2248,7 @@ Describe 'Install-AiSkills' {
         [IO.File]::WriteAllText($configPath, $Text, [Text.UTF8Encoding]::new($false))
         $bytes = [IO.File]::ReadAllBytes($configPath)
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
@@ -2304,7 +2270,7 @@ Describe 'Install-AiSkills' {
 '@
         [IO.File]::WriteAllText($configPath, $jsonc, [Text.UTF8Encoding]::new($false))
 
-        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        Update-TestSkillPermissions -Path $configPath
 
         $after = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
         $after.permission | Should -BeExactly 'allow'
@@ -2338,7 +2304,7 @@ Describe 'Install-AiSkills' {
         [IO.File]::WriteAllText($configPath, $Text, [Text.UTF8Encoding]::new($false))
         $bytes = [IO.File]::ReadAllBytes($configPath)
 
-        { Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main } | Should -Throw "*'permissions' must be an array*"
+        { Update-TestSkillPermissions -Path $configPath } | Should -Throw "*'permissions' must be an array*"
 
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($configPath)) | Should -BeExactly ([Convert]::ToBase64String($bytes))
         @(Get-ChildItem -LiteralPath $configDir -Filter 'opencode.json.backup-*').Count | Should -Be 0
