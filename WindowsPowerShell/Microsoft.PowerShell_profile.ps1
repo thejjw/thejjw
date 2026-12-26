@@ -7015,6 +7015,9 @@ function Start-Av1Process {
     if ($WorkingDirectory) { $info.WorkingDirectory = $WorkingDirectory }
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
+    if ([IO.Path]::GetFileName($Exe) -eq 'ab-av1.exe' -and $Arguments[0] -eq 'auto-encode') {
+        $info.EnvironmentVariables['RUST_LOG'] = 'ab_av1=debug'
+    }
     $info.RedirectStandardOutput = $info.RedirectStandardError = $true
     $info.StandardOutputEncoding = $info.StandardErrorEncoding = [Text.Encoding]::UTF8
 
@@ -7190,7 +7193,7 @@ function New-Av1Workspace {
 }
 
 function Invoke-Av1Remux {
-    param([string]$Path, $Source, [string]$Workspace)
+    param([string]$Path, $Source, [string]$Workspace, [string]$LogPath)
 
     $file = [IO.Path]::Combine($Workspace, 'remux.mkv')
     $result = Invoke-Av1Process ffmpeg @(
@@ -7199,7 +7202,9 @@ function Invoke-Av1Remux {
         '-c', 'copy', $file
     )
     if ($result.ExitCode -or -not (Test-Av1Media -Source $Source -Output (Get-Av1Media $file) -Remux)) {
-        Write-Warning "Remux failed or lost media for ${Path}: $($result.StdErr)"
+        $detail = "Remux failed or lost media for ${Path}: $($result.StdErr)"
+        if ($LogPath) { Write-Av1Log -LogPath $LogPath -Message $detail }
+        else { Write-Warning $detail }
         return $null
     }
     return $file
@@ -7276,6 +7281,143 @@ function Write-Av1Summary {
         $summary += '; {0} -> {1} bytes ({2:P1} saved)' -f $OriginalBytes, $OutputBytes, (1 - $OutputBytes / $OriginalBytes)
     }
     Write-Av1Log -Message $summary -LogPath $LogPath -StartTime $StartTime
+}
+
+function Convert-VideoToAv1AbAv1 {
+    <#
+.SYNOPSIS
+    Recursively encodes videos to AV1 with ab-av1 auto-encode.
+.DESCRIPTION
+    Windows PowerShell counterpart of bin/convert_av1_ab-av1.sh. Skips AV1
+    sources and existing .av1.mkv destinations. Retries a failed encode once
+    after a temporary MKV remux, except when the CRF search is exhausted.
+    Checks the codec, duration and stream counts before publishing the output.
+    Writes a timestamped log under Path. WhatIf probes files without writing.
+.PARAMETER Path
+    Literal directory to search. Defaults to the current directory.
+.PARAMETER DeleteOriginal
+    Replace the original only if the verified output is smaller. Otherwise
+    discard the encode. By default both files are kept.
+.EXAMPLE
+    Convert-VideoToAv1AbAv1 -Path 'D:\Videos' -WhatIf
+.EXAMPLE
+    Convert-VideoToAv1AbAv1 -DeleteOriginal -Verbose
+.NOTES
+    Requires ab-av1, ffprobe, FFmpeg with libsvtav1, libopus and libvmaf,
+    and a local TEMP directory with room for the encode and possible remux.
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0)]
+        [ValidateNotNullOrEmpty()]
+        [string]$Path = '.',
+        [switch]$DeleteOriginal
+    )
+
+    $root = Get-Item -LiteralPath $Path -ErrorAction Stop
+    if ($root -isnot [IO.DirectoryInfo]) { throw "Expected a directory: $Path" }
+    $start = Get-Date
+    $versions = Assert-Av1Tools -Auto
+    $files = @(Get-Av1Candidates -Path $root.FullName)
+    $log = @{ StartTime = $start }
+    if (-not $WhatIfPreference) {
+        $log.LogPath = [IO.Path]::Combine($root.FullName, "convert_av1_ab-av1_$($start.ToString('yyyyMMdd_HHmmss_fff')).log")
+        Write-Av1Log @log -Message "Log: $($log.LogPath)"
+    }
+    Write-Av1Log @log -Message "Tools: $versions"
+    Write-Av1Log @log -Message "Candidates: $($files.Count); DeleteOriginal: $DeleteOriginal"
+
+    $direct = $repaired = $crfFailed = $otherFailed = $discarded = $planned = $index = 0
+    $originalBytes = $outputBytes = 0L
+    function Write-BatchStats([string]$Label) {
+        Write-Av1Log @log -Message "${Label}: Direct OK: $direct | Remux OK: $repaired | CRF failed: $crfFailed | Other failed: $otherFailed | Discarded: $discarded"
+    }
+
+    foreach ($file in $files) {
+        $index++
+        $source = $file.FullName
+        $destination = [IO.Path]::Combine($file.DirectoryName, $file.BaseName + '.av1.mkv')
+        Write-Av1Log @log -Message "($index/$($files.Count)) Checking: $source"
+        if (Test-Path -LiteralPath $destination -ErrorAction Stop) {
+            Write-Av1Log @log -Message "Skipping existing destination: $destination"
+            continue
+        }
+        $media = Get-Av1Media -Path $source
+        if (-not $media) {
+            $otherFailed++
+            Write-Av1Log @log -Message "Cannot probe video: $source"
+            Write-BatchStats 'Running stats'
+            continue
+        }
+        if ($media.Codec -eq 'av1') {
+            Write-Av1Log @log -Message "Skipping AV1 source: $source"
+            continue
+        }
+
+        $planned++
+        $action = "Encode to $destination"
+        if ($DeleteOriginal) { $action += ' and delete original only if smaller' }
+        if (-not $PSCmdlet.ShouldProcess($source, $action)) { continue }
+
+        $workspace = $null
+        try {
+            $workspace = New-Av1Workspace
+            $encodeInput = $source
+            for ($attempt = 1; $attempt -le 2; $attempt++) {
+                # Never accept a partial file left by the previous attempt.
+                $tempFile = [IO.Path]::Combine($workspace, "$([guid]::NewGuid()).mkv")
+                $arguments = @('auto-encode', '-i', $encodeInput, '--fail-fast', '--verify', '--temp-dir', $workspace, '-o', $tempFile)
+                Write-Verbose "ab-av1 $($arguments -join ' ')"
+                $result = Invoke-Av1Process -Exe ab-av1 -Arguments $arguments -WorkingDirectory $workspace
+                foreach ($text in $result.StdOut, $result.StdErr) {
+                    if ($text) { Write-Av1Log @log -Message $text.TrimEnd() }
+                }
+                if ($result.ExitCode) {
+                    if (($result.StdErr, $result.StdOut) -match 'Failed to find a suitable crf') {
+                        $crfFailed++
+                        Write-Av1Log @log -Message "CRF search exhausted: $source"
+                        break
+                    }
+                    Write-Av1Log @log -Message "Encode attempt $attempt failed (exit $($result.ExitCode)): $source"
+                    if ($attempt -eq 1) {
+                        Write-Av1Log @log -Message 'Attempting MKV remux repair'
+                        $encodeInput = Invoke-Av1Remux -Path $source -Source $media -Workspace $workspace -LogPath $log.LogPath
+                        if ($encodeInput) { continue }
+                        Write-Av1Log @log -Message "Remux failed: $source"
+                    }
+                    $otherFailed++
+                    break
+                }
+
+                $encoded = [IO.FileInfo]::new($tempFile)
+                if (-not $encoded.Exists -or -not $encoded.Length -or
+                    -not (Test-Av1Media -Source $media -Output (Get-Av1Media -Path $tempFile))) {
+                    $otherFailed++
+                    Write-Av1Log @log -Message "Missing or invalid encoded output: $source"
+                    break
+                }
+                if ($attempt -eq 1) { $direct++ } else { $repaired++ }
+                if ($DeleteOriginal -and $encoded.Length -ge $file.Length) {
+                    $discarded++
+                    Write-Av1Log @log -Message "Output not smaller; keeping original: $source"
+                    break
+                }
+                Publish-Av1Output -Source $file -TempFile $tempFile -Destination $destination -DeleteOriginal:$DeleteOriginal
+                $originalBytes += $file.Length
+                $outputBytes += $encoded.Length
+                Write-Av1Log @log -Message "Published: $destination ($($file.Length) -> $($encoded.Length) bytes)"
+                break
+            }
+        }
+        finally {
+            if ($workspace) { [IO.Directory]::Delete($workspace, $true) }
+        }
+        Write-BatchStats 'Running stats'
+    }
+
+    Write-BatchStats 'Summary'
+    Write-Av1Summary @log -Candidates $files.Count -Planned $planned -Converted ($direct + $repaired - $discarded) `
+        -Failed ($crfFailed + $otherFailed) -OriginalBytes $originalBytes -OutputBytes $outputBytes
 }
 
 function Split-Image {
