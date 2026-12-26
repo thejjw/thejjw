@@ -70,6 +70,14 @@ class WebSearchTests(unittest.TestCase):
         self.assertEqual(fields[2]["page"], ["2"])
         self.assertEqual(fields[2]["query"], ["C++"])
 
+    def test_startpage_verification(self):
+        """Stop at a verification page before submitting the search form."""
+        home = b'<script id="anubis_challenge" type="application/json">{}</script>'
+        with patch.object(startpage, "urlopen", return_value=io.BytesIO(home)) as request:
+            with self.assertRaisesRegex(ValueError, "verification required"):
+                startpage.search("fixture")
+            request.assert_called_once()
+
     def test_startpage_failures(self):
         """Fail closed on an absent token, CAPTCHA, broken interstitial or unknown page."""
         for fixture in ([b"missing"], [HOME, b'<form action="/sp/captcha">'],

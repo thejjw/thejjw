@@ -76,7 +76,7 @@ def fetch(fields=None):
         html = response.read().decode("utf-8", errors="replace")
     challenge = re.search(r'/sp/captcha|(?:id|class)=["\'][^"\']*captcha', html, re.I)
     verification = re.search(r'verify you are human|human verification|security check', html, re.I)
-    if challenge or (verification and "result-title" not in html):
+    if challenge or "anubis_challenge" in html or (verification and "result-title" not in html):
         raise ValueError("Startpage verification required. Stop and back off.")
     return html
 
