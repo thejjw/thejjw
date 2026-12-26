@@ -1,0 +1,116 @@
+Describe 'PowerShell Editor Services for omp' {
+    BeforeAll {
+        $file = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
+        $errors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$errors)
+        if ($errors) { throw ($errors -join '; ') }
+        foreach ($node in $ast.EndBlock.Statements) {
+            if ($node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -in 'Install-PowerShellEditorServices', 'Install-OmpSettings') {
+                . ([scriptblock]::Create($node.Extent.Text))
+            }
+        }
+    }
+
+    BeforeEach {
+        $dir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        $null = [IO.Directory]::CreateDirectory($dir)
+        $script:config = Join-Path $dir 'lsp.json'
+        $install = Join-Path $dir 'tools [1]'
+        $script:options = @{ OmpDir = $dir; InstallDirectory = $install }
+        Mock Invoke-WebRequest { [IO.File]::WriteAllText($OutFile, 'corrupt archive') }
+    }
+
+    It 'leaves a preview free of downloads and configuration changes' {
+        Install-PowerShellEditorServices @options -WhatIf
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        Test-Path -LiteralPath $config | Should -BeFalse
+        Test-Path -LiteralPath $install | Should -BeFalse
+    }
+
+    It 'rejects a bad digest before changing any settings' {
+        [IO.File]::WriteAllText($config, '{"servers":{}}')
+        { Install-PowerShellEditorServices @options } | Should -Throw '*SHA256*'
+        [IO.File]::ReadAllText($config) | Should -BeExactly '{"servers":{}}'
+        Get-ChildItem -LiteralPath $install -Force | Should -BeNullOrEmpty
+    }
+
+    It 'preserves malformed settings without downloading' {
+        [IO.File]::WriteAllText($config, '{broken')
+        { Install-PowerShellEditorServices @options } | Should -Throw
+        [IO.File]::ReadAllText($config) | Should -BeExactly '{broken'
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+    }
+
+    It 'does not override a custom server' {
+        $custom = '{"servers":{"powershell":{"command":"other.exe"}}}'
+        [IO.File]::WriteAllText($config, $custom)
+        Install-PowerShellEditorServices @options -WarningAction SilentlyContinue
+        [IO.File]::ReadAllText($config) | Should -BeExactly $custom
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+    }
+
+    It 'merges <Shape> settings without changing other servers or rewriting on rerun' -ForEach @(
+        @{ Shape = 'flat'; Json = '{"other":{"args":["one"]},"idleTimeoutMs":42}' }
+        @{ Shape = 'wrapped'; Json = '{"servers":{"other":{"args":["one"]}},"idleTimeoutMs":42}' }
+    ) {
+        $entry = Join-Path $install '4.7.0\PowerShellEditorServices\Start-EditorServices.ps1'
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($entry))
+        [IO.File]::WriteAllText($entry, '# cached entry point')
+        [IO.File]::WriteAllText($config, $Json)
+        Install-PowerShellEditorServices @options
+        $parsed = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($config))
+        $servers = if ($Shape -eq 'flat') { $parsed } else { $parsed.servers }
+        $parsed.idleTimeoutMs | Should -Be 42
+        $servers.other.args[0] | Should -BeExactly 'one'
+        $servers.powershell.args[1] | Should -Match '\\powershell\.exe$'
+        $servers.powershell.fileTypes | Should -Contain '.ps1'
+        [IO.File]::SetLastWriteTimeUtc($config, [datetime]'2020-01-01Z')
+        $stamp = [IO.File]::GetLastWriteTimeUtc($config)
+        Install-PowerShellEditorServices @options
+        [IO.File]::GetLastWriteTimeUtc($config) | Should -Be $stamp
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+    }
+
+    It 'keeps Unicode frame lengths correct and normalizes only full document changes' {
+        $entry = Join-Path $install '4.7.0\PowerShellEditorServices\Start-EditorServices.ps1'
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($entry))
+        [IO.File]::WriteAllText($entry, '# cached entry point')
+        Install-PowerShellEditorServices @options
+        $server = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($config))).servers.powershell
+        $echo = Join-Path $dir 'echo.cjs'
+        [IO.File]::WriteAllText($echo, 'process.stdin.pipe(process.stdout);')
+        $start = [Diagnostics.ProcessStartInfo]::new($server.command, ('"{0}" "{1}" "{2}"' -f $server.args[0], $server.command, $echo))
+        $start.UseShellExecute = $false
+        $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+        $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+        $process = [Diagnostics.Process]::Start($start)
+        try {
+            $read = $process.StandardOutput.ReadToEndAsync()
+            $body = '{"method":"textDocument/didChange","params":{"contentChanges":[{"text":"BODY\r\nx"},{"range":{},"text":"\r\n"}]}}'
+            $body = $body.Replace('BODY', ([string][char]0x96EA * 30000))
+            $expected = $body.Replace('\r\nx', '\nx')
+            $suffix = "Content-Length: 2`r`n`r`n{}"
+            $frame = "Content-Length: $([Text.Encoding]::UTF8.GetByteCount($body))`r`n`r`n$body$suffix"
+            $bytes = [Text.Encoding]::UTF8.GetBytes($frame)
+            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+            $process.StandardInput.Close()
+            $process.WaitForExit(10000) | Should -BeTrue
+            $process.ExitCode | Should -Be 0
+            $read.Result | Should -BeExactly "Content-Length: $([Text.Encoding]::UTF8.GetByteCount($expected))`r`n`r`n$expected$suffix"
+        }
+        finally {
+            if (-not $process.HasExited) { $process.Kill() }
+            $process.Dispose()
+        }
+    }
+
+    It 'upgrades a previously configured agent without running model setup' {
+        [IO.File]::WriteAllText((Join-Path $dir '.config_setup_done'), '')
+        Mock Install-PowerShellEditorServices { throw 'offline' }
+        Mock Get-CimInstance { throw 'unexpected model setup' }
+        Install-OmpSettings -OmpDir $dir -NoPrompt -SkipDownload -WarningAction SilentlyContinue
+        Should -Invoke Install-PowerShellEditorServices -Times 1 -Exactly -ParameterFilter { $OmpDir -eq $dir }
+        Should -Invoke Get-CimInstance -Times 0 -Exactly
+    }
+}

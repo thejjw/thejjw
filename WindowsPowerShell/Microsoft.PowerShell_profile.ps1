@@ -10778,12 +10778,169 @@ function Install-OpenCodeSettings {
     }
 }
 
+function Install-PowerShellEditorServices {
+    <#
+.SYNOPSIS
+    Installs Microsoft's PowerShell language server and registers it with omp.
+.DESCRIPTION
+    Uses Windows PowerShell 5.1 over stdio, without loading the user's profile.
+    Requires node.exe (also used by npm) for the Windows line-ending adapter.
+    Installs a verified release per user. Preserves other servers and leaves an
+    existing custom PowerShell server alone. Reload omp's LSP after setup.
+.PARAMETER OmpDir
+    Agent configuration directory containing lsp.json.
+.PARAMETER InstallDirectory
+    Parent directory for versioned Editor Services bundles.
+#>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [string]$OmpDir = (Join-Path $HOME '.omp\agent'),
+        [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\PowerShellEditorServices')
+    )
+
+    # Pin the tested desktop-compatible bundle and its GitHub release digest together.
+    $version = '4.7.0'
+    $sha256 = '5084f0326cc88539e9d880b08f6c52ce5be4672bb8ecee8921e35f8895a6b9d7'
+    $url = "https://github.com/PowerShell/PowerShellEditorServices/releases/download/v$version/PowerShellEditorServices.zip"
+    $root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDirectory)
+    $bundle = Join-Path $root $version
+    $entry = 'PowerShellEditorServices\Start-EditorServices.ps1'
+    $configDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OmpDir)
+    $file = Join-Path $configDir 'lsp.json'
+    $exists = [IO.File]::Exists($file)
+    $config = if ($exists) {
+        $json = [IO.File]::ReadAllText($file)
+        if ($json.TrimStart() -notlike '{*') { throw "Expected a JSON object in $file" }
+        ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    } else { [pscustomobject]@{ servers = [pscustomobject]@{} } }
+
+    # omp accepts both a servers wrapper and a flat map. Never mix the two.
+    $servers = if ($config.PSObject.Properties['servers']) { $config.servers } else { $config }
+    if ($servers -isnot [pscustomobject]) { throw "Invalid server map in $file" }
+    $adapter = Join-Path $root 'omp-stdio.cjs'
+    $current = $servers.PSObject.Properties['powershell']
+    if ($current -and @($current.Value.args)[0] -ne $adapter) {
+        Write-Warning "omp: preserving the custom powershell server in $file."
+        return
+    }
+    if (-not $PSCmdlet.ShouldProcess($file, "Install PowerShell Editor Services $version and register with omp")) { return }
+
+    $hostExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $server = [ordered]@{
+        command = (Get-Command node.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+        args = @(
+            $adapter, $hostExe, '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+            '-File', (Join-Path $bundle $entry), '-Stdio', '-LanguageServiceOnly',
+            '-HostName', 'OMP', '-HostProfileId', 'OMP', '-HostVersion', '1.0.0',
+            '-BundledModulesPath', $bundle
+        )
+        fileTypes = @('.ps1', '.psm1', '.psd1')
+        languageId = 'powershell'
+        # Projects can live below the directory where omp was started.
+        rootMarkers = @('.')
+        warmupTimeoutMs = 30000
+        initOptions = @{ enableProfileLoading = $false }
+    }
+
+    if (-not [IO.File]::Exists((Join-Path $bundle $entry))) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $stage = Join-Path $root ([guid]::NewGuid().ToString('N'))
+        $zip = Join-Path $stage 'PowerShellEditorServices.zip'
+        $unpacked = Join-Path $stage 'bundle'
+        $null = [IO.Directory]::CreateDirectory($stage)
+        try {
+            $null = Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -ErrorAction Stop
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $sha256) {
+                throw 'PowerShell Editor Services SHA256 mismatch.'
+            }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpacked)
+            if (-not [IO.File]::Exists((Join-Path $unpacked $entry))) { throw "Missing $entry in release." }
+            [IO.Directory]::Move($unpacked, $bundle)
+        }
+        finally { [IO.Directory]::Delete($stage, $true) }
+    }
+
+    # PSES 4.7 ScriptFile.ApplyChange splits full reloads on LF but joins with
+    # CRLF, turning CRLF into CR CR LF. Normalize only full-document changes.
+    # LSP frames count UTF-8 bytes, not characters. Server replies pass straight through.
+    $bridge = @'
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const [, , exe, ...args] = process.argv;
+const server = spawn(exe, args, { stdio: ['pipe', 'inherit', 'inherit'] });
+server.on('exit', code => process.exit(code ?? 1));
+process.on('exit', () => server.kill());
+
+async function forward() {
+    let header = '', body, offset = 0;
+    for await (const chunk of process.stdin) {
+        let pos = 0;
+        while (pos < chunk.length) {
+            // A pipe read may split headers or UTF-8 sequences, or contain several frames.
+            if (!body) {
+                header += String.fromCharCode(chunk[pos++]);
+                if (!header.endsWith('\r\n\r\n')) continue;
+                body = Buffer.allocUnsafe(Number(/^Content-Length:\s*(\d+)/im.exec(header)[1]));
+                offset = 0;
+            }
+            const copied = chunk.copy(body, offset, pos);
+            pos += copied;
+            offset += copied;
+            if (offset < body.length) continue;
+            if (body.includes('textDocument/didChange') && body.includes('\\r\\n')) {
+                const message = JSON.parse(body);
+                if (message.method === 'textDocument/didChange') {
+                    for (const change of message.params.contentChanges) {
+                        if (!change.range) change.text = change.text.replace(/\r\n/g, '\n');
+                    }
+                    const text = JSON.stringify(message);
+                    body = Buffer.from(text);
+                    header = `Content-Length: ${body.length}\r\n\r\n`;
+                }
+            }
+            server.stdin.write(header);
+            if (!server.stdin.write(body)) await once(server.stdin, 'drain');
+            header = '';
+            body = undefined;
+        }
+    }
+    server.stdin.end();
+}
+forward().catch(error => { console.error(error); process.exit(1); });
+'@
+    if (-not [IO.File]::Exists($adapter) -or [IO.File]::ReadAllText($adapter) -cne $bridge) {
+        [IO.File]::WriteAllText($adapter, $bridge)
+    }
+    if ($current) {
+        if ($current.Value.command -eq $server.command -and $current.Value.args -contains $bundle) { return }
+        $current.Value.command = $server.command
+        $current.Value.args = $server.args
+    }
+    else { $servers | Add-Member -NotePropertyName powershell -NotePropertyValue $server }
+    $null = [IO.Directory]::CreateDirectory($configDir)
+    $temp = Join-Path $configDir ([IO.Path]::GetRandomFileName())
+    try {
+        [IO.File]::WriteAllText($temp, (ConvertTo-Json -InputObject $config -Depth 100 -ErrorAction Stop))
+        if ($exists) {
+            if ([IO.File]::ReadAllText($file) -cne $json) { throw "$file changed during installation." }
+            [IO.File]::Replace($temp, $file, [System.Management.Automation.Language.NullString]::Value)
+        }
+        else { [IO.File]::Move($temp, $file) }
+    }
+    finally { [IO.File]::Delete($temp) }
+    Write-Host "omp: PowerShell Editor Services $version configured in $file." -ForegroundColor Green
+}
+
 function Install-OmpSettings {
     <#
 .SYNOPSIS
     Configures omp (oh-my-pi): local judge and title models via llama.cpp, plus base settings.
 
 .DESCRIPTION
+    Registers PowerShell Editor Services for .ps1, .psm1 and .psd1 files, even
+    when base settings were provisioned previously. Requires no PowerShell 7.
+
     Seals the judge fallback chain in ~/.omp/agent/config.yml to prevent unexpected cloud
     fallthrough, enables the 'find' tool, adds the qwencloud-payg provider to models.yml, and
     provisions the tok/s readout extension (extensions/tps.ts) from this repository, tracking
@@ -10822,6 +10979,10 @@ function Install-OmpSettings {
         [switch]$SkipDownload,
         [string]$OmpDir = (Join-Path $HOME '.omp\agent')
     )
+
+    # Independent of the model setup sentinel: upgrade existing installations too.
+    try { Install-PowerShellEditorServices -OmpDir $OmpDir }
+    catch { Write-Warning "omp: PowerShell language server setup failed: $($_.Exception.Message)" }
 
     $sentinel = Join-Path $OmpDir '.config_setup_done'
 
