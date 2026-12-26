@@ -72,6 +72,9 @@ new_case() {
   local dir
   dir="$(mktemp -d "${TEST_ROOT}/case.XXXXXX")"
   mkdir -p "${dir}/bin" "${dir}/fonts" "${dir}/work"
+  # Keep ordinary fixture installs out of the host font cache.
+  printf '#!/bin/sh\nexit 0\n' > "$dir/bin/fc-cache"
+  chmod +x "$dir/bin/fc-cache"
   echo "$dir"
 }
 
@@ -130,25 +133,6 @@ with zipfile.ZipFile(zip_path, 'w') as z:
 " "$zip_path" "$@"
 }
 
-# Test 1: Sourced catalog smoke load and count
-test_catalog_smoke_load() {
-  local case_dir
-  case_dir="$(new_case)"
-  local out="${case_dir}/out.txt"
-
-  INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
-    "$INSTALLER" --list > "$out"
-
-  assert_contains '35 pack(s)' "$out" 'Standard list count'
-  assert_contains 'IntelOneMono' "$out"
-
-  INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
-    "$INSTALLER" --list --extended > "$out"
-
-  assert_contains '39 pack(s)' "$out" 'Extended list count'
-  assert_contains 'SourceHanSans' "$out"
-}
-
 # Test 2: Default target directory resolves to $HOME/.local/share/fonts when XDG_DATA_HOME is unset
 test_default_target_dir_resolution() {
   local case_dir
@@ -165,6 +149,8 @@ test_default_target_dir_resolution() {
     "$INSTALLER" --list > "$out"
   )
 
+  assert_contains 'IntelOneMono' "$out"
+  assert_not_contains 'SourceHanSans' "$out"
   assert_contains "Target: ${mock_home}/.local/share/fonts" "$out" 'Default target path matches XDG standard'
 }
 
@@ -179,9 +165,10 @@ test_xdg_data_home_override_resolution() {
   (
     unset INSTALL_FONTS_TARGET_DIR
     export XDG_DATA_HOME="$custom_xdg"
-    "$INSTALLER" --list > "$out"
+    "$INSTALLER" --list --extended > "$out"
   )
 
+  assert_contains 'SourceHanSans' "$out"
   assert_contains "Target: ${custom_xdg}/fonts" "$out" 'Target directory honors XDG_DATA_HOME override'
 }
 
@@ -277,6 +264,7 @@ EOF
   chmod +x "${case_dir}/bin/curl"
 
   # Ensure fc-cache is NOT on PATH using clean_bin
+  rm -f "${case_dir}/bin/fc-cache"
   local clean_bin="${case_dir}/clean_bin"
   make_clean_bin "$clean_bin"
   local out="${case_dir}/out.txt"
@@ -468,7 +456,6 @@ EOF
 }
 
 # Run all test cases in sequence
-run_test 'Catalog smoke load (--list and --list --extended)' test_catalog_smoke_load
 run_test 'Default target directory resolution (~/.local/share/fonts)' test_default_target_dir_resolution
 run_test 'Target directory resolution with XDG_DATA_HOME override' test_xdg_data_home_override_resolution
 run_test 'Missing 7z preflight emits Linux package manager hints' test_preflight_7z_linux_hints

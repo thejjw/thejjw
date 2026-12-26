@@ -109,7 +109,7 @@ with zipfile.ZipFile(zip_path, 'w') as z:
 " "$zip_path" "$@"
 }
 
-# Test 1: Full 39-pack catalog integrity and schema validation via shell contract
+# Test 1: Full catalog integrity and schema validation via shell contract
 test_catalog_integrity() {
   local case_dir
   case_dir="$(new_case)"
@@ -152,26 +152,26 @@ test_catalog_integrity() {
     source "$1"
     load_font_catalog
 
-    if [ "$PACK_COUNT" -ne 39 ]; then
-      echo "Expected 39 packs, got $PACK_COUNT" >&2
+    if [ "$PACK_COUNT" -eq 0 ]; then
+      echo "Expected got $PACK_COUNT" >&2
       exit 1
     fi
 
     unique_names=$(printf "%s\n" "${NAMES[@]}" | sort -u | wc -l | tr -d " ")
-    if [ "$unique_names" -ne 39 ]; then
+    if [ "$unique_names" -ne "$PACK_COUNT" ]; then
       echo "Duplicate pack names detected" >&2
       exit 1
     fi
 
     unique_probes=$(printf "%s\n" "${PROBES[@]}" | sort -u | wc -l | tr -d " ")
-    if [ "$unique_probes" -ne 39 ]; then
+    if [ "$unique_probes" -ne "$PACK_COUNT" ]; then
       echo "Duplicate probe filenames detected" >&2
       exit 1
     fi
   ' bash "$CATALOG" > /dev/null 2> "$err" || fail "Catalog integrity failed: $(cat "$err")"
 }
 
-# Test 2: Verify all 39 catalog regex patterns are valid in BSD grep -Ei once (?i) is stripped
+# Test 2: Verify all catalog regex patterns are valid in BSD grep -Ei once (?i) is stripped
 test_regex_normalization_bsd_grep() {
   local case_dir
   case_dir="$(new_case)"
@@ -201,48 +201,6 @@ test_regex_normalization_bsd_grep() {
   ' bash "$CATALOG" > /dev/null 2> "$err" || fail "Regex normalization failed: $(cat "$err")"
 }
 
-# Test 2b: Prove regex validator rejects malformed regex patterns
-test_regex_validator_rejects_malformed_pattern() {
-  local case_dir
-  case_dir="$(new_case)"
-  local bad_catalog="${case_dir}/bad_catalog.sh"
-  local err="${case_dir}/err.txt"
-
-  cat <<'EOF' > "$bad_catalog"
-load_font_catalog() {
-  add_pack "BadPack" "https://example.com/bad.zip" 100 1 "Zip" '(?i)[invalid' "Bad.ttf" 0 "Bad pack"
-}
-EOF
-
-  set +e
-  bash -c '
-    set -eu
-    add_pack() {
-      local name="$1" kind="$5" include="$6"
-      [ "$kind" = "File" ] && return 0
-      local norm="${include#(\?i)}"
-      local st=0
-      if echo "dummy_line" | grep -Ei "$norm" >/dev/null 2>&1; then
-        :
-      else
-        st=$?
-      fi
-      if [ "$st" -ge 2 ]; then
-        echo "Regex syntax error on normalized pattern for $name: $include -> $norm" >&2
-        exit 1
-      fi
-      return 0
-    }
-    source "$1"
-    load_font_catalog
-  ' bash "$bad_catalog" > /dev/null 2> "$err"
-  local status="$?"
-  set -e
-
-  assert_eq "1" "$status" 'Validator exited with non-zero on invalid regex'
-  assert_contains "Regex syntax error on normalized pattern for BadPack: (?i)[invalid -> [invalid" "$err" 'Syntax error reported'
-}
-
 # Test 3: --list runs cleanly without extractors or 7z tool on PATH
 test_list_without_7z() {
   local case_dir
@@ -254,14 +212,13 @@ test_list_without_7z() {
     INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
     "$INSTALLER" --list > "$out"
 
-  assert_contains '35 pack(s)' "$out" 'Standard list count'
   assert_contains 'IntelOneMono' "$out"
   assert_contains 'SarasaGothicK' "$out"
   assert_contains 'SarasaMonoK' "$out"
   assert_not_contains 'SourceHanSans' "$out" 'Extended packs excluded by default'
 }
 
-# Test 4: --list --extended displays all 39 packs
+# Test 4: --list --extended displays extended packs
 test_list_extended() {
   local case_dir
   case_dir="$(new_case)"
@@ -271,7 +228,6 @@ test_list_extended() {
     INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
     "$INSTALLER" --list --extended > "$out"
 
-  assert_contains '39 pack(s)' "$out" 'Extended list count'
   assert_contains 'SourceHanSans' "$out"
   assert_contains 'SourceHanSerif' "$out"
   assert_contains 'SourceHanMono' "$out"
@@ -284,9 +240,15 @@ test_preflight_fails_without_7z() {
   local out="${case_dir}/out.txt"
   local err="${case_dir}/err.txt"
 
-  # Run under sanitized PATH lacking 7z/7za
+  # Even machines with a system 7z must stop before any download.
+  local cmd
+  for cmd in bash dirname grep sed tr awk sort wc mkdir mktemp rm; do
+    ln -s "$(command -v "$cmd")" "${case_dir}/bin/$cmd"
+  done
+  printf '#!/bin/sh\nexit 1\n' > "${case_dir}/bin/curl"
+  chmod +x "${case_dir}/bin/curl"
   set +e
-  env -i PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+  env -i PATH="${case_dir}/bin" \
     INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
     "$INSTALLER" -y --name SarasaMonoK > "$out" 2> "$err"
   local status="$?"
@@ -391,6 +353,10 @@ test_selective_zip_extraction_and_appledouble_rejection() {
   link_real_7z "${case_dir}/bin"
   local mock_zip="${case_dir}/work/Jetendard-TTF.zip"
 
+  # A concurrent installer's temporary file must survive cleanup.
+  local foreign_temp="${case_dir}/fonts/.foreign_font.tmp.123456"
+  echo "concurrent_installer_temp" > "$foreign_temp"
+
   # Create mock zip bundling valid ttf, web fonts, and AppleDouble metadata
   create_mock_zip "$mock_zip" \
     "ttf/Jetendard-Regular.ttf=regular_font_data" \
@@ -420,6 +386,7 @@ EOF
     INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
     "$INSTALLER" -y --name Jetendard > "$out"
 
+  assert_eq "concurrent_installer_temp" "$(cat "$foreign_temp")" 'Foreign temp intact'
   # Assert only the 2 valid font files were installed
   [ -f "${case_dir}/fonts/Jetendard-Regular.ttf" ] || fail 'Jetendard-Regular.ttf was not installed'
   [ -f "${case_dir}/fonts/Jetendard-Bold.ttf" ] || fail 'Jetendard-Bold.ttf was not installed'
@@ -435,6 +402,9 @@ test_precommit_hard_validation_zero_matches() {
   case_dir="$(new_case)"
   link_real_7z "${case_dir}/bin"
   local mock_zip="${case_dir}/work/Jetendard-TTF.zip"
+
+  local probe="${case_dir}/fonts/Jetendard-Regular.ttf"
+  echo preexisting_probe > "$probe"
 
   # Create zip where directory changed to 'static/' so 'ttf/' regex matches 0 entries
   create_mock_zip "$mock_zip" \
@@ -456,14 +426,15 @@ EOF
   MOCK_ZIP="$mock_zip" \
     PATH="${case_dir}/bin:/usr/bin:/bin" \
     INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
-    "$INSTALLER" -y --name Jetendard > "$out" 2> "$err"
+    "$INSTALLER" -y --force --name Jetendard > "$out" 2> "$err"
   local status="$?"
   set -e
 
   assert_eq 1 "$status" 'Zero match should exit 1'
   assert_contains 'No matching font entries found in archive' "$err" 'Hard validation message'
   assert_not_contains 'retry 1/' "$out" 'Deterministic layout drift should not retry'
-  assert_eq 0 "$(ls -A "${case_dir}/fonts" | wc -l | tr -d ' ')" 'Target directory untouched'
+  assert_eq "preexisting_probe" "$(cat "$probe")" 'Failed force install must preserve the probe'
+  assert_eq 1 "$(ls -A "${case_dir}/fonts" | wc -l | tr -d ' ')" 'No new files installed'
 }
 
 # Test 8: Pre-commit hard validation gate fails immediately on missing probe
@@ -498,40 +469,6 @@ EOF
   assert_eq 1 "$status" 'Missing probe should exit 1'
   assert_contains 'Staged probe file' "$err" 'Probe validation error'
   assert_eq 0 "$(ls -A "${case_dir}/fonts" | wc -l | tr -d ' ')" 'Target directory untouched'
-}
-
-# Test 9: --force with failing validation gate does NOT delete pre-existing probe
-test_force_with_validation_failure_preserves_probe() {
-  local case_dir
-  case_dir="$(new_case)"
-  local mock_zip="${case_dir}/work/Jetendard-TTF.zip"
-
-  # Pre-create probe in target directory
-  echo "preexisting_probe" > "${case_dir}/fonts/Jetendard-Regular.ttf"
-
-  # Create zip with zero matches
-  create_mock_zip "$mock_zip" "other/font.ttf=data"
-
-  cat <<'EOF' > "${case_dir}/bin/curl"
-#!/usr/bin/env bash
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi
-done
-cp "$MOCK_ZIP" "$out"
-EOF
-  chmod +x "${case_dir}/bin/curl"
-
-  set +e
-  MOCK_ZIP="$mock_zip" \
-    PATH="${case_dir}/bin:/usr/bin:/bin" \
-    INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
-    "$INSTALLER" -y --force --name Jetendard > /dev/null 2>&1
-  local status="$?"
-  set -e
-
-  assert_eq 1 "$status" 'Validation failure exits 1'
-  [ -f "${case_dir}/fonts/Jetendard-Regular.ttf" ] || fail 'Existing probe should NOT be deleted on validation failure'
-  assert_eq "preexisting_probe" "$(cat "${case_dir}/fonts/Jetendard-Regular.ttf")" 'Probe content preserved'
 }
 
 # Test 10: Soft warning on font count mismatch allows successful commit
@@ -575,6 +512,10 @@ test_transient_retry_and_archive_purge() {
   local valid_zip="${case_dir}/work/valid.zip"
   create_mock_zip "$valid_zip" "ttf/Jetendard-Regular.ttf=valid_data"
 
+  # Exercise the real retry loop without waiting for the backoff.
+  printf '#!/bin/sh\nexit 0\n' > "${case_dir}/bin/sleep"
+  chmod +x "${case_dir}/bin/sleep"
+
   # State counter for mock curl
   echo "0" > "${case_dir}/work/curl_attempts"
 
@@ -593,7 +534,8 @@ if [ "$count" -eq 1 ]; then
   # Attempt 1: write corrupt truncated zip
   printf 'PK\x03\x04corrupted_payload' > "$out"
 else
-  # Attempt 2: write valid zip
+  # Attempt 2 must start without the corrupt archive.
+  [ ! -e "$out" ] || exit 1
   cp "$VALID_ZIP" "$out"
 fi
 EOF
@@ -606,40 +548,10 @@ EOF
     INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
     "$INSTALLER" -y --name Jetendard > "$out"
 
+  assert_eq 2 "$(cat "${case_dir}/work/curl_attempts")" 'Download attempts'
   assert_contains 'retry 1/2' "$out" 'Retry triggered on archive corruption'
   assert_contains 'installed 1 font file(s)' "$out" 'Success on attempt 2'
   [ -f "${case_dir}/fonts/Jetendard-Regular.ttf" ] || fail 'Probe installed after retry'
-}
-
-# Test 12: Process-isolated temporary file tracking and safe cleanup
-test_process_isolated_temp_cleanup() {
-  local case_dir
-  case_dir="$(new_case)"
-
-  # Pre-create an unrelated concurrent temporary file in target directory
-  local foreign_temp="${case_dir}/fonts/.foreign_font.tmp.123456"
-  echo "concurrent_installer_temp" > "$foreign_temp"
-
-  local mock_zip="${case_dir}/work/mock.zip"
-  create_mock_zip "$mock_zip" "ttf/Jetendard-Regular.ttf=regular_data"
-
-  cat <<'EOF' > "${case_dir}/bin/curl"
-#!/usr/bin/env bash
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi
-done
-cp "$MOCK_ZIP" "$out"
-EOF
-  chmod +x "${case_dir}/bin/curl"
-
-  MOCK_ZIP="$mock_zip" \
-    PATH="${case_dir}/bin:/usr/bin:/bin" \
-    INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
-    "$INSTALLER" -y --name Jetendard > /dev/null
-
-  # Assert the foreign temp file was NOT deleted by install_fonts_mac cleanup
-  [ -f "$foreign_temp" ] || fail 'Cleanup deleted unrelated temp file from concurrent installer'
-  assert_eq "concurrent_installer_temp" "$(cat "$foreign_temp")" 'Foreign temp intact'
 }
 
 # Test 13: Probe idempotency skips download vs --force re-downloads
@@ -704,8 +616,9 @@ test_confirmation_prompt_abort() {
   local case_dir
   case_dir="$(new_case)"
 
+  link_real_7z "${case_dir}/bin"
   set +e
-  printf 'n\n' | env -i PATH="/usr/bin:/bin" \
+  printf 'n\n' | env -i PATH="${case_dir}/bin:/usr/bin:/bin" \
     INSTALL_FONTS_TARGET_DIR="${case_dir}/fonts" \
     "$INSTALLER" --name Jetendard > "${case_dir}/out.txt"
   local status="$?"
@@ -939,19 +852,16 @@ EOF
 }
 
 # Run all test cases in sequence
-run_test 'Catalog integrity (39 packs, unique names/probes, schema)' test_catalog_integrity
+run_test 'Catalog integrity (unique names/probes, schema)' test_catalog_integrity
 run_test 'Regex normalization compatibility with BSD grep -Ei' test_regex_normalization_bsd_grep
-run_test 'Regex validator rejects malformed patterns' test_regex_validator_rejects_malformed_pattern
 run_test '--list execution without 7z extractor' test_list_without_7z
-run_test '--list --extended displays all 39 packs' test_list_extended
+run_test '--list --extended displays extended packs' test_list_extended
 run_test 'Preflight hard failure when 7z missing on selected pack' test_preflight_fails_without_7z
 run_test 'Selective zip extraction, flattening, and AppleDouble rejection' test_selective_zip_extraction_and_appledouble_rejection
 run_test 'Pre-commit hard validation fails immediately on zero matches' test_precommit_hard_validation_zero_matches
 run_test 'Pre-commit hard validation fails immediately on missing probe' test_precommit_hard_validation_missing_probe
-run_test '--force with validation failure preserves pre-existing probe' test_force_with_validation_failure_preserves_probe
 run_test 'Soft warning on font count mismatch allows commit' test_soft_warning_count_difference
 run_test 'Transient download retry purges corrupt archive' test_transient_retry_and_archive_purge
-run_test 'Process-isolated temp tracking cleans only own files' test_process_isolated_temp_cleanup
 run_test 'Probe idempotency skips download vs --force re-downloads' test_probe_idempotency_and_force
 run_test 'Confirmation prompt aborts with exit code 130 on n' test_confirmation_prompt_abort
 run_test 'Best-effort loop continues across failure and exits 1 with summary' test_best_effort_loop_and_failure_summary

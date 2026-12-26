@@ -65,6 +65,9 @@ new_case() {
   local case_dir="${TEST_ROOT}/case_${TEST_COUNT}"
   rm -rf "$case_dir"
   mkdir -p "$case_dir/bin" "$case_dir/work"
+  # Mock encoders finish synchronously. Keep the output polls without waiting.
+  printf '#!/bin/sh\nexit 0\n' > "$case_dir/bin/sleep"
+  chmod +x "$case_dir/bin/sleep"
   printf '%s\n' "$case_dir"
 }
 
