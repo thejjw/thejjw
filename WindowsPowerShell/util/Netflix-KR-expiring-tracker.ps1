@@ -121,15 +121,15 @@ try {
         Write-Host " [$count/$($results.Count)] Processing details for: $($res.title)..." -ForegroundColor Gray
 
         # A. Fetch Genres
+        $titleHeaders = @{
+            "User-Agent" = $UserAgent
+            "Authorization" = "Bearer $token"
+            "Referer" = "https://unogs.com/title/$($res.nfid)"
+        }
         $genres = @()
         try {
             $genreUrl = "https://unogs.com/api/title/genres?netflixid=$($res.nfid)"
-            $genreHeaders = @{
-                "User-Agent" = $UserAgent
-                "Authorization" = "Bearer $token"
-                "Referer" = "https://unogs.com/title/$($res.nfid)"
-            }
-            $genresRes = Invoke-RestMethod -Uri $genreUrl -Headers $genreHeaders -Method Get
+            $genresRes = Invoke-RestMethod -Uri $genreUrl -Headers $titleHeaders -Method Get
             if ($genresRes) {
                 $genres = @($genresRes | ForEach-Object { [System.Web.HttpUtility]::HtmlDecode($_.genre) })
             }
@@ -141,12 +141,7 @@ try {
         $detail = $null
         try {
             $detailUrl = "https://unogs.com/api/title/detail?netflixid=$($res.nfid)"
-            $detailHeaders = @{
-                "User-Agent" = $UserAgent
-                "Authorization" = "Bearer $token"
-                "Referer" = "https://unogs.com/title/$($res.nfid)"
-            }
-            $detailsRes = Invoke-RestMethod -Uri $detailUrl -Headers $detailHeaders -Method Get
+            $detailsRes = Invoke-RestMethod -Uri $detailUrl -Headers $titleHeaders -Method Get
             if ($detailsRes -and $detailsRes.Count -gt 0) {
                 $detail = $detailsRes[0]
             }
