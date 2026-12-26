@@ -23,6 +23,16 @@ Describe 'ConvertFromCodexUsagePayload' {
         $script:fixturePath = Join-Path $PSScriptRoot 'fixtures\codex-wham-usage.json'
     }
 
+    It 'keeps one percent and accepts an epoch in milliseconds' {
+        $window = [pscustomobject]@{ used_percent = 1; reset_at = 1800000000000; limit_window_seconds = 18000 }
+        $payload = [pscustomobject]@{ rate_limit = [pscustomobject]@{ primary_window = $window } }
+
+        $result = ConvertFromCodexUsagePayload -Payload $payload
+
+        $result.Windows[0].UsedPercent | Should -Be 1
+        $result.Windows[0].ResetAt | Should -Be ([DateTimeOffset]::FromUnixTimeSeconds(1800000000))
+    }
+
     It 'maps the windows the ChatGPT backend reports' {
         $payload = Get-Content -LiteralPath $script:fixturePath -Raw | ConvertFrom-Json
 

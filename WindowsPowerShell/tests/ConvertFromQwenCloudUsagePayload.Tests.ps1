@@ -21,6 +21,21 @@ Describe 'ConvertFromQwenCloudUsagePayload' {
         }
     }
 
+    It 'treats one as a full quota and larger values as percentages' {
+        $data = [pscustomobject]@{
+            per5HourPercentage = 1
+            per5HourResetTime = 1800000000
+            per1WeekPercentage = 1.5
+        }
+        $payload = [pscustomobject]@{ successResponse = $true; data = $data }
+
+        $result = ConvertFromQwenCloudUsagePayload -Payload $payload
+
+        $result.Limits[0].UsedPercent | Should -Be 100
+        $result.Limits[0].ResetAt | Should -Be ([DateTimeOffset]::FromUnixTimeSeconds(1800000000))
+        $result.Limits[1].UsedPercent | Should -Be 1.5
+    }
+
     It 'maps the five-hour and seven-day credit windows' {
         $payload = [pscustomobject]@{
             successResponse = $true
