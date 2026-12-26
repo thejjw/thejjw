@@ -14,10 +14,11 @@ This skill enables exporting the current conversation history into a structured 
     *   Example: `create-export-skill` or `fix-parser-bug`.
     *   If a descriptive slug cannot be determined, fall back to `session`.
 2.  **Generate Timestamp**: Generate a timestamp in `YYYYMMDD_HHMMSS` format.
-3.  **Gather History**: Collate all user and assistant messages from the current session history.
+3.  **Gather History**: Collect the available user-visible user and assistant messages in chronological order. Exclude internal instructions, private reasoning, and tool traces. Never reconstruct missing turns from summaries. If no transcript is accessible, explain the limitation and request the transcript without creating an empty export.
 4.  **Format Content**:
     *   Start with a title: `# Session Export - [Slug] - [Timestamp]`
-    *   Include a "Session Info" section with the date.
+    *   Include a "Session Info" section with the export date. Mark the export as partial and identify any known gaps when history is truncated or completeness cannot be verified.
+    *   Use only recorded message timestamps. Write `Unavailable` for missing times. Calculate response duration only from a reliably paired user message and assistant response with comparable timestamps in chronological order. Otherwise write `Unavailable`. Never substitute the export time.
     *   For each turn:
         *   `## User`
         *   `Timestamp: [User message timestamp]`
@@ -27,7 +28,7 @@ This skill enables exporting the current conversation history into a structured 
         *   `Response duration: [Elapsed time since the preceding user message]`
         *   [Assistant's message content]
 5.  **Save File**: Write the formatted content to a file named `[slug]_[timestamp].md` in the workspace root.
-6.  **Confirm**: Inform the user where the file was saved.
+6.  **Confirm**: Inform the user where the file was saved and disclose partial history or missing timing data.
 
 ## Example Request
 
