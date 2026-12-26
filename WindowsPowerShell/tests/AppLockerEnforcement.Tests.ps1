@@ -1,19 +1,9 @@
 Describe 'AppLocker live enforcement safety' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$tokens, [ref]$errors)
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-        # Extract definitions only: profile initialization must never run in tests.
-        foreach ($name in @('Test-AppLockerLiveEnforcement', 'Repair-AppLockerEnforcement', 'Stop-AppLockerProcesses', 'Write-AppLockerServiceStatus')) {
-            $definition = $ast.Find({
-                param($node)
-                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
-            }, $true)
-            if (-not $definition) { throw "Missing function: $name" }
-            . ([scriptblock]::Create($definition.Extent.Text))
-        }
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name @(
+            'Test-AppLockerLiveEnforcement', 'Repair-AppLockerEnforcement', 'Stop-AppLockerProcesses',
+            'Write-AppLockerServiceStatus'
+        ))
 
         # Return an event-shaped object without reading or writing the machine log.
         function New-TestBlockEvent {

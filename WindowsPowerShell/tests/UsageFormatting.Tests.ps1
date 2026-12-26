@@ -12,14 +12,9 @@
         }, $true)
         if (-not $helperAssignment) { throw 'Could not load the profile helper module.' }
         . ([scriptblock]::Create($helperAssignment.Extent.Text))
-        foreach ($name in @('Get-MinimaxUsage', 'Get-ZaiUsage', 'Get-DeepseekUsage', 'Get-KimiUsage')) {
-            $functionAst = $ast.Find({
-                param($node)
-                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
-            }, $true)
-            if (-not $functionAst) { throw "Could not load $name from the profile." }
-            . ([scriptblock]::Create($functionAst.Extent.Text))
-        }
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $ast -Name @(
+            'Get-MinimaxUsage', 'Get-ZaiUsage', 'Get-DeepseekUsage', 'Get-KimiUsage'
+        ))
         $_ProfileHelpers | Add-Member -MemberType ScriptMethod -Name WriteUsageTimestamp -Force -Value { param($CommandName) }
         $_ProfileHelpers | Add-Member -MemberType ScriptMethod -Name WriteSection -Force -Value { param($Title) }
         $fixtures = Join-Path $PSScriptRoot '..\..\hermes\aiusage\tests\fixtures'

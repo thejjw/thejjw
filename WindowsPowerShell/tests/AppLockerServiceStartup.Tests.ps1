@@ -2,15 +2,11 @@ Describe 'AppLocker service-only setup' {
     BeforeAll {
         # A function stub keeps Pester from resolving native sc.exe aliases.
         function sc.exe { throw 'Unmocked service command' }
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'), [ref]$tokens, [ref]$errors)
-        if ($errors) { throw ($errors -join '; ') }
-        # Load definitions only; never run profile initialization or real service changes.
-        foreach ($name in @('Add-AppLockerBlock', 'Enable-AppLockerServiceStartup', 'Write-AppLockerServiceStatus', 'Write-AppLockerEnforcementStatus', 'Test-IsAdministrator', 'Read-AppLockerPolicy', 'Repair-AppLockerEnforcement')) {
-            $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
-            . ([scriptblock]::Create($definition.Extent.Text))
-        }
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name @(
+            'Add-AppLockerBlock', 'Enable-AppLockerServiceStartup', 'Write-AppLockerServiceStatus',
+            'Write-AppLockerEnforcementStatus', 'Test-IsAdministrator', 'Read-AppLockerPolicy',
+            'Repair-AppLockerEnforcement'
+        ))
     }
     BeforeEach {
         $script:serviceState = [pscustomobject]@{ Status = 'Stopped'; StartType = 'Manual' }

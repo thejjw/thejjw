@@ -1,22 +1,10 @@
 BeforeAll {
     $script:userPathBefore = [Environment]::GetEnvironmentVariable('PATH', 'User')
-    $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-    $tokens = $null
-    $errors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$tokens, [ref]$errors)
-    if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-    foreach ($functionName in @(
+    . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name @(
         'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope', 'Save-UserPathBackup',
-        'Get-WingetPackageShortName', 'Get-WingetPackageExeDirectory', 'Test-WingetJunctionTraversal', 'Add-WingetPackagePaths', 'Remove-WingetPackagePaths'
-    )) {
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
-        }, $true)
-        if (-not $functionAst) { throw "Could not load $functionName from the profile." }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
-    }
+        'Get-WingetPackageShortName', 'Get-WingetPackageExeDirectory', 'Test-WingetJunctionTraversal',
+        'Add-WingetPackagePaths', 'Remove-WingetPackagePaths'
+    ))
 
     # Registry readers and writers stay stubs so a broken mock cannot reach persistent state.
     function Get-UserPathRaw { '' }

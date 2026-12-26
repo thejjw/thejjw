@@ -8,18 +8,12 @@ BeforeAll {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$tokens, [ref]$errors)
     if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-    foreach ($functionName in @(
-        'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope',
-        'Get-GlobalNpmInventory', 'Invoke-PaseoCliJson', 'Start-PaseoDaemon', 'Get-PaseoInstallState', 'Add-PaseoStartup', 'Remove-PaseoStartup',
-        'Install-PaseoCli', 'Install-PaseoApp', 'Stop-PaseoDaemonForChange', 'Invoke-PaseoPreUpgrade', 'Invoke-PaseoPostUpgrade'
-    )) {
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
-        }, $true)
-        if (-not $functionAst) { throw "Could not load $functionName from the profile." }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
-    }
+    . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $ast -Name @(
+        'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope', 'Get-GlobalNpmInventory',
+        'Invoke-PaseoCliJson', 'Start-PaseoDaemon', 'Get-PaseoInstallState', 'Add-PaseoStartup',
+        'Remove-PaseoStartup', 'Install-PaseoCli', 'Install-PaseoApp', 'Stop-PaseoDaemonForChange',
+        'Invoke-PaseoPreUpgrade', 'Invoke-PaseoPostUpgrade'
+    ))
 
     # Mock targets for native commands and profile helpers that are not loaded.
     function npm { param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList) }

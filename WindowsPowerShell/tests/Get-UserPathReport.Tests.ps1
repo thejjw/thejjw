@@ -1,19 +1,8 @@
 BeforeAll {
     $script:userPathBefore = [Environment]::GetEnvironmentVariable('PATH', 'User')
-    $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-    $tokens = $null
-    $errors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$tokens, [ref]$errors)
-    if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-    foreach ($functionName in @('Get-UserPathRaw', 'Get-MachinePathValue', 'Get-UserPathReport')) {
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
-        }, $true)
-        if (-not $functionAst) { throw "Could not load $functionName from the profile." }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
-    }
+    . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name @(
+        'Get-UserPathRaw', 'Get-MachinePathValue', 'Get-UserPathReport'
+    ))
 
     # Fixture folders: one with a command, one with only a DLL.
     $script:bin = Join-Path $TestDrive 'bin'

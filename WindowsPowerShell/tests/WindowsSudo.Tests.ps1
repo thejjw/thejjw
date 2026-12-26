@@ -1,33 +1,12 @@
 Describe 'Windows Sudo profile helpers' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        foreach ($functionName in @('Enable-WindowsSudo', 'Invoke-Elevated')) {
-            $functionAst = $ast.Find({
-                param($node)
-                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                    $node.Name -eq $functionName
-            }, $true)
-            if (-not $functionAst) { throw "Could not load $functionName from the profile." }
-            . ([scriptblock]::Create($functionAst.Extent.Text))
-        }
-    }
-
-    It 'defines both public functions' {
-        (Get-Command Enable-WindowsSudo -CommandType Function) | Should -Not -BeNullOrEmpty
-        (Get-Command Invoke-Elevated -CommandType Function) | Should -Not -BeNullOrEmpty
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name @(
+            'Enable-WindowsSudo', 'Invoke-Elevated'
+        ))
     }
 
     It 'forces encoded PowerShell output to remain readable text' {
-        (Get-Content -LiteralPath $profilePath -Raw) | Should -Match "'-OutputFormat', 'Text'"
+        ${function:Invoke-Elevated}.ToString() | Should -Match "'-OutputFormat', 'Text'"
     }
 
     It 'rejects a non-native direct command with script-block guidance' {
