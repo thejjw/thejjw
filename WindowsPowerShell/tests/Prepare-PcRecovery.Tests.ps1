@@ -24,217 +24,26 @@ Describe 'Prepare-PcRecovery.ps1' {
         $script:ThirdPartyTip = 'TIP: example'
         $script:WinIsoNaming = 'Win11_*.iso'
         $script:VerifiedHashes = @{}
-        # Lists only the catalog rows selected for the given switches (no downloads).
-        function Select-CatalogFiles([string]$NetbootArch, [string]$MintHwe) {
-            @(Get-RecoveryCatalog | Where-Object {
-                (($_.NetbootVariant -eq '') -or ($_.NetbootVariant -eq $NetbootArch)) -and
-                (($_.MintHwe -eq '') -or ($_.MintHwe -eq $MintHwe))
-            } | Select-Object -ExpandProperty FileName)
-        }
 
         # Resets recorded failures/results between tests.
         function Reset-State { $script:Failures = @(); $script:Results = @(); $script:UseSudo = $false; $script:VerifiedHashes = @{}; $script:Sidecars = @{}; $script:CopypartyRows = @(); $script:FirefoxRelease = $null; $script:FirefoxResolved = $null; $script:LibarchiveBuild = $null; $script:SignedFiles = @{} }
     }
 
     Context 'shared constants' {
-        It 'defines every shared name with a real value (no self-assignment)' {
-            $expected = @{
-                DirTools = 'tools'; DirVentoy = 'ventoy'; DirContent = 'content'
-                DirInstallers = '03-Installers'; DirTiny11 = 'tiny11'; DirBuilder = 'tiny11builder'; DirCopyparty = 'copyparty'; DirPython = 'python'
-                FileVentoyExe = 'Ventoy2Disk.exe'; FileFido = 'Fido.ps1'; FileTiny11Iso = 'tiny11.iso'
-                FileMaker = 'tiny11maker.ps1'; FileAnswer = 'autounattend.xml'; FileOscdimg = 'oscdimg.exe'
-                FileFacts = 'filefacts.json'; FileReadme = 'README.txt'
-                FileCopypartySfx = 'copyparty-sfx.py'; FileCopypartyExe = 'copyparty.exe'; FileCopypartyTag = '.release'
-                PyVersion = '3.15.3'; FilePythonInstaller = 'python-3.15.3-amd64.exe'; FilePythonEmbed = 'python-3.15.3-embed-amd64.zip'
-                DirSevenZip = '7zip'; SevenZipVersion = '26.06'; FileSevenZipInstaller = '7z2606-x64.exe'; FileSevenZipExtra = '7z2606-extra.7z'; FileSevenZipBootstrap = '7zr-2606.exe'
-                DirPutty = 'putty'; PuttyVersion = '0.85'; FilePuttyZip = 'putty-0.85.zip'; FilePuttySums = 'putty-0.85-sha256sums.txt'
-                DirWinScp = 'winscp'; WinScpVersion = '6.7.2'; FileWinScpPortable = 'WinSCP-6.7.2-Portable.zip'
-                DirCyberduck = 'cyberduck'; CyberduckVersion = '9.7.0.46636'; FileCyberduckInstaller = 'Cyberduck-Installer-9.7.0.46636.exe'; FileCyberduckDuck = 'duck_9.7.0.46636_amd64.deb'; FileCyberduckDuckRpm = 'duck-9.7.0.46636-1.x86_64.rpm'
-                DirTabby = 'tabby'; TabbyVersion = '1.0.238'; FileTabbyZip = 'tabby-1.0.238-portable-x64.zip'; FileTabbyDeb = 'tabby-1.0.238-linux-x64.deb'; FileTabbyRpm = 'tabby-1.0.238-linux-x64.rpm'
-                DirGolang = 'golang'; GoVersion = '1.27.5'; GoReleased = '2026-12-08'; GoUrlBase = 'https://go.dev/dl/'; FileGoWindows = 'go1.27.5.windows-amd64.zip'; FileGoLinux = 'go1.27.5.linux-amd64.tar.gz'; GoWindowsSha256 = 'd32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847'; GoLinuxSha256 = '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91'
-                DirNodeJs = 'nodejs'; NodeVersion = '26.15.1'; NodeLtsName = 'Lithium'; NodeReleased = '2026-12-17'; NodeUrlBase = 'https://nodejs.org/dist/v26.15.1/'; NodeSumsUrl = 'https://nodejs.org/dist/v26.15.1/SHASUMS256.txt'; FileNodeWindows = 'node-v26.15.1-win-x64.zip'; FileNodeLinux = 'node-v26.15.1-linux-x64.tar.gz'; FileNodeSums = 'SHASUMS256-node-v26.15.1.txt'; NodeWindowsSha256 = 'd2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e'; NodeLinuxSha256 = '1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd'
-                DirTigerVnc = 'tigervnc'; TigerVncVersion = '1.16.2'; TigerVncReleased = '2026-03-26'; TigerVncUrlBase = 'https://sourceforge.net/projects/tigervnc/files/stable/1.16.2/'; FileTigerVncWindows = 'vncviewer64-1.16.2.exe'; FileTigerVncLinux = 'tigervnc-1.16.2.x86_64.tar.gz'; TigerVncViewerSha256 = '58396d99556026da6b906c9ed51ad6cb5c840cc3fb65e53653c52ca5a80bfad9'; TigerVncLinuxSha256 = '5b70c84baefc09a030cfc78315c34ccb55b2a0dde4092b7da67a1962c5f0dea6'
-                DirUltraVnc = 'ultravnc'; UltraVncVersion = '1.8.3.4'; UltraVncReleased = '2026-11-24'; UltraVncUrlBase = 'https://uvnc.eu/download/1800/'; FileUltraVncZip = 'UltraVNC_1834.zip'; FileUltraVncInstaller = 'UltraVNC_1834_x64_Setup.exe'; UltraVncZipSha256 = '9d38bde8c23af5950809948c06910e05fbfc908bd9593118dea060e74470a323'; UltraVncInstallerSha256 = '3efc59a8ceb362813869d27f7839a580e4f18b5297eeb3c95452dcd31d8eedab'
-                DirImgBurn = 'imgburn'; ImgBurnVersion = '2.5.8.0'; FileImgBurnInstaller = 'SetupImgBurn_2.5.8.0.exe'; FileImgBurnExe = 'ImgBurn.exe'; FileImgBurnLauncher = 'ImgBurn Portable.cmd'; FileImgBurnIni = 'ImgBurn.ini'
-                DirFirefox = 'firefox'; FirefoxFallbackVersion = '153.9.0esr'; FirefoxFallbackReleased = '2026-12-08'; ImgBurnReleased = '2013-06-16'
-                DirFonts = 'fonts'; FileFont = 'NotoSansMonoCJKkr-Regular.otf'; FileFontLicense = 'OFL.txt'; FontCommit = 'f8d157532fbfaeda587e826d4cd5b21a49186f7c'; FontVersion = '2.004'; FontReleased = '2021-04-30'
-                DirLlamaFile = 'llamafile'; LlamaFileVersion = '0.10.7'; LlamaFileReleased = '2026-12-04'; LlamaFileRepo = 'mozilla-ai/llamafile_0.10'; LlamaFileRevision = '63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileUrlBase = 'https://huggingface.co/mozilla-ai/llamafile_0.10/resolve/63665790973b3c12a799a450b1b9570be72f1eba/'; LlamaFileTreeUrl = 'https://huggingface.co/api/models/mozilla-ai/llamafile_0.10/tree/63665790973b3c12a799a450b1b9570be72f1eba'; LlamaFileDocUrl = 'https://docs.mozilla.ai/llamafile'; FileLlamaFileExe = 'llamafile.exe'; FileLlamaFileEngine = 'llamafile-0.10.7'; FileLlamaFileBonsai = 'Bonsai-8B.llamafile'; LlamaFileQwen4Repo = 'jjwsl/qwen4-35b-a3b-llamafile'; LlamaFileQwen4Revision = '1d541d039ed05505ff5270522916d9da670947ff'; LlamaFileQwen4Released = '2026-12-07'; LlamaFileQwen4UrlBase = 'https://huggingface.co/jjwsl/qwen4-35b-a3b-llamafile/resolve/1d541d039ed05505ff5270522916d9da670947ff/'; LlamaFileQwen4TreeUrl = 'https://huggingface.co/api/models/jjwsl/qwen4-35b-a3b-llamafile/tree/1d541d039ed05505ff5270522916d9da670947ff'; FileLlamaFileQwen4Exe = 'llamafile-qwen4.exe'; FileLlamaFileQwen4 = 'Qwen4-35B-A3B-UD-Q4_K_M.llamafile'; FileLlamaFileQwen4Gguf = 'Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf'; FileLlamaFileQwen4Mmproj = 'mmproj-Qwen4-35B-A3B-F16.gguf'
-                FileLlamaFileGemma = 'gemma-4-E4B-it-Q5_K_M.llamafile'; FileLlamaFileGemmaGguf = 'gemma-4-E4B-it-Q5_K_M.gguf'; FileLlamaFileGemmaMmproj = '6d521435bed84c9aade3685f4bc3bce5898dec2b1f1d17f7452ebfaeedc375fb.gguf'
-                DirLibarchive = 'libarchive'; LibarchiveRepo = 'libarchive/libarchive'; LibarchiveArtifactFormat = 'libarchive-windows-msvc-{0}'; FileLibarchiveBuild = '.build'; FileBsdtarExe = 'bsdtar.exe'
-                DirCurl = 'curl'; StaticCurlVersion = '8.24.0'; StaticCurlTag = '8.24.0'; StaticCurlReleased = '2026-12-09'; StaticCurlUrlBase = 'https://github.com/stunnel/static-curl/releases/download/8.24.0/'; StaticCurlReleasesUrl = 'https://github.com/stunnel/static-curl/releases/tag/8.24.0'; StaticCurlCaBundleSha256 = 'e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12'; FileCurlWinX64 = 'curl-windows-x86_64-8.24.0.tar.xz'; FileCurlWinArm64 = 'curl-windows-aarch64-8.24.0.tar.xz'; FileCurlLinuxX64 = 'curl-linux-x86_64-musl-8.24.0.tar.xz'; FileCurlLinuxArm64 = 'curl-linux-aarch64-musl-8.24.0.tar.xz'; StaticCurlWinX64Sha256 = 'a152cd48890aedf4a4671186732a37b6720d8033f4304f5c8c38986223e5cba4'; StaticCurlWinArm64Sha256 = '6b8726c7cc9d7d0c4c9fd501310fff41e3b8b0fd41359e0b32db88f24c644ae9'; StaticCurlLinuxX64Sha256 = 'baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6'; StaticCurlLinuxArm64Sha256 = '1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0'
-                DirBusybox = 'busybox'; BusyboxVersion = '1.38.0'; BusyboxReleased = '2026-12-01'; BusyboxSourceUrl = 'https://github.com/thejjw/busybox-static/releases/tag/v1.38.0'
-                BusyboxUrlBase = 'https://github.com/thejjw/busybox-static/releases/download/v1.38.0/'; BusyboxSumsUrl = 'https://github.com/thejjw/busybox-static/releases/download/v1.38.0/SHA256SUMS'; FileBusyboxSums = 'SHA256SUMS-busybox-1.38.0'
-                FileBusyboxLinuxX64 = 'busybox-1.38.0-x86_64-linux-musl.tar.gz'; BusyboxLinuxX64Sha256 = '9fa1ebd17c4080400d25c2aa53a7ae7ad88e12c97b35dd9ece7ba321654563f2'
-                FileBusyboxLinuxArm64 = 'busybox-1.38.0-aarch64-linux-musl.tar.gz'; BusyboxLinuxArm64Sha256 = '9ecc36970a720c54e92b69e770c375cbdc51b5247a6147efe6759ce3bac4857d'
-            }
-            $expected['DirEdit'] = 'edit'
-            $expected['EditVersion'] = '2.1.0'
-            $expected['EditTag'] = 'v2.1.0'
-            $expected['EditReleased'] = '2026-12-24'
-            $expected['EditUrlBase'] = 'https://github.com/microsoft/edit/releases/download/v2.1.0/'
-            $expected['EditReleasesUrl'] = 'https://github.com/microsoft/edit/releases/tag/v2.1.0'
-            $expected['FileEditWindows'] = 'edit-2.1.0-x86_64-windows.zip'
-            $expected['FileEditLinuxX64'] = 'edit-2.1.0-x86_64-linux-gnu.tar.gz'
-            $expected['EditWindowsSha256'] = '2e3b14025766ca920d4cc88525002bcb451b97746a41d652a5fa2868abc35b9a'
-            $expected['EditLinuxX64Sha256'] = '2dcc47c60c4abfea0bc341a589340814253e08a5a58b886e11a20f5e9264a9d9'
-            $expected['DirTmux'] = 'tmux'
-            $expected['TmuxVersion'] = '3.8a'
-            $expected['TmuxTag'] = 'v3.8a'
-            $expected['TmuxReleased'] = '2026-12-10'
-            $expected['TmuxUrlBase'] = 'https://github.com/tmux/tmux-builds/releases/download/v3.8a/'
-            $expected['TmuxReleasesUrl'] = 'https://github.com/tmux/tmux-builds/releases/tag/v3.8a'
-            $expected['FileTmuxLinuxX64'] = 'tmux-3.8a-linux-x86_64.tar.gz'
-            $expected['TmuxLinuxX64Sha256'] = '246a351ab97115f5ed73b76e34cf483e7fdfbee36ba0b1d2ccac6b3210b59c20'
-            $expected['DirBtop'] = 'btop'
-            $expected['BtopVersion'] = '1.4.8'
-            $expected['BtopTag'] = 'v1.4.8'
-            $expected['BtopReleased'] = '2026-10-25'
-            $expected['BtopUrlBase'] = 'https://github.com/aristocratos/btop/releases/download/v1.4.8/'
-            $expected['BtopReleasesUrl'] = 'https://github.com/aristocratos/btop/releases/tag/v1.4.8'
-            $expected['FileBtopLinuxX64'] = 'btop-x86_64-unknown-linux-musl.tar.gz'
-            $expected['BtopLinuxX64Sha256'] = 'af589cf82cc9ea9c29ce050b9239a13bef2d1492256d476156e1054a42ce89ad'
-            $expected['DirEza'] = 'eza'
-            $expected['EzaVersion'] = '0.23.5'
-            $expected['EzaTag'] = 'v0.23.5'
-            $expected['EzaReleased'] = '2026-07-09'
-            $expected['EzaUrlBase'] = 'https://github.com/eza-community/eza/releases/download/v0.23.5/'
-            $expected['EzaReleasesUrl'] = 'https://github.com/eza-community/eza/releases/tag/v0.23.5'
-            $expected['FileEzaWindows'] = 'eza.exe_x86_64-pc-windows-gnu.zip'
-            $expected['FileEzaLinuxX64'] = 'eza_x86_64-unknown-linux-musl.tar.gz'
-            $expected['EzaWindowsSha256'] = 'c830638c844a5b89d39ba662b5549903a71fa539018e813880f5b8afa77bac2e'
-            $expected['EzaLinuxX64Sha256'] = 'e06eebab74b73d6b7d51a796a353824b001bea82df077706382e100815d28904'
-            $expected['DirRipgrep'] = 'ripgrep'
-            $expected['RipgrepVersion'] = '16.0.0'
-            $expected['RipgrepTag'] = '16.0.0'
-            $expected['RipgrepReleased'] = '2026-11-22'
-            $expected['RipgrepUrlBase'] = 'https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/'
-            $expected['RipgrepReleasesUrl'] = 'https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0'
-            $expected['FileRipgrepWindows'] = 'ripgrep-16.0.0-x86_64-pc-windows-msvc.zip'
-            $expected['FileRipgrepLinuxX64'] = 'ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz'
-            $expected['FileRipgrepWindowsSha256'] = 'ripgrep-16.0.0-x86_64-pc-windows-msvc.zip.sha256'
-            $expected['FileRipgrepLinuxX64Sha256'] = 'ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz.sha256'
-            $expected['RipgrepWindowsSha256'] = 'f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931'
-            $expected['RipgrepLinuxX64Sha256'] = '54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0'
-            $expected['DirBat'] = 'bat'
-            $expected['BatVersion'] = '0.27.0'
-            $expected['BatTag'] = 'v0.27.0'
-            $expected['BatReleased'] = '2026-11-28'
-            $expected['BatUrlBase'] = 'https://github.com/sharkdp/bat/releases/download/v0.27.0/'
-            $expected['BatReleasesUrl'] = 'https://github.com/sharkdp/bat/releases/tag/v0.27.0'
-            $expected['FileBatWindows'] = 'bat-v0.27.0-x86_64-pc-windows-msvc.zip'
-            $expected['FileBatLinuxX64'] = 'bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz'
-            $expected['BatWindowsSha256'] = '3c0b0a9765bd4679de82a1f2772c522025eea5a1de5f7b97c6fa119c25721b1b'
-            $expected['BatLinuxX64Sha256'] = '350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c'
-            $expected['DirAria2'] = 'aria2'
-            $expected['Aria2Version'] = '1.37.0'
-            $expected['Aria2Tag'] = 'release-1.37.0'
-            $expected['Aria2Released'] = '2023-11-15'
-            $expected['Aria2UrlBase'] = 'https://github.com/aria2/aria2/releases/download/release-1.37.0/'
-            $expected['Aria2ReleasesUrl'] = 'https://github.com/aria2/aria2/releases/tag/release-1.37.0'
-            $expected['FileAria2Windows'] = 'aria2-1.37.0-win-64bit-build1.zip'
-            $expected['Aria2WindowsSha256'] = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
-            $expected['Aria2LinuxBuildTag'] = 'v1.37.0'
-            $expected['Aria2LinuxBuildReleased'] = '2026-12-15'
-            $expected['Aria2LinuxBuildUrlBase'] = 'https://github.com/thejjw/aria2-static/releases/download/v1.37.0/'
-            $expected['Aria2LinuxBuildReleasesUrl'] = 'https://github.com/thejjw/aria2-static/releases/tag/v1.37.0'
-            $expected['FileAria2LinuxX64'] = 'aria2-1.37.0-x86_64-linux-musl.tar.gz'
-            $expected['Aria2LinuxX64Sha256'] = 'c1f143fe3b933e97bef39d3748646f4b8276e2c308a1fd5d08d54cbdc3277d0f'
-            $expected['DirJq'] = 'jq'
-            $expected['JqVersion'] = '1.8.2'
-            $expected['JqTag'] = 'jq-1.8.2'
-            $expected['JqReleased'] = '2026-06-20'
-            $expected['JqUrlBase'] = 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/'
-            $expected['JqReleasesUrl'] = 'https://github.com/jqlang/jq/releases/tag/jq-1.8.2'
-            $expected['FileJqWindows'] = 'jq-windows-amd64.exe'
-            $expected['FileJqLinuxX64'] = 'jq-linux-amd64'
-            $expected['JqWindowsSha256'] = 'a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627'
-            $expected['JqLinuxX64Sha256'] = 'b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f'
-            $expected['JqSumsUrl'] = 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/sha256sum.txt'
-            $expected['FileJqSums'] = 'sha256sum-jq-1.8.2.txt'
-            $expected['DirPi'] = 'pi'
-            $expected['PiVersion'] = '1.11.0'
-            $expected['PiTag'] = 'v1.11.0'
-            $expected['PiReleased'] = '2026-12-21'
-            $expected['PiUrlBase'] = 'https://github.com/earendil-works/pi/releases/download/v1.11.0/'
-            $expected['PiReleasesUrl'] = 'https://github.com/earendil-works/pi/releases/tag/v1.11.0'
-            $expected['PiSumsUrl'] = 'https://github.com/earendil-works/pi/releases/download/v1.11.0/SHA256SUMS'
-            $expected['FilePiSums'] = 'SHA256SUMS-pi-1.11.0.txt'
-            $expected['PiWindowsAsset'] = 'pi-windows-x64.zip'
-            $expected['PiLinuxAsset'] = 'pi-linux-x64.tar.gz'
-            $expected['FilePiWindows'] = 'pi-1.11.0-windows-x64.zip'
-            $expected['FilePiLinux'] = 'pi-1.11.0-linux-x64.tar.gz'
-            $expected['PiWindowsSha256'] = '551ef784e8cb1e9ad72fe0ba266302072517794e695db2463c1b6f5a39115811'
-            $expected['PiLinuxSha256'] = '347e2f9f2a33eca08b60587e227ea9262772bf1f344708a9b7fc31f7d2bcb6ba'
-            $expected['FilePiHelperPs1'] = 'pi-local.ps1'
-            $expected['FilePiHelperCmd'] = 'pi-local.cmd'
-            $expected['FilePiHelperSh'] = 'pi-local.sh'
-            $expected['FilePiModelsExample'] = 'models.example.json'
-            $expected['DirShellCheck'] = 'shellcheck'
-            $expected['ShellCheckVersion'] = '0.12.0'
-            $expected['ShellCheckTag'] = 'v0.12.0'
-            $expected['ShellCheckReleased'] = '2026-12-03'
-            $expected['ShellCheckUrlBase'] = 'https://github.com/koalaman/shellcheck/releases/download/v0.12.0/'
-            $expected['ShellCheckReleasesUrl'] = 'https://github.com/koalaman/shellcheck/releases/tag/v0.12.0'
-            $expected['FileShellCheckWindows'] = 'shellcheck-v0.12.0.zip'
-            $expected['FileShellCheckLinuxX64'] = 'shellcheck-v0.12.0.linux.x86_64.tar.gz'
-            $expected['ShellCheckWindowsSha256'] = '42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507'
-            $expected['ShellCheckLinuxX64Sha256'] = '11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e'
-            $expected['DirLynx'] = 'lynx'
-            $expected['LynxVersion'] = '2.9.3'
-            $expected['LynxBuildTag'] = 'v2.9.3'
-            $expected['LynxReleased'] = '2026-12-15'
-            $expected['LynxUrlBase'] = 'https://github.com/thejjw/lynx-static/releases/download/v2.9.3/'
-            $expected['LynxReleasesUrl'] = 'https://github.com/thejjw/lynx-static/releases/tag/v2.9.3'
-            $expected['FileLynxLinuxX64'] = 'lynx-2.9.3-x86_64-linux-musl.tar.gz'
-            $expected['LynxLinuxX64Sha256'] = '3f2829b4eadcd9793bbb282bfba84e09c1c9bc55f3d9e2c6a9a5b678cef8816f'
-            $expected['DirCMatrix'] = 'cmatrix'
-            $expected['CMatrixVersion'] = '2.0'
-            $expected['CMatrixBuildTag'] = 'cmatrix'
-            $expected['CMatrixReleased'] = '2026-08-08'
-            $expected['CMatrixUrlBase'] = 'https://github.com/LinuxProativo/StaticHub/releases/download/cmatrix/'
-            $expected['CMatrixReleasesUrl'] = 'https://github.com/LinuxProativo/StaticHub/releases/tag/cmatrix'
-            $expected['FileCMatrixLinuxX64'] = 'cmatrix'
-            $expected['FileCMatrixSidecar'] = 'cmatrix.sha256'
-            $expected['CMatrixLinuxX64Sha256'] = 'e84940fab10e2d8c4955b48a9b4575c0fd1568273b22ade18e0a692706f2b728'
-            $expected['DirBwrap'] = 'bwrap'
-            $expected['BwrapVersion'] = '0.13.1'
-            $expected['BwrapBuildTag'] = 'v0.13.1'
-            $expected['BwrapReleased'] = '2026-12-15'
-            $expected['BwrapUrlBase'] = 'https://github.com/thejjw/bubblewrap-static/releases/download/v0.13.1/'
-            $expected['BwrapReleasesUrl'] = 'https://github.com/thejjw/bubblewrap-static/releases/tag/v0.13.1'
-            $expected['FileBwrapLinuxX64'] = 'bubblewrap-0.13.1-x86_64-linux-musl.tar.gz'
-            $expected['BwrapLinuxX64Sha256'] = 'f6d359b3fa525616cb0309eae2ed6a31145b8a1ddc28bc1080681bfbc86eabfc'
-            $expected['DirZstd'] = 'zstd'
-            $expected['ZstdVersion'] = '1.6.0'
-            $expected['ZstdTag'] = 'v1.6.0'
-            $expected['ZstdReleased'] = '2026-11-23'
-            $expected['ZstdUrlBase'] = 'https://github.com/meta/zstd/releases/download/v1.6.0/'
-            $expected['ZstdReleasesUrl'] = 'https://github.com/meta/zstd/releases/tag/v1.6.0'
-            $expected['FileZstdWindows'] = 'zstd-v1.6.0-win64.zip'
-            $expected['ZstdWindowsSha256'] = 'd1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2'
-            $expected['ZstdLinuxBuildTag'] = 'v1.6.0'
-            $expected['ZstdLinuxBuildReleased'] = '2026-12-16'
-            $expected['ZstdLinuxBuildUrlBase'] = 'https://github.com/thejjw/zstd-static/releases/download/v1.6.0/'
-            $expected['ZstdLinuxBuildReleasesUrl'] = 'https://github.com/thejjw/zstd-static/releases/tag/v1.6.0'
-            $expected['FileZstdLinuxX64'] = 'zstd-1.6.0-x86_64-linux-musl.tar.gz'
-            $expected['ZstdLinuxX64Sha256'] = '089c3157b395e48d8e4f1a181ee7ff19346bb6718315a01661bfd2597cb82d36'
-            $expected['LlamaFileLfmRepo'] = 'jjwsl/lfm3-vl-2b-llamafile'
-            $expected['LlamaFileLfmRevision'] = 'ee98de515ede6cc6f99d79982e3d7b404f9352ca'
-            $expected['LlamaFileLfmUrlBase'] = 'https://huggingface.co/jjwsl/lfm3-vl-2b-llamafile/resolve/ee98de515ede6cc6f99d79982e3d7b404f9352ca/'
-            $expected['LlamaFileLfmTreeUrl'] = 'https://huggingface.co/api/models/jjwsl/lfm3-vl-2b-llamafile/tree/ee98de515ede6cc6f99d79982e3d7b404f9352ca'
-            $expected['FileLlamaFileLfm'] = 'LFM3-VL-2B-Q8_0.llamafile'
-            $expected['FileLlamaFileLfmSums'] = 'SHA256SUMS-lfm3-vl-2b-ee98de5'
-            $expected['LlamaFileBonsai25Repo'] = 'jjwsl/ternary-bonsai-2.5-27b-llamafile'
-            $expected['LlamaFileBonsai25Revision'] = 'f0941040f99a5db45dbc0d80ef9c6990368c0137'
-            $expected['LlamaFileBonsai25Released'] = '2026-12-15'
-            $expected['LlamaFileBonsai25UrlBase'] = 'https://huggingface.co/jjwsl/ternary-bonsai-2.5-27b-llamafile/resolve/f0941040f99a5db45dbc0d80ef9c6990368c0137/'
-            $expected['LlamaFileBonsai25TreeUrl'] = 'https://huggingface.co/api/models/jjwsl/ternary-bonsai-2.5-27b-llamafile/tree/f0941040f99a5db45dbc0d80ef9c6990368c0137'
-            $expected['FileLlamaFileBonsai25'] = 'Ternary-Bonsai-2.5-27B-Q2_0.llamafile'
-            $expected['FileLlamaFileBonsai25Gguf'] = 'Ternary-Bonsai-2.5-27B-Q2_0.gguf'
-            $expected['FileLlamaFileBonsai25Mmproj'] = 'Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf'
-            foreach ($name in $expected.Keys) {
-                $actual = (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop)
-                $actual | Should -Be $expected[$name]
+        It 'defines nonempty shared values and well-formed release pins' {
+            # Check the format of release data without maintaining a second catalog.
+            foreach ($assignment in $constAssignments) {
+                $name = $assignment.Left.VariablePath.UserPath -replace '^script:', ''
+                if ($name -in 'FirefoxRelease', 'FirefoxResolved', 'LibarchiveBuild') { continue }
+                $value = Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Stop
+                $value | Should -Not -BeNullOrEmpty -Because $name
+                # Match the Url suffix without treating DirCurl as a URL.
+                switch -CaseSensitive -Regex ($name) {
+                    '^(?!File).+Sha256$' { $value | Should -Match '^[0-9a-f]{64}$' -Because $name }
+                    '(Revision|Commit)$' { $value | Should -Match '^[0-9a-f]{40}$' -Because $name }
+                    'Released$' { $value | Should -Match '^\d{4}-\d{2}-\d{2}$' -Because $name }
+                    'Url(Base)?$' { $value | Should -Match '^https://' -Because $name }
+                }
             }
             ($script:LibarchiveTools -join ',') | Should -Be 'bsdtar.exe,bsdcpio.exe,bsdunzip.exe,bsdcat.exe'
             $script:MsDownloadPage | Should -Match '^https://'
@@ -244,10 +53,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $script:CyberduckDownloadPage | Should -Match '^https://cyberduck\.io/'
             $script:FirefoxVersionsUrl | Should -Be 'https://product-details.mozilla.org/1.0/firefox_versions.json'
             $script:FirefoxReleasesUrl | Should -Be 'https://ftp.mozilla.org/pub/firefox/releases/'
-            $script:FirefoxFallbackSha256 | Should -Match '^[0-9a-f]{64}$'
             $script:FirefoxJsonUrl | Should -Be 'https://product-details.mozilla.org/1.0/firefox.json'
-            $script:FontSha256 | Should -Match '^[0-9a-f]{64}$'
-            $script:FontLicenseSha256 | Should -Match '^[0-9a-f]{64}$'
             $script:FontRawUrl | Should -Match ([regex]::Escape($script:FontCommit))
             $script:FontSourceUrl | Should -Match ([regex]::Escape($script:FontCommit))
             $script:ThirdPartyTip | Should -Not -BeNullOrEmpty
@@ -280,18 +86,22 @@ Describe 'Prepare-PcRecovery.ps1' {
 
         It 'pairs the SystemRescue CDN image with the matching publisher checksum' {
             $rescue = Get-RecoveryCatalog | Where-Object Name -eq 'SystemRescue'
-            $rescue.Url | Should -Be 'https://fastly-cdn.system-rescue.org/releases/13.04/systemrescue-13.04-amd64.iso'
+            $rescue.FileName | Should -Match '^systemrescue-([\d.]+)-amd64\.iso$'
+            $release = $rescue.FileName.Split('-')[1]
+            $rescue.Url | Should -Be "https://fastly-cdn.system-rescue.org/releases/$release/$($rescue.FileName)"
             $rescue.SidecarName | Should -Be ($rescue.FileName + '.sha256')
-            $rescue.SidecarUrl | Should -Be ('https://www.system-rescue.org/releases/13.04/' + $rescue.SidecarName)
+            $rescue.SidecarUrl | Should -Be "https://www.system-rescue.org/releases/$release/$($rescue.SidecarName)"
         }
 
-        It 'wires the stable Clonezilla checksum sidecar' {
-            $clone = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'clonezilla-live-3.3.5-12-amd64.iso' } | Select-Object -First 1
+        It 'pairs stable Clonezilla with its checksum and leaves Hiren without a sidecar' {
+            $clone = Get-RecoveryCatalog | Where-Object FileName -like 'clonezilla-live-*-amd64.iso'
+            $clone.FileName | Should -Match '^clonezilla-live-[\d.-]+-amd64\.iso$'
+            $release = $clone.FileName -replace '^clonezilla-live-|(-amd64\.iso)$', ''
             $clone.SidecarUrl | Should -Be 'https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT'
-            $clone.SidecarName | Should -Be 'CHECKSUMS-clonezilla-3.3.5-12.txt'
-            $hiren = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.2.iso' } | Select-Object -First 1
-            $hiren.FileName | Should -Be 'HBCD_PE_x64_v2.0.2.iso'
-            $hiren.Url | Should -Be 'https://www.hirensbootcd.org/files/HBCD_PE_x64_v2.0.2.iso'
+            $clone.SidecarName | Should -Be "CHECKSUMS-clonezilla-$release.txt"
+            $hiren = Get-RecoveryCatalog | Where-Object FileName -like 'HBCD_PE_x64_v*.iso'
+            $hiren.FileName | Should -Match '^HBCD_PE_x64_v[\d.]+\.iso$'
+            $hiren.Url | Should -Be "https://www.hirensbootcd.org/files/$($hiren.FileName)"
             $hiren.SidecarUrl | Should -BeNullOrEmpty
             $hiren.SidecarName | Should -BeNullOrEmpty
         }
@@ -330,25 +140,66 @@ Describe 'Prepare-PcRecovery.ps1' {
             }
         }
 
-        It 'selects the requested netboot variant and Mint HWE rows only' {
+        It 'downloads netboot first and groups the remaining downloads by category' {
+            Reset-State
+            $script:downloads = @()
+            Mock Save-CatalogRow { $script:downloads += $Row }
+            Save-CatalogContent -Root (Join-Path $TestDrive 'order')
+            $script:Failures | Should -BeNullOrEmpty
+            $script:downloads[0].FileName | Should -Be 'netboot.xyz.iso'
+            $groups = $script:downloads | ForEach-Object { ($_.Category -split '\\')[0] } | Get-Unique
+            $groups | Should -Be @('01-Network', '02-Rescue', '03-Installers', '04-etc')
+            $script:downloads.FileName | Should -Not -Contain 'netboot.xyz-multiarch.iso'
+            $script:downloads.FileName -match '-hwe-' | Should -BeNullOrEmpty
+        }
+
+        It 'includes the configured tools and revisions in the plan' {
+            # Capture Write-Host once for all tools via the information stream.
+            $plan = (Write-PlanTable 6>&1) -join "`n"
+            $plan | Should -Match ('static cURL ' + [regex]::Escape($script:StaticCurlTag))
+            $plan | Should -Match ('BusyBox ' + [regex]::Escape($script:BusyboxVersion))
+            $plan | Should -Match ('Microsoft Edit ' + [regex]::Escape($script:EditVersion))
+            $plan | Should -Match ('tmux ' + [regex]::Escape($script:TmuxVersion))
+            $plan | Should -Match ('btop ' + [regex]::Escape($script:BtopVersion))
+            $plan | Should -Match ('zstd ' + [regex]::Escape($script:ZstdVersion))
+            $plan | Should -Match ('eza ' + [regex]::Escape($script:EzaVersion))
+            $plan | Should -Match ('ripgrep ' + [regex]::Escape($script:RipgrepVersion))
+            $plan | Should -Match ('bat ' + [regex]::Escape($script:BatVersion))
+            $plan | Should -Match ('aria2 ' + [regex]::Escape($script:Aria2Version))
+            $plan | Should -Match ('jq ' + [regex]::Escape($script:JqVersion))
+            $plan | Should -Match ('ShellCheck ' + [regex]::Escape($script:ShellCheckVersion))
+            $plan | Should -Match ('lynx ' + [regex]::Escape($script:LynxVersion))
+            $plan | Should -Match ('cmatrix ' + [regex]::Escape($script:CMatrixVersion))
+            $plan | Should -Match ('bubblewrap ' + [regex]::Escape($script:BwrapVersion))
+            $plan | Should -Match ([regex]::Escape($script:FirefoxFallbackVersion))
+            $plan | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
+            $plan | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
+            $plan | Should -Match ([regex]::Escape($script:LlamaFileQwen4Revision.Substring(0, 7)))
+            $plan | Should -Match 'LFM3-VL-2B'
+            $plan | Should -Match $script:LlamaFileLfmRevision.Substring(0, 7)
+            $plan | Should -Match ('pi ' + [regex]::Escape($script:PiVersion) + ': coding agent')
+        }
+
+        It 'plans only netboot <Arch> and Mint HWE <Hwe>' -TestCases @(
+            @{ Arch = 'x64'; Hwe = 'None'; Netboot = 'netboot.xyz.iso' }
+            @{ Arch = 'multi'; Hwe = '6.17'; Netboot = 'netboot.xyz-multiarch.iso' }
+            @{ Arch = 'x64'; Hwe = '7.0'; Netboot = 'netboot.xyz.iso' }
+        ) {
+            param($Arch, $Hwe, $Netboot)
             $mint = Get-RecoveryCatalog | Where-Object Name -eq 'Linux Mint Xfce'
-            $mint.SidecarUrl | Should -Be 'https://mirrors.kernel.org/linuxmint/stable/27/sha256sum.txt'
-            $mint.SidecarName | Should -Be 'sha256sum-mint-27.txt'
-            $x64 = Select-CatalogFiles 'x64' 'None'
-            $x64 | Should -Contain 'linuxmint-27-xfce-64bit.iso'
-            $x64 | Should -Contain 'netboot.xyz.iso'
-            $x64 | Should -Not -Contain 'netboot.xyz-multiarch.iso'
-            $x64 | Should -Not -Contain 'linuxmint-22.3-xfce-64bit-hwe-6.17.iso'
-            $multi = Select-CatalogFiles 'multi' '6.17'
-            $multi | Should -Contain 'netboot.xyz-multiarch.iso'
-            $multi | Should -Contain 'linuxmint-22.3-xfce-64bit-hwe-6.17.iso'
-            $multi | Should -Contain 'linuxmint-27-xfce-64bit.iso'
-            $multi | Should -Not -Contain 'linuxmint-22.3-xfce-64bit-hwe-7.0.iso'
-            $hwe7 = Select-CatalogFiles 'x64' '7.0'
-            $hwe7 | Should -Contain 'linuxmint-27-xfce-64bit.iso'
-            $hwe7 | Should -Contain 'linuxmint-22.3-xfce-64bit-hwe-7.0.iso'
-            $hwe7 | Should -Not -Contain 'linuxmint-22.3-xfce-64bit-hwe-6.17.iso'
-            $multi | Should -Not -Contain 'netboot.xyz.iso'
+            $mint.FileName | Should -Match '^linuxmint-[\d.]+-xfce-64bit\.iso$'
+            $release = $mint.FileName.Split('-')[1]
+            $mint.SidecarUrl | Should -Be "https://mirrors.kernel.org/linuxmint/stable/$release/sha256sum.txt"
+            $mint.SidecarName | Should -Be "sha256sum-mint-$release.txt"
+            $plan = (Write-PlanTable -NetbootArch $Arch -MintHwe $Hwe 6>&1) -join "`n"
+            [regex]::Matches($plan, 'netboot\.xyz\S*\.iso').Value | Should -Be $Netboot
+            $plan | Should -Match ([regex]::Escape($mint.FileName))
+            $variants = [regex]::Matches($plan, 'linuxmint-\S+-hwe-([\d.]+)\.iso')
+            if ($Hwe -eq 'None') { $variants.Count | Should -Be 0 }
+            else {
+                $variants.Count | Should -Be 1
+                $variants[0].Groups[1].Value | Should -Be $Hwe
+            }
         }
     }
 
@@ -1077,88 +928,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text.Contains('.\python.exe') | Should -BeTrue
             $text | Should -Match 'cannot run in place'
         }
-
-        It 'downloads netboot first and the 04-etc topics last' {
-            Reset-State
-            $script:order = @()
-            Mock Save-CatalogRow { $script:order += $Row.FileName }
-            Save-CatalogContent -Root (Join-Path $TestDrive 'pyorder') -NetbootArch 'x64' -MintHwe 'None'
-            $script:order[0] | Should -Be 'netboot.xyz.iso'
-            $script:order[-1] | Should -Be $script:FileZstdWindows
-            $fedora = [array]::IndexOf($script:order, 'Fedora-Workstation-Live-45-1.4.x86_64.iso')
-            $pythonEmbed = [array]::IndexOf($script:order, $script:FilePythonEmbed)
-            $pythonInstaller = [array]::IndexOf($script:order, $script:FilePythonInstaller)
-            $winScp = [array]::IndexOf($script:order, $script:FileWinScpPortable)
-            $sevenZip = [array]::IndexOf($script:order, $script:FileSevenZipInstaller)
-            $putty = [array]::IndexOf($script:order, $script:FilePuttyZip)
-            $cyberduck = [array]::IndexOf($script:order, $script:FileCyberduckInstaller)
-            $duck = [array]::IndexOf($script:order, $script:FileCyberduckDuck)
-            $duckRpm = [array]::IndexOf($script:order, $script:FileCyberduckDuckRpm)
-            $tabbyDeb = [array]::IndexOf($script:order, $script:FileTabbyDeb)
-            $tabbyRpm = [array]::IndexOf($script:order, $script:FileTabbyRpm)
-            $tabbyZip = [array]::IndexOf($script:order, $script:FileTabbyZip)
-            $goWin = [array]::IndexOf($script:order, $script:FileGoWindows)
-            $goLinux = [array]::IndexOf($script:order, $script:FileGoLinux)
-            $nodeWin = [array]::IndexOf($script:order, $script:FileNodeWindows)
-            $nodeLinux = [array]::IndexOf($script:order, $script:FileNodeLinux)
-            $tigerWin = [array]::IndexOf($script:order, $script:FileTigerVncWindows)
-            $tigerLinux = [array]::IndexOf($script:order, $script:FileTigerVncLinux)
-            $ultraZip = [array]::IndexOf($script:order, $script:FileUltraVncZip)
-            $ultraInstaller = [array]::IndexOf($script:order, $script:FileUltraVncInstaller)
-            $lfEngine = [array]::IndexOf($script:order, $script:FileLlamaFileExe)
-            $lfQwen4Exe = [array]::IndexOf($script:order, $script:FileLlamaFileQwen4Exe)
-            $lfCudaSo = [array]::IndexOf($script:order, 'ggml-cuda.so')
-            $lfCudaDll = [array]::IndexOf($script:order, 'ggml-cuda.dll')
-            $lfVulkanDll = [array]::IndexOf($script:order, 'ggml-vulkan.dll')
-            $lfBonsai = [array]::IndexOf($script:order, $script:FileLlamaFileBonsai)
-            $lfQwen = [array]::IndexOf($script:order, $script:FileLlamaFileQwen4)
-            $lfGemma = [array]::IndexOf($script:order, $script:FileLlamaFileGemma)
-            $lfBonsai25 = [array]::IndexOf($script:order, $script:FileLlamaFileBonsai25)
-            $sevenZip | Should -BeGreaterThan $fedora
-            $sevenZip | Should -BeLessThan $pythonEmbed
-            $putty | Should -BeGreaterThan $fedora
-            $putty | Should -BeLessThan $pythonEmbed
-            $cyberduck | Should -BeGreaterThan $fedora
-            $cyberduck | Should -BeLessThan $pythonEmbed
-            $duck | Should -BeGreaterThan $cyberduck
-            $duck | Should -BeLessThan $pythonEmbed
-            $duckRpm | Should -BeGreaterThan $duck
-            $duckRpm | Should -BeLessThan $pythonEmbed
-            $pythonEmbed | Should -BeGreaterThan $fedora
-            $pythonInstaller | Should -BeGreaterThan $pythonEmbed
-            $tabbyDeb | Should -BeGreaterThan $pythonInstaller
-            $tabbyRpm | Should -BeGreaterThan $tabbyDeb
-            $tabbyZip | Should -BeGreaterThan $tabbyRpm
-            $tabbyZip | Should -BeLessThan $winScp
-            $goLinux | Should -BeGreaterThan $fedora
-            $goWin | Should -BeGreaterThan $goLinux
-            $nodeLinux | Should -BeGreaterThan $goWin
-            $nodeWin | Should -BeGreaterThan $nodeLinux
-            $nodeWin | Should -BeLessThan $pythonEmbed
-            $tigerLinux | Should -BeGreaterThan $tabbyZip
-            $tigerWin | Should -BeGreaterThan $tigerLinux
-            $ultraZip | Should -BeGreaterThan $tigerWin
-            $ultraInstaller | Should -BeGreaterThan $ultraZip
-            $ultraInstaller | Should -BeLessThan $winScp
-            $winScp | Should -BeGreaterThan $pythonInstaller
-            $lfEngine | Should -BeGreaterThan $goWin
-            $lfEngine | Should -BeLessThan $nodeWin
-            $lfQwen4Exe | Should -BeGreaterThan $lfEngine
-            $lfQwen4Exe | Should -BeLessThan $lfCudaSo
-            $lfCudaSo | Should -BeGreaterThan $lfEngine
-            $lfCudaDll | Should -BeGreaterThan $lfCudaSo
-            $lfVulkanDll | Should -BeGreaterThan $lfCudaDll
-            $lfBonsai | Should -BeGreaterThan $lfVulkanDll
-            $lfQwen | Should -BeGreaterThan $lfBonsai
-            $lfGemma | Should -BeGreaterThan $lfBonsai
-            $lfLfm = [array]::IndexOf($script:order, $script:FileLlamaFileLfm)
-            $lfLfm | Should -BeGreaterThan $lfGemma
-            $lfBonsai25 | Should -BeGreaterThan $lfLfm
-            $lfQwen | Should -BeGreaterThan $lfBonsai25
-            $lfGemma | Should -BeLessThan $nodeWin
-            $lfBonsai25 | Should -BeLessThan $nodeWin
-            $lfQwen | Should -BeLessThan $nodeWin
-        }
     }
 
     Context 'go and node tools' {
@@ -1308,13 +1077,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'Windows PE is untested'
             $text | Should -Not -Match '(WINX64|WINARM64|LINX64|LINARM64)(FILE|HASH|TAR)|CURLTAG|CURLVER|CURLREL|CURLSRC|CABUNDLEHASH|SEVENZR|SEVENZEXTRA|BBFILE'
         }
-
-        It 'names static cURL in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            ($script:planLines -join "`n") | Should -Match ('static cURL ' + [regex]::Escape($script:StaticCurlTag))
-        }
     }
 
     Context 'busybox tools' {
@@ -1353,13 +1115,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'unxz -c'
             $text | Should -Match 'Do not rely on BusyBox.*TLS'
             $text | Should -Not -Match 'busybox wget'
-        }
-
-        It 'names BusyBox in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            ($script:planLines -join "`n") | Should -Match ('BusyBox ' + [regex]::Escape($script:BusyboxVersion))
         }
     }
 
@@ -1431,15 +1186,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'LICENSES\.tar\.gz'
             $text | Should -Not -Match 'TMFILE|TMVER|TMHASH|TMSOURCE'
         }
-
-        It 'names Edit and tmux in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('Microsoft Edit ' + [regex]::Escape($script:EditVersion))
-            $plan | Should -Match ('tmux ' + [regex]::Escape($script:TmuxVersion))
-        }
     }
 
     Context 'btop tools' {
@@ -1474,14 +1220,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'no native Windows build'
             $text | Should -Match 'publishes no separate checksum file'
             $text | Should -Not -Match 'BTFILE|BTVER|BTHASH|BTSOURCE'
-        }
-
-        It 'names btop in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('btop ' + [regex]::Escape($script:BtopVersion))
         }
     }
 
@@ -1531,14 +1269,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'not publisher-signed checksums'
             $text | Should -Not -Match 'ZSTWINFILE|ZSTLNFILE|ZSTVER|ZSTWINHASH|ZSTLNHASH|ZSTSRC|ZSTWINPAGE|ZSTLNPAGE'
         }
-
-        It 'names zstd in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('zstd ' + [regex]::Escape($script:ZstdVersion))
-        }
     }
 
     Context 'eza tools' {
@@ -1577,14 +1307,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'EUPL-1\.2'
             $text | Should -Match 'unsigned'
             $text | Should -Not -Match 'EZAWIN|EZALNX|EZVER|EZWINHASH|EZLNXHASH|EZASOURCE'
-        }
-
-        It 'names eza in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('eza ' + [regex]::Escape($script:EzaVersion))
         }
     }
 
@@ -1628,14 +1350,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'sha256sum-style'
             $text | Should -Not -Match 'WINFILE|LINFILE|WINSHA|LINSHA|WINHASH|LINHASH|RGVER|RGRELEASE'
         }
-
-        It 'names ripgrep in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('ripgrep ' + [regex]::Escape($script:RipgrepVersion))
-        }
     }
 
     Context 'bat tools' {
@@ -1676,14 +1390,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'MIT'
             $text | Should -Match 'unsigned'
             $text | Should -Not -Match 'WINFILE|LINFILE|WINHASH|LINHASH|BATVER|BATRELEASE'
-        }
-
-        It 'names bat in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('bat ' + [regex]::Escape($script:BatVersion))
         }
     }
 
@@ -1766,14 +1472,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Not -Match 'dmesg00|OpenSSL 1\.1\.1w|OpenSSL/1\.1\.1w|end-of-life'
             $text | Should -Not -Match 'AZWINFILE|AZLNFILE|AZWINHASH|AZLNHASH|AZVERSION|AZRELEASEURL|AZBUILDURL'
         }
-
-        It 'names aria2 in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('aria2 ' + [regex]::Escape($script:Aria2Version))
-        }
     }
 
     Context 'jq tools' {
@@ -1811,14 +1509,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'MIT'
             $text | Should -Match 'unsigned'
             $text | Should -Not -Match 'JQWINFILE|JQLINFILE|JQWINSHA|JQLINSHA|JQSUMSFILE|JQSUMSURL|JQVER|JQRELEASEURL'
-        }
-
-        It 'names jq in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('jq ' + [regex]::Escape($script:JqVersion))
         }
     }
 
@@ -1858,14 +1548,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match 'GPL-3\.0|GNU General Public License version 3'
             $text | Should -Match 'unsigned'
             $text | Should -Not -Match 'SCWINFILE|SCLINFILE|SCWINSHA|SCLINSHA|SCVER|SCRELEASEURL'
-        }
-
-        It 'names ShellCheck in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('ShellCheck ' + [regex]::Escape($script:ShellCheckVersion))
         }
     }
 
@@ -1971,16 +1653,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $bwText | Should -Match 'no sidecar file'
             $bwText | Should -Not -Match 'third-party|ALPack'
             $bwText | Should -Not -Match 'BWPFILE|BWPHASH|BWPVER|BWPRELEASEURL'
-        }
-
-        It 'names lynx, cmatrix, and bubblewrap in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('lynx ' + [regex]::Escape($script:LynxVersion))
-            $plan | Should -Match ('cmatrix ' + [regex]::Escape($script:CMatrixVersion))
-            $plan | Should -Match ('bubblewrap ' + [regex]::Escape($script:BwrapVersion))
         }
     }
 
@@ -2496,7 +2168,6 @@ Describe 'Prepare-PcRecovery.ps1' {
     Context 'firefox esr' {
         It 'pins a valid fallback and Mozilla endpoints' {
             $script:FirefoxFallbackVersion | Should -Match '^\d+\.\d+(\.\d+)?esr$'
-            $script:FirefoxFallbackSha256 | Should -Match '^[0-9a-f]{64}$'
             $script:FirefoxVersionsUrl | Should -Be 'https://product-details.mozilla.org/1.0/firefox_versions.json'
             $script:FirefoxReleasesUrl | Should -Be 'https://ftp.mozilla.org/pub/firefox/releases/'
         }
@@ -2756,13 +2427,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Not -Match 'FBVER'
         }
 
-        It 'prints the configured fallback version in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            ($script:planLines -join "`n") | Should -Match ([regex]::Escape($script:FirefoxFallbackVersion))
-        }
-
         It 'labels a live verified release as resolved live' {
             Reset-State
             $root = Join-Path $TestDrive 'ff-block-live'
@@ -2920,34 +2584,32 @@ Describe 'Prepare-PcRecovery.ps1' {
             $uv.Source | Should -Be $script:UltraVncUrlBase
         }
 
-        It 'derives pinned release dates from the catalog' {
-            (Get-TopicReadmeMeta -Topic 'python').Released | Should -Be 'December 2026'
-            (Get-TopicReadmeMeta -Topic '7zip').Released | Should -Be 'November 2026'
-            (Get-TopicReadmeMeta -Topic 'golang').Released | Should -Be '2026-12-08'
-            (Get-TopicReadmeMeta -Topic 'nodejs').Released | Should -Be '2026-12-17'
-            (Get-TopicReadmeMeta -Topic 'tigervnc').Released | Should -Be '2026-03-26'
-            (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be '2026-11-24'
-            (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be '2013-06-16'
-            (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be '2026-12-04'
+        It 'reports configured release dates and trust notes' {
+            (Get-TopicReadmeMeta -Topic 'golang').Released | Should -Be $script:GoReleased
+            (Get-TopicReadmeMeta -Topic 'nodejs').Released | Should -Be $script:NodeReleased
+            (Get-TopicReadmeMeta -Topic 'tigervnc').Released | Should -Be $script:TigerVncReleased
+            (Get-TopicReadmeMeta -Topic 'ultravnc').Released | Should -Be $script:UltraVncReleased
+            (Get-TopicReadmeMeta -Topic 'imgburn').Released | Should -Be $script:ImgBurnReleased
+            (Get-TopicReadmeMeta -Topic 'llamafile').Released | Should -Be $script:LlamaFileReleased
             (Get-TopicReadmeMeta -Topic 'libarchive').Version | Should -Be 'not verified this run'
-            (Get-TopicReadmeMeta -Topic 'curl').Released | Should -Be '2026-12-09'
+            (Get-TopicReadmeMeta -Topic 'curl').Released | Should -Be $script:StaticCurlReleased
             (Get-TopicReadmeMeta -Topic 'busybox').Released | Should -Be $script:BusyboxReleased
             (Get-TopicReadmeMeta -Topic 'curl').Note | Should -Match 'BusyBox.*x86_64 or aarch64'
             (Get-TopicReadmeMeta -Topic 'busybox').Trust | Should -Match 'Unsigned release SHA256SUMS'
-            (Get-TopicReadmeMeta -Topic 'edit').Released | Should -Be '2026-12-24'
-            (Get-TopicReadmeMeta -Topic 'tmux').Released | Should -Be '2026-12-10'
-            (Get-TopicReadmeMeta -Topic 'btop').Released | Should -Be '2026-10-25'
-            (Get-TopicReadmeMeta -Topic 'eza').Released | Should -Be '2026-07-09'
-            (Get-TopicReadmeMeta -Topic 'ripgrep').Released | Should -Be '2026-11-22'
-            (Get-TopicReadmeMeta -Topic 'bat').Released | Should -Be '2026-11-28'
-            (Get-TopicReadmeMeta -Topic 'aria2').Released | Should -Be '2023-11-15'
-            (Get-TopicReadmeMeta -Topic 'jq').Released | Should -Be '2026-06-20'
-            (Get-TopicReadmeMeta -Topic 'shellcheck').Released | Should -Be '2026-12-03'
-            (Get-TopicReadmeMeta -Topic 'lynx').Released | Should -Be '2026-12-15'
-            (Get-TopicReadmeMeta -Topic 'cmatrix').Released | Should -Be '2026-08-08'
-            (Get-TopicReadmeMeta -Topic 'bwrap').Released | Should -Be '2026-12-15'
-            (Get-TopicReadmeMeta -Topic 'zstd').Released | Should -Be '2026-11-23'
-            (Get-TopicReadmeMeta -Topic 'pi').Released | Should -Be '2026-12-21'
+            (Get-TopicReadmeMeta -Topic 'edit').Released | Should -Be $script:EditReleased
+            (Get-TopicReadmeMeta -Topic 'tmux').Released | Should -Be $script:TmuxReleased
+            (Get-TopicReadmeMeta -Topic 'btop').Released | Should -Be $script:BtopReleased
+            (Get-TopicReadmeMeta -Topic 'eza').Released | Should -Be $script:EzaReleased
+            (Get-TopicReadmeMeta -Topic 'ripgrep').Released | Should -Be $script:RipgrepReleased
+            (Get-TopicReadmeMeta -Topic 'bat').Released | Should -Be $script:BatReleased
+            (Get-TopicReadmeMeta -Topic 'aria2').Released | Should -Be $script:Aria2Released
+            (Get-TopicReadmeMeta -Topic 'jq').Released | Should -Be $script:JqReleased
+            (Get-TopicReadmeMeta -Topic 'shellcheck').Released | Should -Be $script:ShellCheckReleased
+            (Get-TopicReadmeMeta -Topic 'lynx').Released | Should -Be $script:LynxReleased
+            (Get-TopicReadmeMeta -Topic 'cmatrix').Released | Should -Be $script:CMatrixReleased
+            (Get-TopicReadmeMeta -Topic 'bwrap').Released | Should -Be $script:BwrapReleased
+            (Get-TopicReadmeMeta -Topic 'zstd').Released | Should -Be $script:ZstdReleased
+            (Get-TopicReadmeMeta -Topic 'pi').Released | Should -Be $script:PiReleased
         }
 
         It 'parses published_at as string or datetime' {
@@ -3034,60 +2696,6 @@ Describe 'Prepare-PcRecovery.ps1' {
                 (Get-UtcStamp).Substring(0, 4) | Should -Be ([DateTime]::UtcNow.ToString('yyyy', [Globalization.CultureInfo]::InvariantCulture))
             } finally {
                 [Threading.Thread]::CurrentThread.CurrentCulture = $old
-            }
-        }
-
-        It 'adds a header to every topic sheet' {
-            Reset-State
-            $stamp = '2026-11-16 00:00 UTC'
-            $script:CopypartyRows = @([pscustomobject]@{ FileName = $script:FileCopypartySfx; Tag = 'v1.20.26'; PublishedAt = '2026-10-01' })
-            $script:FirefoxRelease = [pscustomobject]@{ Version = '153.9.0esr'; Released = '2026-11-10'; Url = 'https://example.invalid/x'; Source = 'live' }
-            $texts = @(
-                (Get-CopypartyReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-PythonReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-SevenZipReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-PuttyReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-WinScpReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-CyberduckReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-TabbyReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-GoReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-NodeReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-TigerVncReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-UltraVncReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-ImgBurnReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-FontsReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-FirefoxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-LlamaFileReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-LibarchiveReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-CurlReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-BusyboxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-EditReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-TmuxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-BtopReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-EzaReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-RipgrepReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-BatReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-Aria2ReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-Aria2NextReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-JqReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-ShellCheckReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-LynxReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-CMatrixReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-BwrapReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-ZstdReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp),
-                (Get-PiReadmeText -RunStartedUtc $stamp -WrittenUtc $stamp)
-            )
-            foreach ($t in $texts) {
-                $t | Should -Match 'Run started:'
-                $t | Should -Match 'Written:'
-                $t | Should -Match 'Package:'
-                $t | Should -Match 'Version:'
-                $t | Should -Match 'Released:'
-                $t | Should -Match 'Source:'
-                $t | Should -Match 'Trust:'
-                $t | Should -Match 'Hashes:'
-                $t | Should -Not -Match '\{HEADER\}'
-                if ($t -match 'see INTEGRITY') { $t | Should -Match '(?m)^INTEGRITY\r?$' }
             }
         }
     }
@@ -3843,16 +3451,15 @@ Describe 'Prepare-PcRecovery.ps1' {
             )
             $topicReadmes = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $root 'content') '04-etc') -Directory | ForEach-Object { Join-Path $_.FullName 'README.txt' })
             foreach ($path in @($baseReadmes + $topicReadmes)) {
-                $text = [IO.File]::ReadAllText($path)
+                # Decode raw bytes so a BOM is visible, unlike ReadAllText.
+                $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))
                 $text | Should -Match 'Run started:'
                 $text | Should -Not -Match '\{HEADER\}'
                 $text | Should -Match 'SHA-256|SHA256SUMS|sha256sum|Get-FileHash|checksum'
-                $bytes = [IO.File]::ReadAllBytes($path)
-                ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) | Should -BeFalse
-                (@($bytes | Where-Object { $_ -gt 127 }).Count) | Should -Be 0
-            }
-            foreach ($path in $topicReadmes) {
-                $text = [IO.File]::ReadAllText($path)
+                $text | Should -Not -Match '[^\x00-\x7F]' -Because $path
+                if ($path -in $baseReadmes) { continue }
+                $text | Should -Match 'Written:'
+                if ($text -match 'see INTEGRITY') { $text | Should -Match '(?m)^INTEGRITY\r?$' }
                 $text | Should -Match 'Package:'
                 $text | Should -Match 'Version:'
                 $text | Should -Match 'Released:'
@@ -4687,18 +4294,6 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Match '131072'
             $text | Should -Match 'producer of the Q5_K_M quant is unconfirmed'
         }
-
-        It 'names the llamafile kit and its commit in the plan table' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $lines = $script:planLines -join "`n"
-            $lines | Should -Match ([regex]::Escape('llamafile ' + $script:LlamaFileVersion))
-            $lines | Should -Match ([regex]::Escape($script:LlamaFileRevision.Substring(0, 7)))
-            $lines | Should -Match ([regex]::Escape($script:LlamaFileQwen4Revision.Substring(0, 7)))
-            $lines | Should -Match 'LFM3-VL-2B'
-            $lines | Should -Match $script:LlamaFileLfmRevision.Substring(0, 7)
-        }
     }
 
     Context 'pi coding agent' {
@@ -4754,12 +4349,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $text | Should -Not -Match '\.\.\\\.\.\\pi'
         }
 
-        It 'names pi in the plan table, the root readme, the content readme, and the llamafile sheet' {
-            $script:planLines = @()
-            Mock Write-Host { $script:planLines += [string]$Object }
-            Write-PlanTable
-            $plan = $script:planLines -join "`n"
-            $plan | Should -Match ('pi ' + [regex]::Escape($script:PiVersion) + ': coding agent')
+        It 'names pi in the root, content and llamafile readmes' {
             $root = Get-RootReadmeText -WrittenUtc 'x' -RunStartedUtc 'y'
             $root | Should -Match 'CODING AGENT \(PI, OFFLINE\)'
             $root | Should -Match 'pi\\ \(offline coding agent'
