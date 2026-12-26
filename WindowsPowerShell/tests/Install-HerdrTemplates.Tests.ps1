@@ -53,8 +53,7 @@ BeforeAll {
         [IO.File]::WriteAllText((Join-Path $Root 'harnesses\plain.md'), "---`nprobe: no-such-agent-xyz`ncommand: plain`n---`n", $plain)
         [IO.File]::WriteAllText((Join-Path $Root 'roles\odd.md'), "---`ndescription: back\slash %d Gr${uml}e`nedits: no`n---`n`n  `n    indented first`n`tline\n`n`nlast line  `n `n`n", $plain)
         [IO.File]::WriteAllText((Join-Path $Root 'roles\empty.md'), "---`ndescription: header only`nedits: no`n---`n`n", $plain)
-        [IO.File]::WriteAllText((Join-Path $Root 'roles\bare.md'), "No header here.`n", $bom)
-        [IO.File]::WriteAllText((Join-Path $Root 'roles\caps.md'), "---`nDescription: ignored`nEdits: no`n---`nCaps body.`n", $plain)
+        [IO.File]::WriteAllText((Join-Path $Root 'roles\caps.md'), "---`nDescription: ignored`nEdits: no`nedits: yes`n---`nCaps body.`n", $plain)
         [IO.File]::WriteAllText((Join-Path $Root 'roles\_read-only.md'), "Shared rules.`r`n`r`n", $bom)
     }
 }
@@ -221,8 +220,15 @@ Describe 'Install-HerdrTemplates' {
         $read = { param($n) [IO.File]::ReadAllText((Join-Path $script:dest "$n.md")) }
         & $read 'tricky-odd' | Should -BeExactly ("---`ndescription: tricky odd: back\slash %d Gr$([char]0x00FC)e`ncommand: run-it --dir 'C:\new\table' %s`nstop: ctrl+c`nmanaged-by: herdr-orchestrate`n---`nShared rules.`n`n    indented first`n`tline\n`n`nlast line  `n")
         & $read 'tricky-empty' | Should -BeExactly "---`ndescription: tricky empty: header only`ncommand: run-it --dir 'C:\new\table' %s`nstop: ctrl+c`nmanaged-by: herdr-orchestrate`n---`nShared rules.`n"
-        & $read 'plain-bare' | Should -BeExactly "---`ndescription: plain bare: `ncommand: plain`nmanaged-by: herdr-orchestrate`n---`nNo header here.`n"
         & $read 'plain-caps' | Should -BeExactly "---`ndescription: plain caps: `ncommand: plain`nmanaged-by: herdr-orchestrate`n---`nCaps body.`n"
+    }
+
+    It 'rejects a role without an explicit edits policy' {
+        Set-Content -LiteralPath (Join-Path $script:src 'roles\bare.md') -Value 'No header here.'
+        { Invoke-Installer } | Should -Throw '*must specify edits*'
+        if (-not $script:noSh) {
+            { Invoke-ShInstaller $script:src $script:dest } | Should -Throw '*must specify edits*'
+        }
     }
 
     It 'rejects a source file whose header never closes' {
