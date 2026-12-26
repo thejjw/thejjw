@@ -57,3 +57,17 @@ Both search helpers use Python 3 with the standard library. Usage queries includ
 Windows PowerShell and Bash entrypoints. Check each skill for authentication and
 platform requirements. Copy the entire directory so scripts and references remain
 available.
+
+## Offline checks
+
+Run from the repository root with Python 3 and PyYAML for the catalog checks,
+Windows PowerShell with Pester, and Git Bash for the Unix usage fixtures.
+
+```powershell
+python -B -m unittest discover -s WindowsPowerShell\tests -p 'test_*skill*.py'
+Invoke-Pester -Path .\WindowsPowerShell\tests\*Skills.Tests.ps1,.\WindowsPowerShell\tests\SkillCatalog.Tests.ps1
+& "$env:ProgramFiles\Git\bin\bash.exe" WindowsPowerShell/tests/test-usage-skills.sh
+```
+
+These checks use local repositories, synthetic responses and simulated platform
+commands. They do not verify live provider access or native macOS behavior.
