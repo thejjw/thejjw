@@ -646,6 +646,11 @@ function overallSeverity(text: string): Severity {
   return "nit";
 }
 
+// Only explicit text parts belong in review transcripts and verdicts.
+function isTextPart(part: any): part is { type: "text"; text: string } {
+  return part?.type === "text" && typeof part.text === "string";
+}
+
 // Last assistant *text* in a transcript (skips tool-only messages and,
 // deliberately, reasoning/thinking parts). The sidecar's verdict; null when
 // absent. Text-only so a verbose advisor's reasoning is never parsed as
@@ -655,7 +660,7 @@ function lastAssistantText(messages: any[]): string | null {
     const m = messages[i];
     if (!m || m.type !== "assistant" || !Array.isArray(m.content)) continue;
     const text = m.content
-      .filter((p: any) => p && p.type === "text" && typeof p.text === "string")
+      .filter(isTextPart)
       .map((p: any) => p.text)
       .join("\n")
       .trim();
@@ -775,13 +780,16 @@ function cursorKey(sessionID: string): string {
   return `watch:${sessionID}`;
 }
 
+// Persisted counters and timestamps default to zero when missing or invalid.
+function storedInteger(value: unknown): number {
+  return typeof value === "number" && value >= 0 ? Math.floor(value) : 0;
+}
+
 async function readCursor(ctx: any, sessionID: string): Promise<WatchCursor> {
   try {
     const raw = (await ctx.storage.get(cursorKey(sessionID))) as Record<string, unknown> | undefined;
     if (raw && typeof raw === "object") {
-      const count = typeof raw.count === "number" && raw.count >= 0 ? Math.floor(raw.count) : 0;
-      const turns = typeof raw.turns === "number" && raw.turns >= 0 ? Math.floor(raw.turns) : 0;
-      return { count, turns };
+      return { count: storedInteger(raw.count), turns: storedInteger(raw.turns) };
     }
   } catch {
     // Ignored: start from zero.
@@ -815,14 +823,13 @@ async function readWatchStats(ctx: any): Promise<WatchStats | null> {
   try {
     const raw = (await ctx.storage.get(WATCH_STATS_KEY)) as Record<string, unknown> | undefined;
     if (raw && typeof raw === "object" && typeof raw.reviews === "number") {
-      const n = (v: unknown) => (typeof v === "number" && v >= 0 ? Math.floor(v) : 0);
       return {
-        reviews: n(raw.reviews),
-        delivered: n(raw.delivered),
-        silent: n(raw.silent),
-        failed: n(raw.failed),
-        stale: n(raw.stale),
-        lastAt: n(raw.lastAt),
+        reviews: storedInteger(raw.reviews),
+        delivered: storedInteger(raw.delivered),
+        silent: storedInteger(raw.silent),
+        failed: storedInteger(raw.failed),
+        stale: storedInteger(raw.stale),
+        lastAt: storedInteger(raw.lastAt),
       };
     }
   } catch {
@@ -862,10 +869,9 @@ async function readPullStats(ctx: any): Promise<PullStats> {
   try {
     const raw = (await ctx.storage.get(PULL_STATS_KEY)) as Record<string, unknown> | undefined;
     if (raw && typeof raw === "object") {
-      const n = (v: unknown) => (typeof v === "number" && v >= 0 ? Math.floor(v) : 0);
       return {
-        consults: n(raw.consults),
-        lastAt: n(raw.lastAt),
+        consults: storedInteger(raw.consults),
+        lastAt: storedInteger(raw.lastAt),
         lastModel: typeof raw.lastModel === "string" ? raw.lastModel : "",
       };
     }
@@ -924,10 +930,6 @@ function renderDelta(messages: any[], digest: boolean): string {
     out.push(clipped);
     total += clipped.length;
   };
-  const textOf = (part: any): string | null => {
-    if (part && part.type === "text" && typeof part.text === "string") return part.text;
-    return null;
-  };
   for (const m of messages) {
     if (!m || typeof m !== "object") continue;
     if (total >= totalCap) {
@@ -940,9 +942,8 @@ function renderDelta(messages: any[], digest: boolean): string {
       emit(`User: ${m.text}`);
     } else if (m.type === "assistant" && Array.isArray(m.content)) {
       for (const part of m.content) {
-        const text = textOf(part);
-        if (text) {
-          emit(`Assistant: ${text}`);
+        if (isTextPart(part) && part.text) {
+          emit(`Assistant: ${part.text}`);
         } else if (part && part.type === "tool" && typeof part.name === "string") {
           const state = part.state;
           const status = state && typeof state.status === "string" ? state.status : "unknown";
@@ -955,7 +956,7 @@ function renderDelta(messages: any[], digest: boolean): string {
             }
             if (state && Array.isArray(state.content)) {
               for (const c of state.content) {
-                if (c && c.type === "text" && typeof c.text === "string" && c.text.length > 0) {
+                if (isTextPart(c) && c.text) {
                   emit(`  result: ${c.text}`);
                 }
               }
