@@ -1,0 +1,109 @@
+Describe 'AV1 media helpers' {
+    BeforeAll {
+        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$null, [ref]$errors)
+        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
+        $definitions = $ast.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -like '*-Av1*'
+        }, $true)
+        foreach ($definition in $definitions) {
+            . ([scriptblock]::Create($definition.Extent.Text))
+        }
+    }
+
+    BeforeEach {
+        $folder = [IO.Directory]::CreateDirectory((Join-Path $TestDrive ([guid]::NewGuid().ToString()))).FullName
+    }
+
+    It 'discovers literal Unicode and bracketed paths recursively without selecting prior outputs' {
+        $root = [IO.Directory]::CreateDirectory((Join-Path $folder "[1] $([char]0x6620)")).FullName
+        $nested = [IO.Directory]::CreateDirectory((Join-Path $root 'season [2]')).FullName
+        $first = Join-Path $root 'clip[3].MP4'
+        $second = Join-Path $nested "$([char]0x96EA) [4].mkv"
+        foreach ($path in $first, $second) { [IO.File]::WriteAllText($path, 'video') }
+        foreach ($name in 'notes.txt', 'clip.av1.mp4', 'clip.av1.mkv', 'clip.av1.r.mkv', 'clip.av1.r.20260501_123456.mkv') {
+            [IO.File]::WriteAllText((Join-Path $nested $name), 'skip')
+        }
+
+        $files = @(Get-Av1Candidates -Path $root)
+        $files.Count | Should -Be 2
+        $files.FullName | Should -Contain $first
+        $files.FullName | Should -Contain $second
+    }
+
+    Context 'Publishing verified output' {
+        BeforeEach {
+            $original = Join-Path $folder 'clip [1].mp4'
+            $temp = Join-Path $folder 'encoded.mkv'
+            $destination = Join-Path $folder 'clip [1].av1.r.mkv'
+            [IO.File]::WriteAllText($original, 'original')
+            [IO.File]::WriteAllText($temp, 'small')
+            $publish = @{
+                Source = Get-Item -LiteralPath $original
+                TempFile = $temp
+                Destination = $destination
+            }
+        }
+
+        It 'does not overwrite another publisher or remove the original on collision' {
+            [IO.File]::WriteAllText($destination, 'other')
+            { Publish-Av1Output @publish -DeleteOriginal } | Should -Throw
+            [IO.File]::ReadAllText($destination) | Should -BeExactly 'other'
+            [IO.File]::ReadAllText($original) | Should -BeExactly 'original'
+        }
+
+        It 'refuses to publish after a same-size source edit' {
+            $modified = $publish.Source.LastWriteTimeUtc.AddMinutes(1)
+            [IO.File]::WriteAllText($original, 'replaced')
+            [IO.File]::SetLastWriteTimeUtc($original, $modified)
+            { Publish-Av1Output @publish -DeleteOriginal } | Should -Throw
+            [IO.File]::ReadAllText($original) | Should -BeExactly 'replaced'
+            [IO.File]::Exists($destination) | Should -BeFalse
+        }
+
+        It 'publishes a smaller file and removes the unchanged original when requested' {
+            $null = Publish-Av1Output @publish -DeleteOriginal
+            [IO.File]::ReadAllText($destination) | Should -BeExactly 'small'
+            [IO.File]::Exists($original) | Should -BeFalse
+        }
+
+        It 'keeps the original when deletion is not requested' {
+            $null = Publish-Av1Output @publish
+            [IO.File]::ReadAllText($destination) | Should -BeExactly 'small'
+            [IO.File]::ReadAllText($original) | Should -BeExactly 'original'
+        }
+
+        It 'keeps the original when the output is <size>' -TestCases @(
+            @{ size = 'equal'; content = 'encoded!' }
+            @{ size = 'larger'; content = 'encoded larger' }
+        ) {
+            param($size, $content)
+            [IO.File]::WriteAllText($temp, $content)
+            $null = Publish-Av1Output @publish -DeleteOriginal
+            [IO.File]::ReadAllText($destination) | Should -BeExactly $content
+            [IO.File]::ReadAllText($original) | Should -BeExactly 'original'
+        }
+    }
+
+    It 'captures native stderr and a failing exit code without adding PowerShell errors' {
+        $exe = (Get-Command powershell.exe -CommandType Application).Source
+        $arguments = @('-NoProfile', '-NonInteractive', '-Command', "[Console]::Out.WriteLine('result'); [Console]::Error.WriteLine('diagnostic'); exit 23")
+        $before = $Error.Count
+        if ($before) { $previous = $Error[0] }
+        $result = Invoke-Av1Process -Exe $exe -Arguments $arguments -WorkingDirectory $folder
+        $Error.Count | Should -Be $before
+        if ($before) { [object]::ReferenceEquals($previous, $Error[0]) | Should -BeTrue }
+        $result.ExitCode | Should -Be 23
+        $result.StdOut.Trim() | Should -BeExactly 'result'
+        $result.StdErr.Trim() | Should -BeExactly 'diagnostic'
+    }
+
+    It 'rejects malformed media with real ffprobe' -Skip:(-not (Get-Command ffprobe -CommandType Application -ErrorAction SilentlyContinue)) {
+        $invalid = Join-Path $folder 'bad [1].mp4'
+        [IO.File]::WriteAllText($invalid, 'not a media container')
+        $media = Get-Av1Media -Path $invalid
+        ($null -eq $media) | Should -BeTrue
+    }
+}

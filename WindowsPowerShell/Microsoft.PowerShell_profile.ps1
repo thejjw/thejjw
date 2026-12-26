@@ -6987,6 +6987,297 @@ function Convert-JxlToJpg {
     Write-Host "The script took $($elapsedTime.TotalSeconds) seconds for $total candidate images."
 }
 
+# Shared AV1 batch helpers. Keep discovery and bitrate rules in sync with bin/av1_transcode.sh.
+function Get-Av1Candidates {
+    param([string]$Path)
+
+    $extensions = '.mp4', '.m4v', '.mkv', '.mov', '.mpg', '.mpeg', '.avi', '.wmv', '.webm', '.ts',
+                  '.3gp', '.flv', '.m2ts', '.mts', '.f4v', '.rmvb', '.rm', '.ogv', '.divx', '.xvid'
+    Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction Stop | Where-Object {
+        $_.Extension -in $extensions -and $_.Name -notmatch '\.av1\.(?:[^.]+|r(?:\.\d[\d_-]*)?\.mkv)$'
+    }
+}
+
+function Start-Av1Process {
+    param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory)
+
+    # .NET Framework has no ArgumentList. Double backslashes before a closing
+    # quote, and double plus one before each embedded quote (Windows CRT).
+    $quoted = foreach ($argument in $Arguments) {
+        '"' + (($argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+    }
+    # Resolve through PATH, not CreateProcess's current-directory search.
+    if (-not [IO.Path]::IsPathRooted($Exe)) {
+        if (-not [IO.Path]::GetExtension($Exe)) { $Exe += '.exe' }
+        $Exe = (Get-Command $Exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+    }
+    $info = [Diagnostics.ProcessStartInfo]::new($Exe, ($quoted -join ' '))
+    if ($WorkingDirectory) { $info.WorkingDirectory = $WorkingDirectory }
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = $info.StandardErrorEncoding = [Text.Encoding]::UTF8
+
+    # Drain both pipes immediately, even when the caller starts several jobs
+    # before waiting. Native diagnostics must not become PowerShell errors.
+    $job = [pscustomobject]@{ Process = $null; StdOut = $null; StdErr = $null }
+    $started = $false
+    try {
+        $job.Process = [Diagnostics.Process]::Start($info)
+        $job.StdOut = $job.Process.StandardOutput.ReadToEndAsync()
+        $job.StdErr = $job.Process.StandardError.ReadToEndAsync()
+        $started = $true
+        return $job
+    }
+    finally {
+        if (-not $started) { Stop-Av1Process -Job $job }
+    }
+}
+
+function Stop-Av1Process {
+    param($Job)
+
+    $process = $Job.Process
+    if (-not $process) { return }
+    try {
+        if (-not $process.HasExited) {
+            # Process.Kill(entireProcessTree) is unavailable on Windows PowerShell.
+            $kill = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\taskkill.exe", "/PID $($process.Id) /T /F")
+            $kill.UseShellExecute = $false
+            $kill.CreateNoWindow = $true
+            $killer = [Diagnostics.Process]::Start($kill)
+            try {
+                if (-not $killer.WaitForExit(5000)) {
+                    try { $killer.Kill() }
+                    catch [InvalidOperationException], [ComponentModel.Win32Exception] { if (-not $killer.HasExited) { throw } }
+                }
+            }
+            finally { $killer.Dispose() }
+            if (-not $process.HasExited) {
+                try { $process.Kill() }
+                catch [InvalidOperationException], [ComponentModel.Win32Exception] { if (-not $process.HasExited) { throw } }
+            }
+            [void]$process.WaitForExit(5000)
+        }
+    }
+    finally {
+        $process.Dispose()
+        $Job.Process = $null
+    }
+}
+
+function Wait-Av1Process {
+    param($Job)
+
+    try {
+        # Short waits allow Ctrl+C to unwind into finally during long encodes.
+        while (-not $Job.Process.WaitForExit(200)) { }
+        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($Job.StdOut, $Job.StdErr), 5000)) {
+            throw 'Timed out draining AV1 process output.'
+        }
+        [pscustomobject]@{
+            ExitCode = $Job.Process.ExitCode
+            StdOut   = $Job.StdOut.Result
+            StdErr   = $Job.StdErr.Result
+        }
+    }
+    finally { Stop-Av1Process -Job $Job }
+}
+
+function Invoke-Av1Process {
+    param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory)
+
+    $job = $null
+    try {
+        $job = Start-Av1Process @PSBoundParameters
+        Wait-Av1Process -Job $job
+    }
+    finally { if ($job) { Stop-Av1Process -Job $job } }
+}
+
+function Assert-Av1Tools {
+    param([switch]$Auto, [switch]$Filter)
+
+    $tools = @{ ffmpeg = '-version'; ffprobe = '-version' }
+    if ($Auto) { $tools['ab-av1'] = '--version' }
+    $versions = foreach ($tool in $tools.Keys) {
+        $application = Get-Command "$tool.exe" -CommandType Application -TotalCount 1 -ErrorAction Stop
+        $version = Invoke-Av1Process -Exe $application.Path -Arguments $tools[$tool]
+        if ($version.ExitCode) { throw "$tool version check failed: $($version.StdErr)" }
+        ($version.StdOut -split '\r?\n', 2)[0]
+    }
+    $encoders = Invoke-Av1Process ffmpeg @('-hide_banner', '-encoders')
+    $filters = Invoke-Av1Process ffmpeg @('-hide_banner', '-filters')
+    if ($encoders.ExitCode -or $filters.ExitCode) { throw 'Could not query FFmpeg capabilities.' }
+    $required = @('libsvtav1')
+    if ($Auto) { $required += 'libopus' }
+    foreach ($name in $required) {
+        if ($encoders.StdOut -notmatch "(?m)^\s*\S+\s+$name\s") { throw "Missing FFmpeg encoder: $name" }
+    }
+    $required = @('libvmaf')
+    if ($Filter) { $required += 'unsharp', 'hqdn3d' }
+    foreach ($name in $required) {
+        if ($filters.StdOut -notmatch "(?m)^\s*\S+\s+$name\s") { throw "Missing FFmpeg filter: $name" }
+    }
+    $versions -join '; '
+}
+
+function Get-Av1Media {
+    param([string]$Path)
+
+    # ffprobe omits unavailable fields rather than returning JSON null.
+    Set-StrictMode -Off
+    $entries = 'stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,bit_rate:format=duration,bit_rate,size:chapter=id'
+    $probe = Invoke-Av1Process ffprobe @('-v', 'error', '-of', 'json', '-show_entries', $entries, '-i', $Path)
+    if ($probe.ExitCode -or -not $probe.StdOut) { return $null }
+    $media = ConvertFrom-Json -InputObject $probe.StdOut -ErrorAction Stop
+    $video = @($media.streams | Where-Object codec_type -eq video)
+    $duration = $media.format.duration -as [double]
+    if (-not $video[0].codec_name -or -not ($duration -gt 0) -or [double]::IsInfinity($duration)) { return $null }
+
+    $rate = $video[0].bit_rate -as [long]
+    if ($rate -le 0) { $rate = $media.format.bit_rate -as [long] }
+    if ($rate -le 0) { $rate = [math]::Round(8.0 * $media.format.size / $duration) }
+    $audio = @($media.streams | Where-Object codec_type -eq audio)
+    $audioRate = 0L
+    foreach ($stream in $audio) { $audioRate += ($stream.bit_rate -as [long]) }
+    if (-not $audioRate) { $audioRate = 128000 }
+    $fps = 0
+    foreach ($fraction in $video[0].avg_frame_rate, $video[0].r_frame_rate) {
+        if ($fraction -match '^([1-9]\d*)/([1-9]\d*)$') {
+            $fps = [double]$Matches[1] / [double]$Matches[2]
+            break
+        }
+    }
+    [pscustomobject]@{
+        Codec           = $video[0].codec_name
+        Duration        = $duration
+        BitRate         = $rate
+        AudioBitRate    = $audioRate
+        Width           = $video[0].width
+        Height          = $video[0].height
+        Fps             = $fps
+        StreamCount     = $media.streams.Count
+        VideoCount      = $video.Count
+        AudioCount      = $audio.Count
+        SubtitleCount   = @($media.streams | Where-Object codec_type -eq subtitle).Count
+        AttachmentCount = @($media.streams | Where-Object codec_type -eq attachment).Count
+        DataCount       = @($media.streams | Where-Object codec_type -eq data).Count
+        ChapterCount    = $media.chapters.Count
+    }
+}
+
+function Test-Av1Media {
+    param($Source, $Output, [switch]$Remux)
+
+    if (-not $Source -or -not $Output -or $Output.VideoCount -lt 1) { return $false }
+    if ($Source.Duration -le 0 -or $Output.Duration -le 0 -or
+        [math]::Abs($Source.Duration - $Output.Duration) -gt 2) { return $false }
+    $codec = if ($Remux) { $Source.Codec } else { 'av1' }
+    if ($Output.Codec -ne $codec) { return $false }
+    foreach ($field in 'StreamCount', 'VideoCount', 'AudioCount', 'SubtitleCount', 'AttachmentCount', 'DataCount', 'ChapterCount') {
+        if ($Output.$field -ne $Source.$field) { return $false }
+    }
+    return $true
+}
+
+function New-Av1Workspace {
+    $root = [IO.Path]::GetTempPath()
+    if ($root.StartsWith('\\') -or [IO.DriveInfo]::new($root).DriveType -eq 'Network') {
+        throw "AV1 encoding requires a local TEMP directory: $root"
+    }
+    [IO.Directory]::CreateDirectory([IO.Path]::Combine($root, "av1-$([guid]::NewGuid())")).FullName
+}
+
+function Invoke-Av1Remux {
+    param([string]$Path, $Source, [string]$Workspace)
+
+    $file = [IO.Path]::Combine($Workspace, 'remux.mkv')
+    $result = Invoke-Av1Process ffmpeg @(
+        '-hide_banner', '-nostdin', '-n', '-v', 'error', '-xerror', '-i', $Path,
+        '-map', '0:v:0', '-map', '0:a?', '-map', '0:s?', '-map_metadata', '0', '-map_chapters', '0',
+        '-c', 'copy', $file
+    )
+    if ($result.ExitCode -or -not (Test-Av1Media -Source $Source -Output (Get-Av1Media $file) -Remux)) {
+        Write-Warning "Remux failed or lost media for ${Path}: $($result.StdErr)"
+        return $null
+    }
+    return $file
+}
+
+function Assert-Av1Source {
+    param([IO.FileInfo]$Source)
+
+    $current = [IO.FileInfo]::new($Source.FullName)
+    if (-not $current.Exists -or $current.Length -ne $Source.Length -or $current.LastWriteTimeUtc -ne $Source.LastWriteTimeUtc) {
+        throw "Source changed during conversion: $($Source.FullName)"
+    }
+}
+
+function Publish-Av1Output {
+    param([IO.FileInfo]$Source, [string]$TempFile, [string]$Destination, [switch]$DeleteOriginal)
+
+    Assert-Av1Source $Source
+    $length = [IO.FileInfo]::new($TempFile).Length
+    if (-not $length) { throw "Empty encoded file: $TempFile" }
+    $stage = $TempFile
+    $copied = $false
+    try {
+        # Cross-volume moves can expose partial files. Verify the adjacent copy
+        # byte-for-byte before the final no-overwrite rename, including on SMB.
+        # A directory mount point can cross volumes even under one drive letter.
+        if ([IO.Path]::GetDirectoryName($TempFile) -ne [IO.Path]::GetDirectoryName($Destination)) {
+            $stage = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Destination), ".av1-$([guid]::NewGuid()).tmp")
+            $target = [IO.File]::Open($stage, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            try {
+                $copied = $true
+                $encoded = [IO.File]::OpenRead($TempFile)
+                try { $encoded.CopyTo($target) }
+                finally { $encoded.Dispose() }
+            }
+            finally { $target.Dispose() }
+            $hash = (Get-FileHash -LiteralPath $TempFile -Algorithm SHA256 -ErrorAction Stop).Hash
+            if ($hash -ne (Get-FileHash -LiteralPath $stage -Algorithm SHA256 -ErrorAction Stop).Hash) {
+                throw "AV1 transfer verification failed: $Destination"
+            }
+            Assert-Av1Source $Source
+        }
+        [IO.File]::Move($stage, $Destination)
+        $copied = $false
+        if ($DeleteOriginal -and $length -lt $Source.Length) {
+            Assert-Av1Source $Source
+            [IO.File]::Delete($Source.FullName)
+        }
+    }
+    finally {
+        if ($copied) { [IO.File]::Delete($stage) }
+    }
+}
+
+function Write-Av1Log {
+    param([string]$Message, [string]$LogPath, [datetime]$StartTime)
+
+    $now = Get-Date
+    $prefix = $now.ToString('yyyy-MM-dd HH:mm:ss')
+    if ($StartTime) { $prefix += ' +{0:F1}s' -f ($now - $StartTime).TotalSeconds }
+    $line = "[$prefix] $Message"
+    Write-Host $line
+    if ($LogPath) { [IO.File]::AppendAllText($LogPath, $line + [Environment]::NewLine) }
+}
+
+function Write-Av1Summary {
+    param(
+        [int]$Candidates, [int]$Planned, [int]$Converted, [int]$Failed,
+        [long]$OriginalBytes, [long]$OutputBytes, [datetime]$StartTime, [string]$LogPath
+    )
+
+    $summary = "Candidates: $Candidates; planned: $Planned; converted: $Converted; failed: $Failed"
+    if ($OriginalBytes) {
+        $summary += '; {0} -> {1} bytes ({2:P1} saved)' -f $OriginalBytes, $OutputBytes, (1 - $OutputBytes / $OriginalBytes)
+    }
+    Write-Av1Log -Message $summary -LogPath $LogPath -StartTime $StartTime
+}
+
 function Split-Image {
     <#
 .SYNOPSIS
