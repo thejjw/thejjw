@@ -85,9 +85,45 @@ Describe 'AV1 encoding policy' {
             $score.Minimum | Should -Be 94
         }
 
+        It 'retains a genuine zero-score window without falling back to sequential' {
+            $scoring.Mode = 'Full'
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 99' })
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 0.00' })
+            $score = Get-Av1Vmaf @scoring
+            ($windowed -join ',') | Should -Be 'True,True'
+            $score.Average | Should -Be 49.5
+            $score.Minimum | Should -Be 0
+            Get-Av1Decision -Mode DeleteAlways -Score $score | Should -BeExactly 'DiscardOutput'
+        }
+
+        It 'returns a measured zero score in sequential mode' {
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 0' })
+            $score = Get-Av1Vmaf @scoring
+            $score.Average | Should -Be 0
+            $score.Minimum | Should -Be 0
+        }
+
+        It 'stops all remaining active windows even when one Stop-Av1Process fails' {
+            $scoring.Mode = 'Full'
+            $scoring.Jobs = 3
+            $scoring.Partitions = 3
+            $stopped = [Collections.Generic.List[object]]::new()
+            $results.Enqueue(@{ ExitCode = 1; StdErr = 'window failed' })
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 95' })
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 96' })
+            function Stop-Av1Process {
+                param($Job)
+                $stopped.Add($Job)
+                if ($stopped.Count -eq 1) { throw 'stop failed' }
+            }
+
+            { Get-Av1Vmaf @scoring } | Should -Throw '*stop failed*'
+            $stopped.Count | Should -Be 2
+        }
+
         It 'returns null for a missing or invalid sequential score: <Diagnostic>' -ForEach @(
             @{ Diagnostic = '[other] VMAF score: 97' }
-            @{ Diagnostic = '[libvmaf] VMAF score: 0' }
+            @{ Diagnostic = '[libvmaf] VMAF score: -1' }
             @{ Diagnostic = '[libvmaf] VMAF score: 100.01' }
         ) {
             $results.Enqueue(@{ ExitCode = 0; StdErr = $Diagnostic })

@@ -7400,7 +7400,7 @@ function Get-Av1Vmaf {
                     break
                 }
                 $value = [math]::Round([double]::Parse($scores[$scores.Count - 1].Groups[1].Value, $invariant), 2)
-                if ($value -le 0 -or $value -gt 100) { break }
+                if ($value -lt 0 -or $value -gt 100) { break }
                 $sum += $value * $window.Seconds
                 $weight += $window.Seconds
                 $minimum = [math]::Min($minimum, $value)
@@ -7411,8 +7411,13 @@ function Get-Av1Vmaf {
             }
         }
         finally {
-            foreach ($window in $active) { Stop-Av1Process $window.Job }
+            $stopError = $null
+            foreach ($window in $active) {
+                try { Stop-Av1Process $window.Job }
+                catch { if (-not $stopError) { $stopError = $_ } }
+            }
             $active.Clear()
+            if ($stopError) { throw $stopError }
         }
         if ($Mode -eq 'Sequential') { return $null }
         Write-Av1Log @Log -Message 'Window scoring failed; retrying sequentially.'
