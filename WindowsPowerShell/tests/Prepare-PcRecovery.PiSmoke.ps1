@@ -9,12 +9,11 @@
 
     Default checks (no model, about a minute): a stand-in OpenAI-compatible
     server on a random loopback port answers like llamafile. The generated
-    pi-local.ps1 must find it through the listening-port scan, write a
+    pi-local.cmd must forward -Ports and --print to pi-local.ps1, write a
     models.json with the server's context size, and let pi answer a --print
     request; -BaseUrl without /v1 and -ApiKey must work without the key
     landing on disk; pi with PI_OFFLINE=1 must make no request through a
-    logging proxy; a bad -BaseUrl must fail with exit 1; and pi-local.cmd must
-    pass long pi options through.
+    logging proxy; a bad -BaseUrl must fail with exit 1.
 
     -WithLlamafile adds the full check with a real model: pi-local.ps1
     -StartLlamafile starts the llamafile engine from the tree, pi reads a file
@@ -23,14 +22,13 @@
     7 minutes per 3,000 prompt tokens, so one pi task took about 9 minutes
     on the prep PC. Use a PC with a GPU llamafile can drive when possible.
 
-    Stop other local model servers first (Ollama, LM Studio, a llamafile on
-    8080): the helper probes the fixed ports before the stand-in server's
-    random one, so a server there wins discovery and fails the first check.
-
     Everything runs in a scratch folder under %TEMP%; the tree is only read.
     Child processes run hidden with redirected output, never in this console.
 .PARAMETER Root
     The prepared tree (the -Root of Prepare-PcRecovery.ps1).
+.PARAMETER TestDiscovery
+    Also exercise automatic discovery when no other local model servers are
+    running. A competing server can win the listening-port scan.
 .PARAMETER WithLlamafile
     Also run the slow end-to-end check with a real llamafile model.
 .PARAMETER Model
@@ -51,7 +49,8 @@ param(
     [switch]$WithLlamafile,
     [string]$Model = 'Bonsai-8B.llamafile',
     [string[]]$LlamafileArgs = @(),
-    [int]$FullTimeoutSec = 3600
+    [int]$FullTimeoutSec = 3600,
+    [switch]$TestDiscovery
 )
 
 $ErrorActionPreference = 'Stop'
@@ -204,9 +203,11 @@ try {
     Write-Host "Stand-in server on 127.0.0.1:$fakePort; logging proxy on 127.0.0.1:$proxyPort"
     $proxyEnv = @{ HTTPS_PROXY = "http://127.0.0.1:$proxyPort"; HTTP_PROXY = "http://127.0.0.1:$proxyPort"; NO_PROXY = '127.0.0.1,localhost' }
 
-    # 1. Discovery through the listening-port scan, models.json, pi answer, offline.
-    $r = Invoke-Hidden -File $helper -Arguments @('--print', 'Say hi') -OutBase (Join-Path $work 'run1') -StdIn $empty -Environment $proxyEnv
-    Write-Check 'helper finds the stand-in server on a random port' ($r.Out -match [regex]::Escape("127.0.0.1:$fakePort/v1")) $r.Out
+    # 1. Exercise the wrapper and the offline request together. Put our server
+    # first so a running model on another port cannot receive the test prompt.
+    $r = Invoke-Hidden -File (Join-Path $piDir 'pi-local.cmd') -Arguments @('-Ports', "$fakePort,$proxyPort", '--print', 'hi') -OutBase (Join-Path $work 'run1') -StdIn $empty -Environment $proxyEnv
+    Write-Check 'pi-local.cmd forwards both ports' ($r.Out -match "ports $fakePort, $proxyPort") $r.Out
+    Write-Check 'helper selects the stand-in server' ($r.Out -match [regex]::Escape("127.0.0.1:$fakePort/v1")) $r.Out
     Write-Check 'pi answers through the helper (--print)' (($r.Exit -eq 0) -and ($r.Out -match 'FAKE-OK')) ("exit $($r.Exit): " + $r.Out)
     $modelsPath = Join-Path (Join-Path (Join-Path $piDir 'pi-data') 'agent') 'models.json'
     $modelsOk = $false
@@ -263,9 +264,11 @@ try {
     $r = Invoke-Hidden -File $helper -Arguments @('-BaseUrl', 'http://127.0.0.1:1/v1', '--version') -OutBase (Join-Path $work 'run3') -StdIn $empty
     Write-Check 'a bad -BaseUrl exits 1 with a message' (($r.Exit -eq 1) -and ($r.Out -match 'did not return a model list')) ("exit $($r.Exit): " + $r.Out)
 
-    # 4. pi-local.cmd passes -Ports as one string and long pi options through.
-    $r = Invoke-Hidden -File (Join-Path $piDir 'pi-local.cmd') -Arguments @('-Ports', "1,$fakePort", '--print', 'hi') -OutBase (Join-Path $work 'run4') -StdIn $empty
-    Write-Check 'pi-local.cmd runs pi with -Ports and --print' (($r.Exit -eq 0) -and ($r.Out -match 'FAKE-OK') -and ($r.Out -match "ports 1, $fakePort")) ("exit $($r.Exit): " + $r.Out)
+    # 4. Resolve the endpoint without sending a prompt to an unknown server.
+    if ($TestDiscovery) {
+        $r = Invoke-Hidden -File $helper -Arguments @('--version') -OutBase (Join-Path $work 'run4') -StdIn $empty
+        Write-Check 'listening-port scan finds the stand-in server' (($r.Exit -eq 0) -and ($r.Out -match [regex]::Escape("127.0.0.1:$fakePort/v1"))) $r.Out
+    }
 
     # FULL CHECK (option 2): a real model through -StartLlamafile. Off unless -WithLlamafile.
     if ($WithLlamafile) {
