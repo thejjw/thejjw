@@ -613,6 +613,14 @@ $_AiSkillsInternal = @{
             Branch     = 'main'
             SparsePath = 'skills'
             Skills     = @('taste-skill')
+        },
+        # Visualize initializes its Node.js dependencies on first use.
+        @{
+            Name       = 'visualize'
+            RepoUrl    = 'https://github.com/Aaryan1524/Visualize.git'
+            Branch     = 'main'
+            RootSkill  = $true
+            Skills     = @('visualize')
         }
     )
 }

@@ -706,6 +706,18 @@ Describe 'Install-AiSkills' {
         Test-Path $marker | Should -BeFalse
     }
 
+    It 'installs the configured Visualize skill without running setup or caching' {
+        $source = ($script:productionExternalSources | Where-Object Name -eq 'visualize').Clone()
+        $source.RepoUrl | Should -Be 'https://github.com/Aaryan1524/Visualize.git'
+        $source.RepoUrl = New-FixtureCopy
+        Set-FixtureFile $source.RepoUrl 'SKILL.md' '# visualize'
+        $_AiSkillsInternal.ExternalSources = @($source)
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -NoCache
+        $dst = Join-Path $env:CODEX_HOME 'skills\visualize'
+        Get-Content (Join-Path $dst 'SKILL.md') | Should -Be '# visualize'
+        Test-Path (Join-Path $dst '.aiskills-receipt.json') | Should -BeFalse
+    }
+
     It 'rejects a repository-root skill missing SKILL.md' {
         $_AiSkillsInternal.ExternalSources = @(
             @{ Name = 'demo-repo'; RepoUrl = $script:rootRepo; Branch = 'main'; RootSkill = $true; Skills = @('demo') }
