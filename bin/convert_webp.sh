@@ -188,6 +188,19 @@ log_success_details() {
     echo "   - Size Change:   $SIZE_CHANGE_PERCENT%"
 }
 
+# Keep codec settings identical for single and dual MP4 conversions.
+encode_mp4() {
+    local codec=$1 output=$2
+    local -a options
+    case "$codec" in
+        libx264) options=(-crf "$CRF_H264" -preset "$X264_PRESET" -pix_fmt yuv420p) ;;
+        libsvtav1) options=(-crf "$CRF_AV1" -preset "$SVTAV1_PRESET" -g "$SVTAV1_GOP" -pix_fmt yuv420p10le) ;;
+        *) return 1 ;;
+    esac
+    ffmpeg -y -framerate "$DEFAULT_FRAMERATE" -i "${TEMP_DIR}/frame_%04d.webp" \
+        -c:v "$codec" "${options[@]}" -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" "$output" >/dev/null 2>&1
+}
+
 # anim_dump composites partial frames using WebP blending and disposal rules.
 encode_avif() {
     local input=$1 work=$2 output=$3 i frame tag
@@ -397,42 +410,33 @@ START_TIME=$(date +%s)
             if [ "$extraction_failed" = false ]; then
                 echo "   - Step 2: Reassembling frames into video(s)..."
 
+                h264_output_file="${webp_file%.*}.mp4"
+                av1_output_file="${webp_file%.*}.av1.mp4"
                 if [ "$USE_BOTH" = true ]; then
-                    h264_output_file="${webp_file%.*}.mp4"
-                    av1_output_file="${webp_file%.*}.av1.mp4"
-
-                    ffmpeg -y -framerate "$DEFAULT_FRAMERATE" -i "${TEMP_DIR}/frame_%04d.webp" \
-                        -c:v libx264 -crf "$CRF_H264" -preset "$X264_PRESET" -pix_fmt yuv420p \
-                        -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" "$h264_output_file" >/dev/null 2>&1
+                    encode_mp4 libx264 "$h264_output_file"
                     h264_success=$?
 
-                    ffmpeg -y -framerate "$DEFAULT_FRAMERATE" -i "${TEMP_DIR}/frame_%04d.webp" \
-                        -c:v libsvtav1 -crf "$CRF_AV1" -preset "$SVTAV1_PRESET" -g "$SVTAV1_GOP" \
-                        -pix_fmt yuv420p10le -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" "$av1_output_file" >/dev/null 2>&1
+                    encode_mp4 libsvtav1 "$av1_output_file"
                     av1_success=$?
 
                     [ $h264_success -eq 0 ] && log_success_details "$h264_output_file" "$ORIGINAL_SIZE" || echo "   [FAILED] H.264 conversion failed."
                     [ $av1_success -eq 0 ] && log_success_details "$av1_output_file" "$ORIGINAL_SIZE" || echo "   [FAILED] AV1 conversion failed."
 
                     if [ $h264_success -eq 0 ] && [ $av1_success -eq 0 ]; then
-                        CONVERSION_SUCCESS=true; CONVERTED_COUNT=$((CONVERTED_COUNT + 1))
+                        CONVERSION_SUCCESS=true
                     fi
                 else
                     if [ "$USE_AV1" = true ]; then
-                        output_file="${webp_file%.*}.av1.mp4"
-                        ffmpeg -y -framerate "$DEFAULT_FRAMERATE" -i "${TEMP_DIR}/frame_%04d.webp" \
-                            -c:v libsvtav1 -crf "$CRF_AV1" -preset "$SVTAV1_PRESET" -g "$SVTAV1_GOP" \
-                            -pix_fmt yuv420p10le -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" "$output_file" >/dev/null 2>&1
+                        output_file="$av1_output_file"
+                        codec=libsvtav1
                     else
-                        output_file="${webp_file%.*}.mp4"
-                        ffmpeg -y -framerate "$DEFAULT_FRAMERATE" -i "${TEMP_DIR}/frame_%04d.webp" \
-                            -c:v libx264 -crf "$CRF_H264" -preset "$X264_PRESET" -pix_fmt yuv420p \
-                            -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" "$output_file" >/dev/null 2>&1
+                        output_file="$h264_output_file"
+                        codec=libx264
                     fi
 
-                    if [ $? -eq 0 ]; then
+                    if encode_mp4 "$codec" "$output_file"; then
                         log_success_details "$output_file" "$ORIGINAL_SIZE"
-                        CONVERSION_SUCCESS=true; CONVERTED_COUNT=$((CONVERTED_COUNT + 1))
+                        CONVERSION_SUCCESS=true
                     fi
                 fi
             fi
@@ -445,12 +449,13 @@ START_TIME=$(date +%s)
             ffmpeg -y -i "$webp_file" "$output_file" >/dev/null 2>&1
             if [ $? -eq 0 ]; then
                 log_success_details "$output_file" "$ORIGINAL_SIZE"
-                CONVERSION_SUCCESS=true; CONVERTED_COUNT=$((CONVERTED_COUNT + 1))
+                CONVERSION_SUCCESS=true
             fi
         fi
 
-        # --- Post-Conversion Deletion ---
+        # Count each input once, even when it produced both MP4 formats.
         if [ "$CONVERSION_SUCCESS" = true ]; then
+            CONVERTED_COUNT=$((CONVERTED_COUNT + 1))
             if [ "$DELETE_ORIGINAL" = true ]; then
                 rm "$webp_file" && echo "   - Original file deleted."
             fi
