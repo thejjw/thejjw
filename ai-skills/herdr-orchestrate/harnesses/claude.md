@@ -24,3 +24,8 @@ Anthropic Claude Code, interactive.
 - First run in a new folder: "Trust this folder?" with "No, exit" preselected:
   answer with `down` then `enter`, never plain `enter`. It blocks the first
   message (tested 2026-12, Windows).
+- External import approval can recur in a new clone. The user has authorised
+  importing the trusted workspace's `AGENTS.md` from outside the clone.
+  Choose Yes only if the dialog lists just that file and its displayed path
+  resolves to the known workspace file. Press `enter` only if Yes is
+  selected. For additional files or an unverified path, ask the user.

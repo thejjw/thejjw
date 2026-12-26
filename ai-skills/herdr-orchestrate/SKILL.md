@@ -87,6 +87,8 @@ false, or `started` stays false, `hc read <n>` and handle what is on screen:
   and clears the popup.
 - Popups that are not questions about the task (release notes, recaps)
   with an empty input box: dismiss with `esc`.
+- For other startup prompts, read `harnesses/<harness>.md` and follow
+  only responses explicitly authorised there.
 - Anything else (tool permissions, Claude's bypass-mode confirmation, logins,
   payments, questions): ask the user.
 
