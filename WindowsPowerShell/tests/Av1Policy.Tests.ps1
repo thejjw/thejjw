@@ -36,6 +36,66 @@ Describe 'AV1 encoding policy' {
         }
     }
 
+    Context 'VMAF window scoring' {
+        BeforeEach {
+            $scoring = @{
+                Distorted = 'encoded.mkv'; Reference = 'source.mkv'; Log = @{}
+                Duration = 60; Mode = 'Sequential'; Jobs = 1; Partitions = 2; Subsample = 1
+            }
+            $results = [Collections.Generic.Queue[object]]::new()
+            $windowed = [Collections.Generic.List[bool]]::new()
+            $process = [pscustomobject]@{}
+            $process | Add-Member ScriptMethod WaitForExit { $true }
+
+            function Write-Av1Log { param($Message) }
+            function Start-Av1Process {
+                param($Exe, $Arguments)
+                $windowed.Add($Arguments -contains '-ss')
+                [pscustomobject]@{ Process = $process; Result = $results.Dequeue() }
+            }
+            function Wait-Av1Process { param($Job) $Job.Result }
+        }
+
+        It 'uses the last libvmaf score when stderr contains multiple matches' {
+            $results.Enqueue(@{ ExitCode = 0; StdErr = "[libvmaf] VMAF score: 81`r`n[Parsed_libvmaf_2 @ abc] VMAF score: 96.237" })
+            $score = Get-Av1Vmaf @scoring
+            $score.Average | Should -Be 96.24
+            $score.Minimum | Should -Be 96.24
+        }
+
+        It 'weights the average by window duration and retains the lowest score' {
+            $scoring.Mode = 'Full'
+            # The extra microsecond in the second window tips the mean above 85.125.
+            $scoring.Duration = 1.000001
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 80' })
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 90.25' })
+            $score = Get-Av1Vmaf @scoring
+            $score.Average | Should -Be 85.13
+            $score.Minimum | Should -Be 80
+        }
+
+        It 'discards partial scores and retries the whole video after a failed window' {
+            $scoring.Mode = 'Full'
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 70' })
+            $results.Enqueue(@{ ExitCode = 1; StdErr = '[libvmaf] VMAF score: 99' })
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 94' })
+            $score = Get-Av1Vmaf @scoring
+            ($windowed -join ',') | Should -Be 'True,True,False'
+            $score.Average | Should -Be 94
+            $score.Minimum | Should -Be 94
+        }
+
+        It 'returns null for a missing or invalid sequential score: <Diagnostic>' -ForEach @(
+            @{ Diagnostic = '[other] VMAF score: 97' }
+            @{ Diagnostic = '[libvmaf] VMAF score: 0' }
+            @{ Diagnostic = '[libvmaf] VMAF score: 100.01' }
+        ) {
+            $results.Enqueue(@{ ExitCode = 0; StdErr = $Diagnostic })
+            $score = Get-Av1Vmaf @scoring
+            $null -eq $score | Should -BeTrue
+        }
+    }
+
     Context 'Bitrate and estimated size' {
         It 'scales <Codec> at <Rate> bps for <Quality> using the rounded, floored bitrate' -ForEach @(
             @{ Codec = 'h264'; Quality = 'Normal'; Rate = 2000000; Kbps = 1400 }

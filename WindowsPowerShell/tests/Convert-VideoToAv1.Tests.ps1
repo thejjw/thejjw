@@ -1,19 +1,19 @@
-Describe 'Convert-VideoToAv1 planning' {
-    BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$null, [ref]$errors)
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-        $definitions = $ast.FindAll({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                ($node.Name -like '*-Av1*' -or $node.Name -eq 'Convert-VideoToAv1')
-        }, $true)
-        foreach ($definition in $definitions) {
-            . ([scriptblock]::Create($definition.Extent.Text))
-        }
+BeforeAll {
+    $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$null, [ref]$errors)
+    if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
+    $definitions = $ast.FindAll({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            ($node.Name -like '*-Av1*' -or $node.Name -in 'Convert-VideoToAv1', 'Invoke-And')
+    }, $true)
+    foreach ($definition in $definitions) {
+        . ([scriptblock]::Create($definition.Extent.Text))
     }
+}
 
+Describe 'Convert-VideoToAv1 planning' {
     BeforeEach {
         $folder = [IO.Directory]::CreateDirectory((Join-Path $TestDrive ([guid]::NewGuid().ToString()))).FullName
         $nested = [IO.Directory]::CreateDirectory((Join-Path $folder 'season [2]')).FullName
@@ -76,6 +76,11 @@ Describe 'Convert-VideoToAv1 planning' {
         Convert-VideoToAv1 -Path $folder -DeleteAlways -WhatIf -ErrorAction Stop
     }
 
+    It 'rejects an even VMAF stride before probing' {
+        { Convert-VideoToAv1 -Path $folder -VmafSubsample 2 -DryRun } | Should -Throw '*odd*'
+        Should -Invoke Assert-Av1Tools -Times 0 -Exactly
+    }
+
     It 'rejects TryCrfFirst with quality <Quality>' -ForEach @('Low', '1GB', '2GB', '4GB' | ForEach-Object { @{ Quality = $_ } }) {
         { Convert-VideoToAv1 -Path $folder -DryRun -TryCrfFirst -Quality $Quality -ErrorAction Stop } | Should -Throw
     }
@@ -87,5 +92,74 @@ Describe 'Convert-VideoToAv1 planning' {
     ) {
         $options = @{ $First = $true; $Second = $true }
         { Convert-VideoToAv1 -Path $folder -DryRun @options -ErrorAction Stop } | Should -Throw
+    }
+}
+
+Describe 'Convert-VideoToAv1 in Invoke-And' {
+    BeforeEach {
+        $previousExit = Get-Variable LASTEXITCODE -Scope Global -ErrorAction Ignore
+        if ($previousExit) { $previousCode = $previousExit.Value }
+        $folder = [IO.Directory]::CreateDirectory((Join-Path $TestDrive ([guid]::NewGuid().ToString()))).FullName
+        $work = Join-Path $folder 'work'
+        $original = Join-Path $folder 'movie.mp4'
+        $failedInput = Join-Path $folder 'broken.mp4'
+        [IO.File]::WriteAllText($original, 'original footage')
+        Mock Assert-Av1Tools { 'FFmpeg; ffprobe' }
+        Mock New-Av1Workspace { [IO.Directory]::CreateDirectory($work).FullName }
+        Mock Get-Av1Media {
+            $codec = if ([IO.Path]::GetDirectoryName($Path) -eq $work) { 'av1' } else { 'h264' }
+            [pscustomobject]@{
+                Codec = $codec; Duration = 60; BitRate = 4000000
+                StreamCount = 1; VideoCount = 1; AudioCount = 0; SubtitleCount = 0
+                AttachmentCount = 0; DataCount = 0; ChapterCount = 0
+            }
+        }
+        Mock Invoke-Av1Process {
+            if ($Arguments -contains $failedInput) {
+                return [pscustomobject]@{ ExitCode = 1; StdErr = 'decode failed' }
+            }
+            if ($Arguments[-1] -ne 'NUL') { [IO.File]::WriteAllText($Arguments[-1], 'encoded') }
+            [pscustomobject]@{ ExitCode = 0; StdErr = '' }
+        }
+        Mock Get-Av1Vmaf { [pscustomobject]@{ Average = 95.25; Minimum = 80.0 } }
+    }
+
+    AfterEach {
+        if ($previousExit) { Set-Variable LASTEXITCODE -Scope Global -Value $previousCode }
+        else { Remove-Variable LASTEXITCODE -Scope Global -ErrorAction Ignore }
+        [IO.Directory]::Exists($work) | Should -BeFalse
+    }
+
+    It 'continues after an encode failure and publishes beside an existing scored file' {
+        [IO.File]::WriteAllText($failedInput, 'unreadable footage')
+        $existing = Join-Path $folder 'movie.95.25.av1.r.mkv'
+        [IO.File]::WriteAllText($existing, 'previous encode')
+        # Do not rely on filesystem enumeration order for the failed first item.
+        Mock Get-Av1Candidates { Get-Item -LiteralPath $failedInput, $original }
+
+        $result = @(Invoke-And { Convert-VideoToAv1 -Path $folder -DeleteSafe -Confirm:$false } { 'next' })
+
+        $result | Should -Be @('next', 0)
+        [IO.File]::ReadAllText($failedInput) | Should -BeExactly 'unreadable footage'
+        [IO.File]::ReadAllText($existing) | Should -BeExactly 'previous encode'
+        $published = @(Get-ChildItem -LiteralPath $folder -Filter '*.mkv' | Where-Object FullName -ne $existing)
+        $published.Count | Should -Be 1
+        $published[0].Name | Should -Match '^movie\.95\.25\.av1\.r\.\d{8}_\d{6}\.mkv$'
+        [IO.File]::ReadAllText($published[0].FullName) | Should -BeExactly 'encoded'
+        [IO.File]::Exists($original) | Should -BeFalse
+        Get-Content -LiteralPath (Get-ChildItem -LiteralPath $folder -Filter '*.log').FullName -Raw |
+            Should -Match 'converted: 1; failed: 1'
+    }
+
+    It 'propagates scoring cancellation, stops the chain and keeps the original' {
+        Mock Get-Av1Vmaf { throw [OperationCanceledException]::new('scoring cancelled') }
+        $chain = @{ Continued = $false }
+
+        { Invoke-And { Convert-VideoToAv1 -Path $folder -DeleteAlways -Confirm:$false } { $chain.Continued = $true } } |
+            Should -Throw '*scoring cancelled*'
+
+        $chain.Continued | Should -BeFalse
+        [IO.File]::ReadAllText($original) | Should -BeExactly 'original footage'
+        Get-ChildItem -LiteralPath $folder -Filter '*.mkv' | Should -BeNullOrEmpty
     }
 }
