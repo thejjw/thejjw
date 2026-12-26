@@ -10,15 +10,11 @@ Describe 'Invoke-AiUpgrade managed packages' {
         )
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-        foreach ($functionName in @('Test-IsAdministrator', 'Get-GlobalNpmInventory', 'Invoke-WingetPackage', 'Remove-NpmRetiredPackageDir', 'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope', 'Invoke-AiUpgrade')) {
-            $functionAst = $ast.Find({
-                param($node)
-                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                    $node.Name -eq $functionName
-            }, $true)
-            if (-not $functionAst) { throw "Could not load $functionName from the profile." }
-            . ([scriptblock]::Create($functionAst.Extent.Text))
-        }
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $ast -Name @(
+            'Test-IsAdministrator', 'Get-GlobalNpmInventory', 'Invoke-WingetPackage',
+            'Remove-NpmRetiredPackageDir', 'Enter-DeferredNoteScope', 'Add-DeferredNote',
+            'Exit-DeferredNoteScope', 'Invoke-AiUpgrade'
+        ))
 
         $script:cleanup = ${function:Remove-NpmRetiredPackageDir}
         function npm {
@@ -138,13 +134,6 @@ Describe 'Invoke-AiUpgrade managed packages' {
             }
             $global:LASTEXITCODE = $script:updateExitCode
         }
-    }
-
-    It 'wires unattended package and JDK installs while preserving interactive Git' {
-        $text = Get-Content -LiteralPath $profilePath -Raw
-        $text | Should -Match 'Invoke-WingetPackage -Action install -PackageId \$m -UserScope:\$UserScope -Unattended -NoUpgrade'
-        $text | Should -Match 'Invoke-WingetPackage -Action install -PackageId \$_AiToolsInternal.ReaGhidraJdkWingetPackage -Unattended'
-        $text | Should -Match '-Interactive:\(-not \$UserScope\)'
     }
 
     It 'rejects conflicting installer modes before launching Winget' {

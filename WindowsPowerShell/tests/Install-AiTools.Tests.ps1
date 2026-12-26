@@ -16,17 +16,20 @@ BeforeAll {
     # Runs after Winget installs; the stub keeps the registry untouched.
     function Add-WingetPackagePaths { [CmdletBinding(SupportsShouldProcess = $true)] param() }
 
-    # Install-AiTools opens a deferred-note scope; load the real helpers once for every Describe.
-    $notesAst = [System.Management.Automation.Language.Parser]::ParseFile(
-        (Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'), [ref]$null, [ref]$null)
-    foreach ($functionName in @('Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope')) {
-        $functionAst = $notesAst.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
-        }, $true)
-        if (-not $functionAst) { throw "Could not load $functionName from the profile." }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
-    }
+    # Parse once and evaluate the configuration separately in each Describe.
+    $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
+    $errors = $null
+    $profileAst = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$null, [ref]$errors)
+    if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
+    $configAst = $profileAst.EndBlock.Statements.Where({
+        $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+            $_.Left.Extent.Text -eq '$_AiToolsInternal'
+    })
+    if ($configAst.Count -ne 1) { throw 'Expected one $_AiToolsInternal assignment.' }
+    $loadConfig = [scriptblock]::Create($configAst[0].Extent.Text)
+    . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $profileAst -Name @(
+        'Enter-DeferredNoteScope', 'Add-DeferredNote', 'Exit-DeferredNoteScope'
+    ))
 }
 
 AfterAll {
@@ -35,40 +38,11 @@ AfterAll {
 
 Describe 'Install-AiTools PowerShell modules' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $configAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                $node.Left.Extent.Text -eq '$_AiToolsInternal'
-        }, $true)
-        $installerAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Install-AiTools'
-        }, $true)
-        if (-not $configAst -or -not $installerAst) {
-            throw 'Could not load Install-AiTools and its configuration from the profile.'
-        }
-
-        $script:installerAst = $installerAst
-        $wingetPkgAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Invoke-WingetPackage'
-        }, $true)
-        if (-not $wingetPkgAst) { throw 'Could not load Invoke-WingetPackage from the profile.' }
-        . ([scriptblock]::Create($wingetPkgAst.Extent.Text))
-        . ([scriptblock]::Create($configAst.Extent.Text))
-        . ([scriptblock]::Create($installerAst.Extent.Text))
+        . $loadConfig
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $profileAst -Name @(
+            'Invoke-WingetPackage', 'Install-AiTools'
+        ))
+        $script:installerAst = ${function:Install-AiTools}.Ast
         function Add-UserPathEntry { param([string]$Path) }
         function Test-IsAdministrator { return $false }
         function Enable-LongPathSupport {
@@ -285,42 +259,10 @@ Describe 'Install-AiTools PowerShell modules' {
 
 Describe 'Install-AiTools npm packages' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $configAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                $node.Left.Extent.Text -eq '$_AiToolsInternal'
-        }, $true)
-        $installerAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Install-AiTools'
-        }, $true)
-        $inventoryAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Get-GlobalNpmInventory'
-        }, $true)
-        if (-not $inventoryAst) { throw 'Could not load Get-GlobalNpmInventory from the profile.' }
-        $wingetPkgAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Invoke-WingetPackage'
-        }, $true)
-        if (-not $wingetPkgAst) { throw 'Could not load Invoke-WingetPackage from the profile.' }
-        . ([scriptblock]::Create($inventoryAst.Extent.Text))
-        . ([scriptblock]::Create($wingetPkgAst.Extent.Text))
-        . ([scriptblock]::Create($configAst.Extent.Text))
-        . ([scriptblock]::Create($installerAst.Extent.Text))
+        . $loadConfig
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $profileAst -Name @(
+            'Get-GlobalNpmInventory', 'Invoke-WingetPackage', 'Install-AiTools'
+        ))
         $script:originalAiToolsConfigForNpm = $_AiToolsInternal
 
         function New-NpmInventoryJson {
@@ -875,6 +817,8 @@ Describe 'Install-AiTools npm packages' {
 
         Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
             $ArgumentList -contains '--no-upgrade' -and
+            $ArgumentList -contains '--silent' -and
+            $ArgumentList -contains '--disable-interactivity' -and
             $ArgumentList -contains 'Example.Package'
         }
     }
@@ -898,38 +842,11 @@ Describe 'Install-AiTools npm packages' {
 
 Describe 'Install-AiTools REA toolchain' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $configAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                $node.Left.Extent.Text -eq '$_AiToolsInternal'
-        }, $true)
-        if (-not $configAst) { throw 'Could not load $_AiToolsInternal from the profile.' }
-
-        function Get-ProfileFunctionText {
-            param([string]$Name)
-            $found = $ast.Find({
-                param($node)
-                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                    $node.Name -eq $Name
-            }, $true)
-            if (-not $found) { throw "Could not load $Name from the profile." }
-            return $found.Extent.Text
-        }
-
-        . ([scriptblock]::Create((Get-ProfileFunctionText 'Get-JdkInstallation')))
-        . ([scriptblock]::Create((Get-ProfileFunctionText 'Install-ReaToolchain')))
+        . $loadConfig
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $profileAst -Name @(
+            'Get-JdkInstallation', 'Install-ReaToolchain'
+        ))
         function Set-UserEnvironmentValue { param($Name, $Value) }
-        . ([scriptblock]::Create($configAst.Extent.Text))
 
         $script:originalReaConfig = $_AiToolsInternal
         $script:reaEnvNames = @('GHIDRA_INSTALL_DIR', 'JAVA_HOME', 'REA_ANALYSIS_PROVIDER')
@@ -1124,7 +1041,7 @@ Describe 'Install-AiTools REA toolchain' {
         Install-ReaToolchain
 
         Should -Invoke Invoke-WingetPackage -Times 1 -Exactly -ParameterFilter {
-            $PackageId -eq 'Microsoft.OpenJDK.25' -and -not $UserScope
+            $PackageId -eq $_AiToolsInternal.ReaGhidraJdkWingetPackage -and $Unattended -and -not $UserScope
         }
     }
 
@@ -1177,36 +1094,10 @@ Describe 'Install-AiTools REA toolchain' {
 
 Describe 'Install-AiTools -REA switch' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $configAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                $node.Left.Extent.Text -eq '$_AiToolsInternal'
-        }, $true)
-        $installerAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Install-AiTools'
-        }, $true)
-        $inventoryAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Get-GlobalNpmInventory'
-        }, $true)
-        if (-not $inventoryAst) { throw 'Could not load Get-GlobalNpmInventory from the profile.' }
-        if (-not $installerAst) { throw 'Could not load Install-AiTools from the profile.' }
-        . ([scriptblock]::Create($inventoryAst.Extent.Text))
-        . ([scriptblock]::Create($configAst.Extent.Text))
-        . ([scriptblock]::Create($installerAst.Extent.Text))
+        . $loadConfig
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $profileAst -Name @(
+            'Get-GlobalNpmInventory', 'Install-AiTools'
+        ))
         $script:originalSwitchConfig = $_AiToolsInternal
 
         # Settings helpers and the REA stage live outside the isolated function AST.
@@ -1292,21 +1183,10 @@ Describe 'Install-AiTools -REA switch' {
 
 Describe 'Set-UserEnvironmentValue' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $setterAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Set-UserEnvironmentValue'
-        }, $true)
+        $setterAst = $profileAst.EndBlock.Statements.Where({
+            $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $_.Name -eq 'Set-UserEnvironmentValue'
+        })[0]
         if (-not $setterAst) { throw 'Could not load Set-UserEnvironmentValue from the profile.' }
         # Inspect the static .NET calls without executing registry writes.
         $script:setterCalls = $setterAst.FindAll({
