@@ -98,11 +98,34 @@ Describe 'PowerShell Editor Services for omp' {
             $suffix = "Content-Length: 2`r`n`r`n{}"
             $frame = "Content-Type: application/vscode-jsonrpc; charset=utf-8`r`nContent-Length: $([Text.Encoding]::UTF8.GetByteCount($body))`r`n`r`n$body$suffix"
             $bytes = [Text.Encoding]::UTF8.GetBytes($frame)
-            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+            # Split the header and UTF-8 payload, then finish with a second frame.
+            $process.StandardInput.BaseStream.Write($bytes, 0, 12)
+            $process.StandardInput.BaseStream.Write($bytes, 12, 500)
+            $process.StandardInput.BaseStream.Write($bytes, 512, $bytes.Length - 512)
             $process.StandardInput.Close()
             $process.WaitForExit(10000) | Should -BeTrue
             $process.ExitCode | Should -Be 0
             $read.Result | Should -BeExactly "Content-Length: $([Text.Encoding]::UTF8.GetByteCount($expected))`r`n`r`n$expected$suffix"
+        }
+        finally {
+            if (-not $process.HasExited) { $process.Kill() }
+            $process.Dispose()
+        }
+    }
+
+    It 'reports a server crash even when the client keeps stdin open' {
+        $entry = Join-Path $install '4.7.0\PowerShellEditorServices\Start-EditorServices.ps1'
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($entry))
+        [IO.File]::WriteAllText($entry, 'exit 23')
+        Install-PowerShellEditorServices @options
+        $server = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($config))).servers.powershell
+        $start = [Diagnostics.ProcessStartInfo]::new($server.command, ('"' + ($server.args -join '" "') + '"'))
+        $start.UseShellExecute = $false
+        $start.RedirectStandardInput = $true
+        $process = [Diagnostics.Process]::Start($start)
+        try {
+            $process.WaitForExit(10000) | Should -BeTrue
+            $process.ExitCode | Should -Be 23
         }
         finally {
             if (-not $process.HasExited) { $process.Kill() }

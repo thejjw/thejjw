@@ -10879,10 +10879,18 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 $server = [Diagnostics.Process]::Start($start)
 try {
     $pipe = $server.StandardInput.BaseStream
-    while (($first = $reader.BaseStream.ReadByte()) -ne -1) {
+    # OMP may keep stdin open after a server crash. Report the child's exit
+    # instead of blocking indefinitely waiting for the next request.
+    $first = [byte[]]::new(1)
+    while ($true) {
+        $pending = $reader.BaseStream.ReadAsync($first, 0, 1)
+        while (-not $pending.Wait(250)) {
+            if ($server.HasExited) { exit $server.ExitCode }
+        }
+        if (-not $pending.Result) { break }
         # Content-Length is mandatory; the header can also include Content-Type.
         $header = [Text.StringBuilder]::new()
-        $null = $header.Append([char]$first)
+        $null = $header.Append([char]$first[0])
         while ($true) {
             $byte = $reader.ReadByte()
             $null = $header.Append([char]$byte)
@@ -10923,7 +10931,8 @@ try {
 finally {
     if (-not $server.HasExited) { $server.Kill() }
     $server.Dispose()
-    $reader.Dispose()
+    # Disposing a buffered stream can block on the in-flight console read.
+    if (-not $pending -or $pending.IsCompleted) { $reader.Dispose() }
 }
 '@
     if (-not [IO.File]::Exists($adapter) -or [IO.File]::ReadAllText($adapter) -cne $bridge) {
