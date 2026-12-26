@@ -58,6 +58,10 @@ Describe 'Update-Profile' {
 
         Update-Profile -Confirm:$false
 
+        # A fresh query prevents stale downloads from the raw content cache.
+        Should -Invoke Invoke-WebRequest2 -Times 1 -Exactly -ParameterFilter {
+            $Uri.GetLeftPart([UriPartial]::Path) -eq 'https://example.invalid/profile.ps1' -and $Uri.Query.Length -gt 1
+        }
         [IO.File]::ReadAllText($script:target) | Should -Be "function Update-Profile { 'NEW' }"
         $script:tempFiles.Count | Should -Be 1
         Test-Path -LiteralPath $script:tempFiles[0] | Should -BeFalse

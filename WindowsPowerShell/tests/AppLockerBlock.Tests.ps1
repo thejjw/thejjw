@@ -28,26 +28,12 @@ Describe 'AppLocker block helpers' {
         if (-not $internalAst) { throw 'Could not load AppLocker internal configuration.' }
         . ([scriptblock]::Create($internalAst.Extent.Text))
 
-        foreach ($functionName in @(
-                'Repair-AppLockerEnforcement',
-                'Write-AppLockerEnforcementStatus',
-                'Write-AppLockerServiceStatus',
-                'Enable-AppLockerServiceStartup',
-                'Stop-AppLockerProcesses',
-                'Read-AppLockerPolicy',
-                'Resolve-AppLockerTargetFile',
-                'Add-AppLockerBlock',
-                'Remove-AppLockerBlock',
-                'Test-IsAdministrator'
-            )) {
-            $functionAst = $ast.Find({
-                param($node)
-                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                    $node.Name -eq $functionName
-            }, $true)
-            if (-not $functionAst) { throw "Could not load $functionName from the profile." }
-            . ([scriptblock]::Create($functionAst.Extent.Text))
-        }
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $ast -Name @(
+            'Repair-AppLockerEnforcement', 'Write-AppLockerEnforcementStatus',
+            'Write-AppLockerServiceStatus', 'Enable-AppLockerServiceStartup', 'Stop-AppLockerProcesses',
+            'Read-AppLockerPolicy', 'Resolve-AppLockerTargetFile', 'Add-AppLockerBlock',
+            'Remove-AppLockerBlock', 'Test-IsAdministrator'
+        ))
 
         Mock Repair-AppLockerEnforcement { [pscustomobject]@{ Enforcement = 'Unverified'; Recovery = @(); NeedsReboot = $false } }
         Mock Write-AppLockerEnforcementStatus {}
@@ -547,34 +533,13 @@ $rules
             # rejected by AppLocker.
             $deny[0].Conditions.FileHashCondition.FileHash.Data | Should -Be '0x76DA8D68E5D73BE3006C26D76D8BD635EED1EA8FD52D83BF12806B01429C9608'
             $deny[0].Conditions.FileHashCondition.FileHash.Type | Should -Be 'SHA256'
+            $deny[0].Description | Should -Be 'Created by Add-AppLockerBlock (mode=hash)'
         }
 
         It 'normalizes a hash to the value AppLocker expects' {
             $normalized = $_ProfileHelpers.ConvertToAppLockerHashValue('SHA256 0xABCDEF')
 
             $normalized | Should -Be '0xABCDEF'
-        }
-
-        It 'writes a publisher rule in publisher mode' {
-            Add-AppLockerBlock -Name 'example.exe' -Mode Publisher -FilePath 'C:\Program Files\Vendor\data\example.exe' -NoGroupPolicyRefresh -Confirm:$false -Force | Out-Null
-
-            $written = [xml]$script:applied.Xml
-            $collection = $written.AppLockerPolicy.RuleCollection | Where-Object { $_.Type -eq 'Exe' }
-            $deny = @($collection.FilePublisherRule)
-            $deny.Count | Should -Be 1
-            $condition = $deny[0].Conditions.FilePublisherCondition
-            $condition.PublisherName | Should -Be 'O=VENDOR INTERNATIONAL INC., S=SEOUL, C=KR'
-            # No product or binary name means the rule covers the whole publisher.
-            $condition.BinaryName | Should -Be '*'
-        }
-
-        It 'records the mode in the rule description' {
-            Add-AppLockerBlock -Name 'example.exe' -Mode Hash -FilePath 'C:\Program Files\Vendor\data\example.exe' -NoGroupPolicyRefresh -Confirm:$false | Out-Null
-
-            $written = [xml]$script:applied.Xml
-            $collection = $written.AppLockerPolicy.RuleCollection | Where-Object { $_.Type -eq 'Exe' }
-            $deny = @($collection.FileHashRule)[0]
-            $deny.Description | Should -Be 'Created by Add-AppLockerBlock (mode=hash)'
         }
 
         It 'refuses to combine -Path and -FilePath' {
@@ -625,26 +590,16 @@ $rules
 
             $written = [xml]$script:applied.Xml
             $collection = $written.AppLockerPolicy.RuleCollection | Where-Object { $_.Type -eq 'Exe' }
-            @($collection.FilePublisherRule).Count | Should -Be 1
+            $deny = @($collection.FilePublisherRule)
+            $deny.Count | Should -Be 1
+            $condition = $deny[0].Conditions.FilePublisherCondition
+            $condition.PublisherName | Should -Be 'O=VENDOR INTERNATIONAL INC., S=SEOUL, C=KR'
+            # No product or binary name means the rule covers the whole publisher.
+            $condition.BinaryName | Should -Be '*'
         }
     }
 
     Describe 'Resolve-AppLockerTargetFile' {
-        BeforeAll {
-            $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-            $tokens = $null
-            $errors = $null
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-                $profilePath, [ref]$tokens, [ref]$errors)
-            $functionAst = $ast.Find({
-                    param($node)
-                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                        $node.Name -eq 'Resolve-AppLockerTargetFile'
-                }, $true)
-            if (-not $functionAst) { throw 'Could not load Resolve-AppLockerTargetFile from the profile.' }
-            . ([scriptblock]::Create($functionAst.Extent.Text))
-        }
-
         It 'resolves an explicit file path' {
             $probe = Join-Path $TestDrive 'example.exe'
             Set-Content -LiteralPath $probe -Value 'not a real binary' -Encoding ASCII
@@ -658,32 +613,6 @@ $rules
         It 'returns nothing for a file path that does not exist' {
             Resolve-AppLockerTargetFile -FileName 'example.exe' -FilePath (Join-Path $TestDrive 'missing.exe') |
                 Should -BeNullOrEmpty
-        }
-    }
-
-
-
-    Describe 'Update-Profile cache busting' {
-        BeforeAll {
-            $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-            $tokens = $null
-            $errors = $null
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-                $profilePath, [ref]$tokens, [ref]$errors)
-            $functionAst = $ast.Find({
-                    param($node)
-                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                        $node.Name -eq 'Update-Profile'
-                }, $true)
-            if (-not $functionAst) { throw 'Could not load Update-Profile from the profile.' }
-        }
-
-        It 'adds a cache-busting query string to the download URL' {
-            # The raw content endpoint caches for several minutes, so a profile
-            # pushed moments ago could be served stale.
-            $text = $functionAst.Extent.Text
-            $text | Should -Match 'cacheBuster'
-            $text | Should -Match ([regex]::Escape('$_ProfileUpdateUrl + $cacheBuster'))
         }
     }
 
