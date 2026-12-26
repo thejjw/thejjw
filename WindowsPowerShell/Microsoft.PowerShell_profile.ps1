@@ -578,7 +578,7 @@ $_AiSkillsInternal = @{
     OpenCodeConfigNames   = @('opencode.jsonc', 'opencode.json')
     OpenCodeConfigNew     = 'opencode.jsonc'
 
-    # External skill sources installed into EVERY tool's skill directory in
+    # External skill sources installed into each independent skill root in
     # addition to the internal lists above. Each source is shallow-cloned to its
     # tip commit at install time; a clone failure warns and skips that source
     # (internal thejjw skills still install). Fields:
@@ -14707,6 +14707,9 @@ function Install-AiSkills {
     repository and $_AiSkillsInternal.ExternalSources, then installs them into
     the shared .agents\skills directory (used by OpenCode, pi, omp, and others)
     and the Claude Code, Antigravity App/IDE, Antigravity CLI, and Codex directories.
+    Default Codex uses .agents\skills for shared and external skills.
+    A custom CODEX_HOME also receives dedicated copies. Existing duplicates
+    are preserved so local edits are never removed during migration.
     Clones are cached under %TEMP% by default; each cache clone carries an
     ownership marker in its .git directory, and a directory without it is never
     deleted, reset, or cleaned. When the remote is unreachable, a matching
@@ -14800,6 +14803,12 @@ function Install-AiSkills {
     )
     $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
     $codexHome = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($codexHome)
+    # A custom home may be used in isolation and needs its own complete set.
+    $defaultCodexHome = [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.codex'))
+    $useSharedCodexSkills = $codexHome.TrimEnd('\', '/') -eq $defaultCodexHome
+    if ($useSharedCodexSkills) {
+        $codexSkills = @($codexSkills | Where-Object { $_ -notin $sharedAndClaudeSkills })
+    }
     $codexSkillsDir = Join-Path $codexHome $_AiSkillsInternal.CodexSkillsPath
     $openCodeConfigDir = Join-Path $env:USERPROFILE $_AiSkillsInternal.OpenCodeConfigDir
     # Prefer an existing config (opencode.jsonc, then opencode.json); only fall
@@ -16558,6 +16567,8 @@ function Install-AiSkills {
             }
 
             foreach ($ext in $externalInstalls) {
+                # External sources already target the shared directory.
+                if ($useSharedCodexSkills -and $target.ToolName -eq 'Codex') { continue }
                 $extOutcome = Install-SkillList `
                     -SourceName $ext.Name `
                     -SourceRoot $ext.SourceDir `

@@ -259,7 +259,22 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath "$skillPath.backup-install" | Should -BeFalse
     }
 
-    It 'installs the complete polish-document skill for Codex' {
+    It 'uses one shared copy for default Codex and keeps dedicated skills' {
+        $_AiSkillsInternal = $routingConfig.Clone()
+        $_AiSkillsInternal.ExternalSources = @(
+            @{ Name = 'external'; RepoUrl = $script:rootRepo; Branch = 'main'; Skills = @('root-skill') }
+        )
+        Remove-Item Env:CODEX_HOME
+        Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
+        foreach ($skill in @('root-skill') + @($routingConfig.CodexSkills | Where-Object { $_ -in $routingConfig.SharedAndClaudeSkills })) {
+            Test-Path (Join-Path $env:USERPROFILE ".agents\skills\$skill\SKILL.md") | Should -BeTrue
+            Test-Path (Join-Path $env:USERPROFILE ".codex\skills\$skill") | Should -BeFalse
+        }
+        Test-Path (Join-Path $env:USERPROFILE '.codex\skills\export-chat-codex\SKILL.md') | Should -BeTrue
+    }
+
+    It 'installs the complete polish-document skill for a custom Codex home' {
+        $env:CODEX_HOME = Join-Path $env:USERPROFILE 'custom-codex'
         Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
 
         $skillPath = Join-Path $env:CODEX_HOME 'skills\polish-document'
@@ -366,7 +381,7 @@ Describe 'Install-AiSkills' {
         }
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\antigravity-cli\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
-        Test-Path -LiteralPath (Join-Path $env:CODEX_HOME 'skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
     }
 
     It 'does not change OpenCode permissions when its installation fails' {
@@ -633,7 +648,7 @@ Describe 'Install-AiSkills' {
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\skills\codebase-docs\SKILL.md') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.gemini\antigravity-cli\skills\codebase-docs\SKILL.md') | Should -BeTrue
-        Test-Path -LiteralPath (Join-Path $env:CODEX_HOME 'skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\herdr-orchestrate\SKILL.md') | Should -BeTrue
     }
 
     It 'retries transient IOException on Rename-Item and succeeds' {
@@ -691,7 +706,7 @@ Describe 'Install-AiSkills' {
         Set-FixtureFile $source.RepoUrl 'SKILL.md' '# visualize'
         $_AiSkillsInternal.ExternalSources = @($source)
         Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main -NoCache
-        $dst = Join-Path $env:CODEX_HOME 'skills\visualize'
+        $dst = Join-Path $env:USERPROFILE '.agents\skills\visualize'
         Get-Content (Join-Path $dst 'SKILL.md') | Should -Be '# visualize'
         Test-Path (Join-Path $dst '.aiskills-receipt.json') | Should -BeFalse
     }
@@ -1064,7 +1079,7 @@ Describe 'Install-AiSkills' {
 
         Test-Path -LiteralPath (Join-Path (Get-TestCacheRoot) 'thejjw') | Should -BeFalse
         Test-Path -LiteralPath (Join-Path (Get-TestCacheRoot) 'empty') | Should -BeFalse
-        Get-Content -LiteralPath (Join-Path $env:CODEX_HOME 'skills\root-skill\SKILL.md') | Should -Be '# root-skill'
+        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\root-skill\SKILL.md') | Should -Be '# root-skill'
     }
 
     It 'warns but does not fail when an external source is unreachable' {
@@ -1446,7 +1461,7 @@ Describe 'Install-AiSkills' {
             Install-AiSkills -RepoUrl $script:fixtureRepo -Branch main
         }
 
-        Get-Content -LiteralPath (Join-Path $env:CODEX_HOME 'skills\root-skill\SKILL.md') | Should -Be '# root-skill'
+        Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.agents\skills\root-skill\SKILL.md') | Should -Be '# root-skill'
     }
 
     It 'aggregates a missing skill under ErrorActionPreference Stop' {
