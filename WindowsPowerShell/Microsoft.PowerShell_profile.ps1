@@ -2502,6 +2502,43 @@ public class AiUsageTls {
         [Net.ServicePointManager]::ServerCertificateValidationCallback = $Session.PreviousCertificateCheck
     }
 
+    function ConvertToAiUsagePercent([object]$Value, [switch]$AllowFraction) {
+        if ($null -eq $Value) { return $null }
+        $parsed = 0.0
+        if (-not [double]::TryParse(
+            [string]$Value,
+            [Globalization.NumberStyles]::Float,
+            [Globalization.CultureInfo]::InvariantCulture,
+            [ref]$parsed
+        ) -or $parsed -lt 0) {
+            return $null
+        }
+        # Qwen uses fractions through 1 and whole percentages above it.
+        if ($AllowFraction -and $parsed -le 1) { $parsed *= 100 }
+        # 100.0, not 100: the Int32 overload of Min would truncate the value.
+        return [Math]::Min(100.0, $parsed)
+    }
+
+    function ConvertToAiUsageEpoch([object]$Value) {
+        if ($null -eq $Value) { return $null }
+        $parsed = 0.0
+        if (-not [double]::TryParse(
+            [string]$Value,
+            [Globalization.NumberStyles]::Float,
+            [Globalization.CultureInfo]::InvariantCulture,
+            [ref]$parsed
+        ) -or $parsed -le 0) {
+            return $null
+        }
+        # The backend reports epoch seconds; some responses use milliseconds.
+        $milliseconds = if ($parsed -lt 1000000000000) { $parsed * 1000 } else { $parsed }
+        try {
+            return [DateTimeOffset]::FromUnixTimeMilliseconds([long]$milliseconds)
+        } catch {
+            return $null
+        }
+    }
+
     function ConvertFromCodexUsagePayload {
         <#
     .SYNOPSIS
@@ -2528,52 +2565,17 @@ public class AiUsageTls {
             [object]$Payload
         )
 
-        function ConvertTo-UsedPercent([object]$Value) {
-            if ($null -eq $Value) { return $null }
-            $parsed = 0.0
-            if (-not [double]::TryParse(
-                [string]$Value,
-                [Globalization.NumberStyles]::Float,
-                [Globalization.CultureInfo]::InvariantCulture,
-                [ref]$parsed
-            ) -or $parsed -lt 0) {
-                return $null
-            }
-            # 100.0, not 100: the Int32 overload of Min would truncate the value.
-            return [Math]::Min(100.0, $parsed)
-        }
-
-        function ConvertTo-ResetTime([object]$Value) {
-            if ($null -eq $Value) { return $null }
-            $parsed = 0.0
-            if (-not [double]::TryParse(
-                [string]$Value,
-                [Globalization.NumberStyles]::Float,
-                [Globalization.CultureInfo]::InvariantCulture,
-                [ref]$parsed
-            ) -or $parsed -le 0) {
-                return $null
-            }
-            # The backend reports epoch seconds; some responses use milliseconds.
-            $milliseconds = if ($parsed -lt 1000000000000) { $parsed * 1000 } else { $parsed }
-            try {
-                return [DateTimeOffset]::FromUnixTimeMilliseconds([long]$milliseconds)
-            } catch {
-                return $null
-            }
-        }
-
         $windows = New-Object System.Collections.Generic.List[object]
         $rateLimit = GetAiUsageJsonProperty $Payload 'rate_limit'
         foreach ($slot in @('primary_window', 'secondary_window')) {
             $window = GetAiUsageJsonProperty $rateLimit $slot
             if (-not $window) { continue }
-            $used = ConvertTo-UsedPercent (GetAiUsageJsonProperty $window 'used_percent')
+            $used = ConvertToAiUsagePercent (GetAiUsageJsonProperty $window 'used_percent')
             if ($null -eq $used) { continue }
             $windows.Add([pscustomobject]@{
                 Window      = GetAiUsageWindowLabel (GetAiUsageJsonProperty $window 'limit_window_seconds')
                 UsedPercent = $used
-                ResetAt     = ConvertTo-ResetTime (GetAiUsageJsonProperty $window 'reset_at')
+                ResetAt     = ConvertToAiUsageEpoch (GetAiUsageJsonProperty $window 'reset_at')
             })
         }
 
@@ -2585,7 +2587,7 @@ public class AiUsageTls {
             foreach ($slot in @('primary_window', 'secondary_window')) {
                 $window = GetAiUsageJsonProperty $extraLimit $slot
                 if (-not $window) { continue }
-                $used = ConvertTo-UsedPercent (GetAiUsageJsonProperty $window 'used_percent')
+                $used = ConvertToAiUsagePercent (GetAiUsageJsonProperty $window 'used_percent')
                 if ($null -eq $used) { continue }
                 $name = [string](GetAiUsageJsonProperty $extra 'limit_name')
                 if (-not $name) { $name = [string](GetAiUsageJsonProperty $extra 'metered_feature') }
@@ -2593,7 +2595,7 @@ public class AiUsageTls {
                 $windows.Add([pscustomobject]@{
                     Window      = ('{0} ({1})' -f (GetAiUsageWindowLabel (GetAiUsageJsonProperty $window 'limit_window_seconds')), $name)
                     UsedPercent = $used
-                    ResetAt     = ConvertTo-ResetTime (GetAiUsageJsonProperty $window 'reset_at')
+                    ResetAt     = ConvertToAiUsageEpoch (GetAiUsageJsonProperty $window 'reset_at')
                 })
             }
         }
@@ -2611,11 +2613,11 @@ public class AiUsageTls {
         $spendLimit = $null
         if ($individualLimit) {
             $spendLimit = [pscustomobject]@{
-                UsedPercent      = ConvertTo-UsedPercent (GetAiUsageJsonProperty $individualLimit 'used_percent')
-                RemainingPercent = ConvertTo-UsedPercent (GetAiUsageJsonProperty $individualLimit 'remaining_percent')
+                UsedPercent      = ConvertToAiUsagePercent (GetAiUsageJsonProperty $individualLimit 'used_percent')
+                RemainingPercent = ConvertToAiUsagePercent (GetAiUsageJsonProperty $individualLimit 'remaining_percent')
                 Limit            = [string](GetAiUsageJsonProperty $individualLimit 'limit')
                 Used             = [string](GetAiUsageJsonProperty $individualLimit 'used')
-                ResetAt          = ConvertTo-ResetTime (GetAiUsageJsonProperty $individualLimit 'reset_at')
+                ResetAt          = ConvertToAiUsageEpoch (GetAiUsageJsonProperty $individualLimit 'reset_at')
             }
         }
 
@@ -2665,21 +2667,6 @@ public class AiUsageTls {
             [object]$Payload
         )
 
-        function ConvertTo-UsedPercent([object]$Value) {
-            if ($null -eq $Value) { return $null }
-            $parsed = 0.0
-            if (-not [double]::TryParse(
-                [string]$Value,
-                [Globalization.NumberStyles]::Float,
-                [Globalization.CultureInfo]::InvariantCulture,
-                [ref]$parsed
-            ) -or $parsed -lt 0) {
-                return $null
-            }
-            # 100.0, not 100: the Int32 overload of Min would truncate the value.
-            return [Math]::Min(100.0, $parsed)
-        }
-
         function ConvertTo-ResetTime([object]$Value) {
             if ($null -eq $Value) { return $null }
             if ($Value -is [DateTimeOffset]) { return $Value }
@@ -2707,8 +2694,8 @@ public class AiUsageTls {
             # windows, so the array is used on its own and a window is never
             # reported twice.
             foreach ($entry in $limits) {
-                $used = ConvertTo-UsedPercent (GetAiUsageJsonProperty $entry 'percent')
-                if ($null -eq $used) { $used = ConvertTo-UsedPercent (GetAiUsageJsonProperty $entry 'utilization') }
+                $used = ConvertToAiUsagePercent (GetAiUsageJsonProperty $entry 'percent')
+                if ($null -eq $used) { $used = ConvertToAiUsagePercent (GetAiUsageJsonProperty $entry 'utilization') }
                 if ($null -eq $used) { continue }
                 $kind = [string](GetAiUsageJsonProperty $entry 'kind')
                 $label = switch ($kind) {
@@ -2739,8 +2726,8 @@ public class AiUsageTls {
             )) {
                 $entry = GetAiUsageJsonProperty $container $pair[0]
                 if (-not $entry) { continue }
-                $used = ConvertTo-UsedPercent (GetAiUsageJsonProperty $entry 'utilization')
-                if ($null -eq $used) { $used = ConvertTo-UsedPercent (GetAiUsageJsonProperty $entry 'used_percentage') }
+                $used = ConvertToAiUsagePercent (GetAiUsageJsonProperty $entry 'utilization')
+                if ($null -eq $used) { $used = ConvertToAiUsagePercent (GetAiUsageJsonProperty $entry 'used_percentage') }
                 if ($null -eq $used) { continue }
                 $reset = GetAiUsageJsonProperty $entry 'resets_at'
                 if ($null -eq $reset) { $reset = GetAiUsageJsonProperty $entry 'resets_at_epoch' }
@@ -2758,7 +2745,7 @@ public class AiUsageTls {
         if ($extraUsage -and (GetAiUsageJsonProperty $extraUsage 'is_enabled')) {
             # A plan without extra usage reports a limit and a utilization of
             # zero, so the block is only meaningful when the plan enabled it.
-            $extraPercent = ConvertTo-UsedPercent (GetAiUsageJsonProperty $extraUsage 'utilization')
+            $extraPercent = ConvertToAiUsagePercent (GetAiUsageJsonProperty $extraUsage 'utilization')
         }
 
         return [pscustomobject]@{
@@ -2795,46 +2782,6 @@ public class AiUsageTls {
             [object]$Payload
         )
 
-        # The console reports a used fraction, but also accepts whole percentages,
-        # so a value above 1 is a percentage rather than a fraction of one.
-        function ConvertTo-UsedPercent([object]$Value) {
-            if ($null -eq $Value) { return $null }
-            $parsed = 0.0
-            if (-not [double]::TryParse(
-                [string]$Value,
-                [Globalization.NumberStyles]::Float,
-                [Globalization.CultureInfo]::InvariantCulture,
-                [ref]$parsed
-            ) -or $parsed -lt 0) {
-                return $null
-            }
-            $percent = if ($parsed -le 1) { $parsed * 100 } else { $parsed }
-            # 100.0, not 100: the Int32 overload of Min would truncate a
-            # fractional percentage to a whole number.
-            return [Math]::Min(100.0, $percent)
-        }
-
-        # Reset deadlines arrive as epoch milliseconds, or as seconds on some
-        # responses; both are normalized to a local-time DateTimeOffset.
-        function ConvertTo-ResetTime([object]$Value) {
-            if ($null -eq $Value) { return $null }
-            $parsed = 0.0
-            if (-not [double]::TryParse(
-                [string]$Value,
-                [Globalization.NumberStyles]::Float,
-                [Globalization.CultureInfo]::InvariantCulture,
-                [ref]$parsed
-            ) -or $parsed -le 0) {
-                return $null
-            }
-            $milliseconds = if ($parsed -lt 1000000000000) { $parsed * 1000 } else { $parsed }
-            try {
-                return [DateTimeOffset]::FromUnixTimeMilliseconds([long]$milliseconds)
-            } catch {
-                return $null
-            }
-        }
-
         $successResponse = GetAiUsageJsonProperty $Payload 'successResponse'
         $responseData = GetAiUsageJsonProperty $Payload 'data'
         if ($successResponse -eq $false -or $null -eq $responseData) {
@@ -2864,21 +2811,21 @@ public class AiUsageTls {
         if ($null -ne $nestedData) { $responseData = $nestedData }
 
         $limits = New-Object System.Collections.Generic.List[object]
-        $fiveHourUsed = ConvertTo-UsedPercent (GetAiUsageJsonProperty $responseData 'per5HourPercentage')
-        $sevenDayUsed = ConvertTo-UsedPercent (GetAiUsageJsonProperty $responseData 'per1WeekPercentage')
-        $monthlyUsed = ConvertTo-UsedPercent (GetAiUsageJsonProperty $responseData 'per1MonthPercentage')
+        $fiveHourUsed = ConvertToAiUsagePercent -AllowFraction (GetAiUsageJsonProperty $responseData 'per5HourPercentage')
+        $sevenDayUsed = ConvertToAiUsagePercent -AllowFraction (GetAiUsageJsonProperty $responseData 'per1WeekPercentage')
+        $monthlyUsed = ConvertToAiUsagePercent -AllowFraction (GetAiUsageJsonProperty $responseData 'per1MonthPercentage')
         if ($null -ne $fiveHourUsed) {
             $limits.Add([pscustomobject]@{
                 Window      = '5 Hour Credits'
                 UsedPercent = $fiveHourUsed
-                ResetAt     = ConvertTo-ResetTime (GetAiUsageJsonProperty $responseData 'per5HourResetTime')
+                ResetAt     = ConvertToAiUsageEpoch (GetAiUsageJsonProperty $responseData 'per5HourResetTime')
             })
         }
         if ($null -ne $sevenDayUsed) {
             $limits.Add([pscustomobject]@{
                 Window      = '7 Day Credits'
                 UsedPercent = $sevenDayUsed
-                ResetAt     = ConvertTo-ResetTime (GetAiUsageJsonProperty $responseData 'per1WeekResetTime')
+                ResetAt     = ConvertToAiUsageEpoch (GetAiUsageJsonProperty $responseData 'per1WeekResetTime')
             })
         }
         # Monthly-only plans report just this bucket. The console never states the
@@ -2887,7 +2834,7 @@ public class AiUsageTls {
             $limits.Add([pscustomobject]@{
                 Window      = 'Monthly Credits'
                 UsedPercent = $monthlyUsed
-                ResetAt     = ConvertTo-ResetTime (GetAiUsageJsonProperty $responseData 'per1MonthResetTime')
+                ResetAt     = ConvertToAiUsageEpoch (GetAiUsageJsonProperty $responseData 'per1MonthResetTime')
             })
         }
         if ($limits.Count -eq 0) {

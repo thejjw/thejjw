@@ -10,7 +10,7 @@ Describe 'ConvertFromQwenCloudUsagePayload' {
         )
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-        foreach ($name in @('GetAiUsageJsonProperty', 'ConvertFromQwenCloudUsagePayload')) {
+        foreach ($name in @('GetAiUsageJsonProperty', 'ConvertToAiUsagePercent', 'ConvertToAiUsageEpoch', 'ConvertFromQwenCloudUsagePayload')) {
             $functionAst = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and

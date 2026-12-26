@@ -10,7 +10,7 @@ Describe 'ConvertFromClaudeUsagePayload' {
         )
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-        foreach ($name in @('GetAiUsageJsonProperty', 'ConvertFromClaudeUsagePayload')) {
+        foreach ($name in @('GetAiUsageJsonProperty', 'ConvertToAiUsagePercent', 'ConvertFromClaudeUsagePayload')) {
             $functionAst = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and

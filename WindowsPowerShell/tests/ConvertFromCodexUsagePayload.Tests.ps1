@@ -10,7 +10,7 @@ Describe 'ConvertFromCodexUsagePayload' {
         )
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-        foreach ($name in @('GetAiUsageJsonProperty', 'GetAiUsageWindowLabel', 'ConvertFromCodexUsagePayload')) {
+        foreach ($name in @('GetAiUsageJsonProperty', 'ConvertToAiUsagePercent', 'ConvertToAiUsageEpoch', 'GetAiUsageWindowLabel', 'ConvertFromCodexUsagePayload')) {
             $functionAst = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
