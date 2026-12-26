@@ -91,6 +91,27 @@ Describe 'Get-QwenUsage' {
         $Error.Clear()
     }
 
+    It 'distinguishes remaining quota thresholds from usage thresholds' {
+        $windows = foreach ($percent in 70, 75, 91, 95, 100) {
+            [pscustomobject]@{ Window = 'Test'; UsedPercent = $percent; ResetAt = $null }
+        }
+
+        $remaining = $_ProfileHelpers.GetAiUsageSummary($windows, 25, 5, 2, 'Remaining')
+        $used = $_ProfileHelpers.GetAiUsageSummary($windows, 70, 91, 2, 'Used')
+
+        ($remaining.Rows.Status -join ',') | Should -Be 'OK,LOW,LOW,CRITICAL,EXHAUSTED'
+        ($used.Rows.Status -join ',') | Should -Be 'LOW,LOW,CRITICAL,CRITICAL,EXHAUSTED'
+    }
+
+    It 'reports an imminent reset before the warning for that window' {
+        $window = [pscustomobject]@{ Window = 'Test'; UsedPercent = 95; ResetAt = [DateTimeOffset]::Now.AddHours(1) }
+        $summary = $_ProfileHelpers.GetAiUsageSummary(@($window), 25, 5, 2, 'Remaining')
+
+        $summary.Concerns.Count | Should -Be 2
+        $summary.Concerns[0] | Should -Match '^\[INFO\] Test: resets in '
+        $summary.Concerns[1] | Should -Match '^\[CRITICAL\] Test: '
+    }
+
     It 'uses a stored Cookie without prompting or writing credentials' {
         $script:storedCookie = 'stored=console-cookie'
         $query = {

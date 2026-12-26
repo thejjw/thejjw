@@ -2502,6 +2502,59 @@ public class AiUsageTls {
         [Net.ServicePointManager]::ServerCertificateValidationCallback = $Session.PreviousCertificateCheck
     }
 
+    # Build display rows and ordered warnings. Qwen thresholds measure remaining quota.
+    function GetAiUsageSummary {
+        param($Windows, $LowPercent, $CriticalPercent, $ResetWarnHours,
+            [ValidateSet('Used', 'Remaining')][string]$ThresholdBasis)
+
+        $rows = New-Object System.Collections.Generic.List[object]
+        $concerns = New-Object System.Collections.Generic.List[string]
+        $now = [DateTimeOffset]::Now
+        foreach ($limit in @($Windows)) {
+            $usedPercent = [Math]::Max(0.0, [Math]::Min(100.0, [double]$limit.UsedPercent))
+            $remainingPercent = 100 - $usedPercent
+            $status = if ($usedPercent -ge 100) {
+                'EXHAUSTED'
+            } elseif ($ThresholdBasis -eq 'Remaining') {
+                if ($remainingPercent -le $CriticalPercent) { 'CRITICAL' }
+                elseif ($remainingPercent -le $LowPercent) { 'LOW' }
+                else { 'OK' }
+            } elseif ($usedPercent -ge $CriticalPercent) {
+                'CRITICAL'
+            } elseif ($usedPercent -ge $LowPercent) {
+                'LOW'
+            } else {
+                'OK'
+            }
+
+            $resetText = 'n/a'
+            if ($limit.ResetAt -is [DateTimeOffset]) {
+                $resetLocal = $limit.ResetAt.ToLocalTime()
+                $delta = $resetLocal - $now
+                if ($delta.TotalSeconds -gt 0) {
+                    $resetText = '{0} ({1} from now)' -f $resetLocal.ToString('yyyy-MM-dd HH:mm'), (FormatDuration $delta)
+                    if ($delta.TotalHours -le $ResetWarnHours) {
+                        $concerns.Add(('[INFO] {0}: resets in {1}' -f $limit.Window, (FormatDuration $delta)))
+                    }
+                } else {
+                    $resetText = '{0} (reset due)' -f $resetLocal.ToString('yyyy-MM-dd HH:mm')
+                }
+            }
+
+            $rows.Add([pscustomobject]@{
+                Window    = $limit.Window
+                Used      = '{0:N1}%' -f $usedPercent
+                Remaining = '{0:N1}%' -f $remainingPercent
+                Status    = $status
+                Reset     = $resetText
+            })
+            if ($status -ne 'OK') {
+                $concerns.Add(('[{0}] {1}: {2:N1}% remaining' -f $status, $limit.Window, $remainingPercent))
+            }
+        }
+        return [pscustomobject]@{ Rows = $rows; Concerns = $concerns }
+    }
+
     function ConvertToAiUsagePercent([object]$Value, [switch]$AllowFraction) {
         if ($null -eq $Value) { return $null }
         $parsed = 0.0
@@ -3059,6 +3112,7 @@ public class AiUsageTls {
         'GetAiUsageJsonProperty',
         'GetAiUsageJwtClaims',
         'GetAiUsageWindowLabel',
+        'GetAiUsageSummary',
         'NewAiUsageHttpSession',
         'CloseAiUsageHttpSession',
         'ConvertFromCodexUsagePayload',
@@ -21952,48 +22006,9 @@ function Get-QwenUsage {
     else      { Write-Host '  (suppressed; stored in $Global:qwenLastQuery. Use -All to display inline.)' -ForegroundColor DarkGray }
 
     $_ProfileHelpers.WriteSection('Quota summary (QwenCloud Token Plan)')
-    $rows = New-Object System.Collections.Generic.List[object]
-    $concerns = New-Object System.Collections.Generic.List[string]
-    $now = [DateTimeOffset]::Now
-    foreach ($limit in @($query.Limits)) {
-        $usedPercent = [Math]::Max(0.0, [Math]::Min(100.0, [double]$limit.UsedPercent))
-        $remainingPercent = 100 - $usedPercent
-        $status = if ($usedPercent -ge 100) {
-            'EXHAUSTED'
-        } elseif ($remainingPercent -le $CriticalPercent) {
-            'CRITICAL'
-        } elseif ($remainingPercent -le $LowPercent) {
-            'LOW'
-        } else {
-            'OK'
-        }
-
-        $resetText = 'n/a'
-        if ($limit.ResetAt -is [DateTimeOffset]) {
-            $resetLocal = $limit.ResetAt.ToLocalTime()
-            $delta = $resetLocal - $now
-            if ($delta.TotalSeconds -gt 0) {
-                $resetText = '{0} ({1} from now)' -f $resetLocal.ToString('yyyy-MM-dd HH:mm'), ($_ProfileHelpers.FormatDuration($delta))
-                if ($delta.TotalHours -le $ResetWarnHours) {
-                    $concerns.Add(('[INFO] {0}: resets in {1}' -f $limit.Window, ($_ProfileHelpers.FormatDuration($delta))))
-                }
-            } else {
-                $resetText = '{0} (reset due)' -f $resetLocal.ToString('yyyy-MM-dd HH:mm')
-            }
-        }
-
-        $rows.Add([pscustomobject]@{
-            Window    = $limit.Window
-            Used      = '{0:N1}%' -f $usedPercent
-            Remaining = '{0:N1}%' -f $remainingPercent
-            Status    = $status
-            Reset     = $resetText
-        })
-        if ($status -ne 'OK') {
-            $concerns.Add(('[{0}] {1}: {2:N1}% remaining' -f $status, $limit.Window, $remainingPercent))
-        }
-    }
-    $rows | Format-Table -AutoSize -Wrap | Out-Host
+    $summary = $_ProfileHelpers.GetAiUsageSummary($query.Limits, $LowPercent, $CriticalPercent, $ResetWarnHours, 'Remaining')
+    $concerns = $summary.Concerns
+    $summary.Rows | Format-Table -AutoSize -Wrap | Out-Host
 
     $_ProfileHelpers.WriteSection('Concerns (QwenCloud Token Plan)')
     if ($concerns.Count -eq 0) {
@@ -22746,48 +22761,9 @@ function Get-CodexUsage {
     if ($query.Plan) {
         Write-Host ("  Plan: {0}" -f $query.Plan) -ForegroundColor DarkGray
     }
-    $rows = New-Object System.Collections.Generic.List[object]
-    $concerns = New-Object System.Collections.Generic.List[string]
-    $now = [DateTimeOffset]::Now
-    foreach ($limit in @($query.Windows)) {
-        $usedPercent = [Math]::Max(0.0, [Math]::Min(100.0, [double]$limit.UsedPercent))
-        $remainingPercent = 100 - $usedPercent
-        $status = if ($usedPercent -ge 100) {
-            'EXHAUSTED'
-        } elseif ($usedPercent -ge $CriticalPercent) {
-            'CRITICAL'
-        } elseif ($usedPercent -ge $LowPercent) {
-            'LOW'
-        } else {
-            'OK'
-        }
-
-        $resetText = 'n/a'
-        if ($limit.ResetAt -is [DateTimeOffset]) {
-            $resetLocal = $limit.ResetAt.ToLocalTime()
-            $delta = $resetLocal - $now
-            if ($delta.TotalSeconds -gt 0) {
-                $resetText = '{0} ({1} from now)' -f $resetLocal.ToString('yyyy-MM-dd HH:mm'), ($_ProfileHelpers.FormatDuration($delta))
-                if ($delta.TotalHours -le $ResetWarnHours) {
-                    $concerns.Add(('[INFO] {0}: resets in {1}' -f $limit.Window, ($_ProfileHelpers.FormatDuration($delta))))
-                }
-            } else {
-                $resetText = '{0} (reset due)' -f $resetLocal.ToString('yyyy-MM-dd HH:mm')
-            }
-        }
-
-        $rows.Add([pscustomobject]@{
-            Window    = $limit.Window
-            Used      = '{0:N1}%' -f $usedPercent
-            Remaining = '{0:N1}%' -f $remainingPercent
-            Status    = $status
-            Reset     = $resetText
-        })
-        if ($status -ne 'OK') {
-            $concerns.Add(('[{0}] {1}: {2:N1}% remaining' -f $status, $limit.Window, $remainingPercent))
-        }
-    }
-    $rows | Format-Table -AutoSize -Wrap | Out-Host
+    $summary = $_ProfileHelpers.GetAiUsageSummary($query.Windows, $LowPercent, $CriticalPercent, $ResetWarnHours, 'Used')
+    $concerns = $summary.Concerns
+    $summary.Rows | Format-Table -AutoSize -Wrap | Out-Host
 
     if ($query.Balance) {
         Write-Host ("  Credit balance: {0}" -f $query.Balance) -ForegroundColor DarkGray
@@ -23037,48 +23013,9 @@ function Get-ClaudeUsage {
     if ($plan) {
         Write-Host ("  Plan: {0}" -f $plan) -ForegroundColor DarkGray
     }
-    $rows = New-Object System.Collections.Generic.List[object]
-    $concerns = New-Object System.Collections.Generic.List[string]
-    $now = [DateTimeOffset]::Now
-    foreach ($limit in @($query.Windows)) {
-        $usedPercent = [Math]::Max(0.0, [Math]::Min(100.0, [double]$limit.UsedPercent))
-        $remainingPercent = 100 - $usedPercent
-        $status = if ($usedPercent -ge 100) {
-            'EXHAUSTED'
-        } elseif ($usedPercent -ge $CriticalPercent) {
-            'CRITICAL'
-        } elseif ($usedPercent -ge $LowPercent) {
-            'LOW'
-        } else {
-            'OK'
-        }
-
-        $resetText = 'n/a'
-        if ($limit.ResetAt -is [DateTimeOffset]) {
-            $resetLocal = $limit.ResetAt.ToLocalTime()
-            $delta = $resetLocal - $now
-            if ($delta.TotalSeconds -gt 0) {
-                $resetText = '{0} ({1} from now)' -f $resetLocal.ToString('yyyy-MM-dd HH:mm'), ($_ProfileHelpers.FormatDuration($delta))
-                if ($delta.TotalHours -le $ResetWarnHours) {
-                    $concerns.Add(('[INFO] {0}: resets in {1}' -f $limit.Window, ($_ProfileHelpers.FormatDuration($delta))))
-                }
-            } else {
-                $resetText = '{0} (reset due)' -f $resetLocal.ToString('yyyy-MM-dd HH:mm')
-            }
-        }
-
-        $rows.Add([pscustomobject]@{
-            Window    = $limit.Window
-            Used      = '{0:N1}%' -f $usedPercent
-            Remaining = '{0:N1}%' -f $remainingPercent
-            Status    = $status
-            Reset     = $resetText
-        })
-        if ($status -ne 'OK') {
-            $concerns.Add(('[{0}] {1}: {2:N1}% remaining' -f $status, $limit.Window, $remainingPercent))
-        }
-    }
-    $rows | Format-Table -AutoSize -Wrap | Out-Host
+    $summary = $_ProfileHelpers.GetAiUsageSummary($query.Windows, $LowPercent, $CriticalPercent, $ResetWarnHours, 'Used')
+    $concerns = $summary.Concerns
+    $summary.Rows | Format-Table -AutoSize -Wrap | Out-Host
 
     if ($null -ne $query.ExtraPercent) {
         Write-Host ("  Extra usage: {0:N1}% of the monthly allowance" -f $query.ExtraPercent) -ForegroundColor DarkGray
