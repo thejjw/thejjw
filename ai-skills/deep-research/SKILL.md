@@ -37,19 +37,7 @@ Follow these phases in order. Do not skip phases.
 
 Note today's date and use it for all recency judgments.
 
-If the request is underspecified -- broad topic, no constraints, ambiguous scope, unclear acronyms -- ask up to 2-3 concise clarifying questions before proceeding, as a bullet or numbered list. Examples:
-
-| Too vague | Narrowed |
-|---|---|
-| "what car to buy" | budget, use-case, region, must-haves |
-| "compare frameworks" | language, project type, team size, priorities |
-| "is X safe?" | for what use, threat model, compliance needs |
-
-Rules for clarifying:
-
-- Never ask for information the user already provided.
-- If you already asked a clarifying question in this conversation, ask another only if absolutely necessary.
-- Once the scope is clear enough to produce actionable findings, stop asking and proceed.
+If the scope is unclear, use [clarification examples](references/clarification.md) to ask up to three focused questions. Proceed as soon as the brief is actionable.
 
 Then write a **research brief** and show it to the user. The brief:
 
@@ -84,26 +72,9 @@ Use whatever web search and page-fetch tools the harness provides (built-in sear
 
 After every search, reflect in one line: what was found, what is missing, is there enough.
 
-**If the harness supports subagents / parallel agents:** delegate one subagent per thread in capacity-bounded waves. Launch only as many agents as the harness currently permits, wait for that wave to finish, then launch the next wave until every thread is complete. If capacity is zero, or a launch is rejected, research each affected thread sequentially in the parent context using the same search budget and return format; retrying later is optional, but no thread may be skipped or dropped. Each subagent prompt must be fully standalone -- subagents cannot see this conversation or each other's work, so include the research brief, the thread scope, the search budget, and the return format below. Write out full names; no unexplained acronyms.
+When delegation is available and permitted, follow [parallel research](references/parallel-research.md). Research any remaining threads sequentially within the same budgets. Complete every thread.
 
-```text
-## <Thread title>
-
-### Findings
-- <finding, with inline source URLs>
-
-### Evidence
-- Claim: ...
-  Source: <URL> (<publication date>)
-  Quote/Data: "..."
-
-### Gaps
-- <what could not be found, and any contradictions>
-```
-
-Subagents only research and return text; they must not write files.
-
-**If the harness has no subagents, or for any thread handled by the parent fallback:** research the threads sequentially in your own context. After finishing each thread, write a compact thread-notes block in the same format above before starting the next thread. Preserve facts and quotes verbatim -- do not paraphrase them away -- and keep every source URL. These notes are a compression buffer so each new thread starts with a clean working set.
+For each thread, record findings with inline URLs, supporting evidence with publication dates and exact data or short quotations, contradictions, and gaps. Preserve these notes before moving on.
 
 Either way, fetch and read the most promising pages in full (aim for 5-10 pages across all threads). Prioritize official or authoritative sources, detailed technical articles, and primary data over summaries.
 
