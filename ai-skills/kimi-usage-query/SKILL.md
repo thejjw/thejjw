@@ -11,44 +11,21 @@ Query Kimi Code membership usage from the managed-usage endpoint used by the ope
 
 Read `KIMI_CODE_PLAN_API_KEY` from the environment. On the personal Windows setup, `Load-AiApiKeysFromCS` normally loads it from Windows Credential Manager. Never print the key.
 
-Send `GET https://api.kimi.com/coding/v1/usages` with the default base URL. Honor `KIMI_CODE_BASE_URL` when set, trim trailing slashes, and append `/usages`.
+The default base is `https://api.kimi.com/coding/v1`. Both scripts honor
+`KIMI_CODE_BASE_URL` only on `https://api.kimi.com` with a simple path,
+remove trailing slashes, then append `/usages`. A different origin, port,
+query or fragment is rejected before sending the bearer token.
 
-- `Accept: application/json`
-- `Authorization: Bearer <KIMI_CODE_PLAN_API_KEY>`
+## Run the query
 
-### PowerShell
+Resolve these paths from the installed skill directory. Run one command only.
 
-```powershell
-if ([string]::IsNullOrWhiteSpace($env:KIMI_CODE_PLAN_API_KEY)) {
-    throw 'KIMI_CODE_PLAN_API_KEY is not set.'
-}
+- Windows PowerShell: `& .\scripts\Get-Usage.ps1`
+- Linux or macOS (Bash, curl 7.76+): `bash scripts/get-usage.sh`
 
-$headers = @{
-    Accept        = 'application/json'
-    Authorization = "Bearer $env:KIMI_CODE_PLAN_API_KEY"
-}
-
-$request = @{
-    Uri         = 'https://api.kimi.com/coding/v1/usages'
-    Headers     = $headers
-    Method      = 'Get'
-    ErrorAction = 'Stop'
-}
-Invoke-RestMethod @request
-```
-
-### Bash, Git Bash, or WSL
-
-```bash
-: "${KIMI_CODE_PLAN_API_KEY:?KIMI_CODE_PLAN_API_KEY is not set}"
-
-curl --fail-with-body --silent --show-error \
-  'https://api.kimi.com/coding/v1/usages' \
-  -H 'Accept: application/json' \
-  -H "Authorization: Bearer $KIMI_CODE_PLAN_API_KEY"
-```
-
-Pipe the response to `jq` when available. Report a concise summary rather than dumping identifying account data.
+Never print credentials or include raw account data in the answer. Check the
+exit status and JSON before summarizing. Report HTTP errors, provider errors
+and unexpected fields as unavailable data. Never infer zero from missing values.
 
 ## Response handling
 

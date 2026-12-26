@@ -28,26 +28,16 @@ Use the returned **CNY** and **USD** balances to estimate how much deepseek-flas
 - `Content-Type: application/json`
 - `Authorization: Bearer <your-api-key>`
 
-## Calling the API
+## Run the query
 
-### Bash / Git Bash / WSL
-```bash
-curl -s 'https://api.deepseek.com/user/balance' \
-  -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $DEEPSEEK_API_KEY"
-```
+Resolve these paths from the installed skill directory. Run one command only.
 
-### PowerShell
-```powershell
-$headers = @{
-    'Content-Type' = 'application/json'
-    'Authorization' = "Bearer $env:DEEPSEEK_API_KEY"
-}
-Invoke-RestMethod -Uri 'https://api.deepseek.com/user/balance' -Headers $headers
-```
+- Windows PowerShell: `& .\scripts\Get-Usage.ps1`
+- Linux or macOS (Bash, curl 7.76+): `bash scripts/get-usage.sh`
 
-> Note: On Windows, `$env:DEEPSEEK_API_KEY` may not expand inside `curl` arguments - use `$DEEPSEEK_API_KEY` with bash-style curl, or use `Invoke-RestMethod` for PowerShell.
-> Note: pipe to `jq` if available for formatted output.
+Never print credentials or include raw account data in the answer. Check the
+exit status and JSON before summarizing. Report HTTP errors, provider errors
+and unexpected fields as unavailable data. Never infer zero from missing values.
 
 ## Response
 
@@ -68,23 +58,9 @@ Use the balance values to estimate rough token and tool-request budgets with:
 `estimated_tokens = balance / price_per_1M_tokens * 1,000,000`
 `estimated_requests = balance / price_per_1K_requests * 1,000`
 
-For current planning, use the matching currency for the estimate (off-peak baseline; peak hours double these rates):
-
-- deepseek-flash (Off-Peak)
-  - 1M input tokens, cache hit: `0.003 USD` or `0.02 CNY`
-  - 1M input tokens, cache miss: `0.15 USD` or `1.00 CNY`
-  - 1M output tokens: `0.60 USD` or `4.00 CNY`
-- deepseek-v4-pro (Off-Peak)
-  - 1M input tokens, cache hit: `0.022 USD` or `0.15 CNY`
-  - 1M input tokens, cache miss: `0.66 USD` or `4.50 CNY`
-  - 1M output tokens: `1.98 USD` or `13.50 CNY`
-- Auxiliary Tools (Web Search & Fetch APIs)
-  - 1,000 successful requests: `0.75 USD` or `5.00 CNY`
-
-Peak hours (2x rates): Monday to Friday 01:00-04:00 and 06:00-10:00 UTC (09:00-12:00 and 14:00-18:00 Beijing Time). Weekends and all other hours bill at off-peak rates.
-> Per DeepSeek's September 2026 announcement, V4 Pro API service continues after September 14, 2026 with the billing method unchanged (its own rates, no Flash routing).
-> These estimates are approximate. Actual spend depends on cache-hit ratio, prompt size, output length, and model mix. If both USD and CNY balances are returned, compute both separately and report the more conservative remaining budget when needed.
-
-## Note
-
-The document can be updated via https://api-docs.deepseek.com/api/get-user-balance and https://api-docs.deepseek.com/quick_start/pricing for API usage and model/pricing information.
+Check the [current provider pricing](https://api-docs.deepseek.com/quick_start/pricing)
+before estimating. Match the currency, model and time window. State the rate,
+date checked and any cache-hit or input/output mix assumptions. Each scenario
+uses the same balance, so do not add the estimates together. Report currencies
+separately. If pricing is unavailable, report only the
+[balance](https://api-docs.deepseek.com/api/get-user-balance).

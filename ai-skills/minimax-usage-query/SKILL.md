@@ -26,27 +26,19 @@ Query **token usage** and **remaining quota** from MiniMax platform. Returns JSO
 - `Content-Type: application/json`
 - `Authorization: Bearer <your-api-key>`
 
-## Calling the API
+## Run the query
 
-### Bash / Git Bash / WSL
-```bash
-curl -s 'https://www.minimax.io/v1/token_plan/remains' \
-  -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $MINIMAX_CODE_API_KEY"
-```
+Resolve these paths from the installed skill directory. Run one command only.
 
-### PowerShell
-```powershell
-$headers = @{
-    'Content-Type' = 'application/json'
-    'Authorization' = "Bearer $env:MINIMAX_CODE_API_KEY"
-}
-Invoke-RestMethod -Uri 'https://www.minimax.io/v1/token_plan/remains' -Headers $headers
-```
+- Windows PowerShell: `& .\scripts\Get-Usage.ps1`
+- Linux or macOS (Bash, curl 7.76+): `bash scripts/get-usage.sh`
 
-> Note: On Windows, `$env:MINIMAX_CODE_API_KEY` may not expand inside `curl` arguments — use `$MINIMAX_CODE_API_KEY` with bash-style curl, or use `Invoke-RestMethod` for PowerShell.
-> Note: pipe to `jq` if available for formatted output
+Never print credentials or include raw account data in the answer. Check the
+exit status and JSON before summarizing. Report HTTP errors, provider errors
+and unexpected fields as unavailable data. Never infer zero from missing values.
 
 ## Response
 
 JSON with `model_remains` array containing usage/allowance for each model over both current interval and weekly periods.
+
+If `base_resp.status_code` is nonzero, report the provider error.
