@@ -10820,20 +10820,46 @@ function Install-PowerShellEditorServices {
     $adapter = Join-Path $root 'omp-stdio.ps1'
     $legacy = Join-Path $root 'omp-stdio.cjs'
     $current = $servers.PSObject.Properties['powershell']
-    $migrate = $current -and @($current.Value.args)[0] -eq $legacy
-    if ($current -and -not $migrate -and $current.Value.args -notcontains $adapter) {
-        Write-Warning "omp: preserving the custom powershell server in $file."
-        return
+    $hostExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $flags = @('-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File')
+    $migrate = $false
+    if ($current) {
+        # Match the full generated command, allowing only the bundle version to vary.
+        $old = $current.Value
+        $previous = [string]@($old.args)[-1]
+        $migrate = @($old.args)[0] -eq $legacy
+        if ($migrate) {
+            $expected = @($legacy, $hostExe) + $flags + @(
+                "$previous\$entry", '-Stdio', '-LanguageServiceOnly', '-HostName', 'OMP',
+                '-HostProfileId', 'OMP', '-HostVersion', '1.0.0', '-BundledModulesPath', $previous
+            )
+            $owned = [IO.Path]::GetFileName($old.command) -eq 'node.exe'
+        }
+        else {
+            $expected = $flags + @($adapter, '-Bundle', $previous)
+            $owned = $old.command -eq $hostExe
+        }
+        if (-not $owned -or $previous -notmatch ('^' + [regex]::Escape($root) + '\\\d+\.\d+\.\d+$') -or
+            ($old.args -join "`0") -ne ($expected -join "`0")) {
+            Write-Warning "omp: preserving the custom powershell server in $file."
+            return
+        }
+    }
+    else {
+        # lsp.json takes precedence over all five sibling files. Check for the
+        # server name conservatively without requiring a YAML parser.
+        foreach ($name in '.lsp.json', 'lsp.yaml', '.lsp.yaml', 'lsp.yml', '.lsp.yml') {
+            $other = Join-Path $configDir $name
+            if ([IO.File]::Exists($other) -and [IO.File]::ReadAllText($other) -match '(?i)\bpowershell\b') {
+                Write-Warning "omp: found PowerShell settings in $other; skipping automatic registration."
+                return
+            }
+        }
     }
     if (-not $PSCmdlet.ShouldProcess($file, "Install PowerShell Editor Services $version and register with omp")) { return }
-
-    $hostExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $server = [ordered]@{
         command = $hostExe
-        args = @(
-            '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-            '-File', $adapter, '-Bundle', $bundle
-        )
+        args = $flags + @($adapter, '-Bundle', $bundle)
         fileTypes = @('.ps1', '.psm1', '.psd1')
         languageId = 'powershell'
         # Projects can live below the directory where omp was started.
@@ -10856,6 +10882,12 @@ function Install-PowerShellEditorServices {
             Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
             [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpacked)
             if (-not [IO.File]::Exists((Join-Path $unpacked $entry))) { throw "Missing $entry in release." }
+            # Preserve an incomplete installation, including any user files.
+            if ([IO.Directory]::Exists($bundle) -and -not [IO.File]::Exists((Join-Path $bundle $entry))) {
+                $saved = "$bundle.incomplete-$([IO.Path]::GetRandomFileName())"
+                [IO.Directory]::Move($bundle, $saved)
+                Write-Warning "Preserved incomplete PowerShell Editor Services installation at $saved."
+            }
             [IO.Directory]::Move($unpacked, $bundle)
         }
         finally { [IO.Directory]::Delete($stage, $true) }
@@ -10869,37 +10901,51 @@ param([Parameter(Mandatory)][string]$Bundle)
 $ErrorActionPreference = 'Stop'
 $entry = Join-Path $Bundle 'PowerShellEditorServices\Start-EditorServices.ps1'
 $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'powershell.exe'))
-$start.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$entry`" -Stdio -LanguageServiceOnly -HostName OMP -HostProfileId OMP -HostVersion 1.0.0 -BundledModulesPath `"$Bundle`""
+$session = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName() + '.json')
+$start.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$entry`" -Stdio -LanguageServiceOnly -HostName OMP -HostProfileId OMP -HostVersion 1.0.0 -BundledModulesPath `"$Bundle`" -SessionDetailsPath `"$session`" -LogLevel Error"
 $start.UseShellExecute = $false
 $start.RedirectStandardInput = $true
 
 # Use bytes throughout: PowerShell pipelines transcode text and append newlines.
-$reader = [IO.BinaryReader]::new([IO.BufferedStream]::new([Console]::OpenStandardInput()))
+$reader = [IO.BufferedStream]::new([Console]::OpenStandardInput())
 $utf8 = [Text.UTF8Encoding]::new($false)
+# Framework creates a StreamWriter before we can access BaseStream. Prevent
+# its preamble on UTF-8 consoles without changing the console code page.
+if ([Console]::InputEncoding.GetPreamble().Length) {
+    [Console]::InputEncoding = $utf8
+}
 $server = [Diagnostics.Process]::Start($start)
 try {
     $pipe = $server.StandardInput.BaseStream
-    # OMP may keep stdin open after a server crash. Report the child's exit
-    # instead of blocking indefinitely waiting for the next request.
-    $first = [byte[]]::new(1)
+    # OMP may keep stdin open after a crash, even partway through a frame.
+    $byte = [byte[]]::new(1)
+    $header = [Text.StringBuilder]::new()
+    $buffer = $byte
+    $offset = 0
     while ($true) {
-        $pending = $reader.BaseStream.ReadAsync($first, 0, 1)
+        $pending = $reader.ReadAsync($buffer, $offset, $buffer.Length - $offset)
         while (-not $pending.Wait(250)) {
             if ($server.HasExited) { exit $server.ExitCode }
         }
-        if (-not $pending.Result) { break }
-        # Content-Length is mandatory; the header can also include Content-Type.
-        $header = [Text.StringBuilder]::new()
-        $null = $header.Append([char]$first[0])
-        while ($true) {
-            $byte = $reader.ReadByte()
-            $null = $header.Append([char]$byte)
-            if ($byte -eq 10 -and $header.ToString().EndsWith("`r`n`r`n")) { break }
+        if (-not $pending.Result) {
+            if ($header.Length) { throw 'Truncated LSP message.' }
+            break
         }
-        if ($header.ToString() -notmatch '(?im)^Content-Length:\s*(\d+)') { throw 'Missing LSP Content-Length.' }
-        $length = [int]$Matches[1]
-        $body = $reader.ReadBytes($length)
-        if ($body.Length -ne $length) { throw 'Truncated LSP message.' }
+        if ([object]::ReferenceEquals($buffer, $byte)) {
+            $null = $header.Append([char]$byte[0])
+            if ($byte[0] -ne 10 -or -not $header.ToString().EndsWith("`r`n`r`n")) { continue }
+            if ($header.ToString() -notmatch '(?im)^Content-Length:\s*(\d+)' -or [int]$Matches[1] -lt 1) {
+                throw 'Invalid LSP Content-Length.'
+            }
+            $buffer = [byte[]]::new([int]$Matches[1])
+            continue
+        }
+        $offset += $pending.Result
+        if ($offset -lt $buffer.Length) { continue }
+        $body = $buffer
+        $buffer = $byte
+        $offset = 0
+        $null = $header.Clear()
 
         $text = $utf8.GetString($body)
         if ($text.Contains('textDocument/didChange') -and $text.Contains('\r\n')) {
@@ -10929,10 +10975,22 @@ try {
     exit $server.ExitCode
 }
 finally {
-    if (-not $server.HasExited) { $server.Kill() }
-    $server.Dispose()
-    # Disposing a buffered stream can block on the in-flight console read.
-    if (-not $pending -or $pending.IsCompleted) { $reader.Dispose() }
+    try {
+        if (-not $server.HasExited) {
+            $server.Kill()
+            $server.WaitForExit()
+        }
+    }
+    catch [InvalidOperationException], [ComponentModel.Win32Exception] {
+        # Ignore only a concurrent exit between HasExited and Kill.
+        if (-not $server.HasExited) { throw }
+    }
+    finally {
+        $server.Dispose()
+        [IO.File]::Delete($session)
+        # Disposing a buffered stream can block on the in-flight console read.
+        if (-not $pending -or $pending.IsCompleted) { $reader.Dispose() }
+    }
 }
 '@
     if (-not [IO.File]::Exists($adapter) -or [IO.File]::ReadAllText($adapter) -cne $bridge) {

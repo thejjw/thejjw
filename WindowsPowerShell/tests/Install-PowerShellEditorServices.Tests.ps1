@@ -50,6 +50,26 @@ Describe 'PowerShell Editor Services for omp' {
         Should -Invoke Invoke-WebRequest -Times 0 -Exactly
     }
 
+    It 'leaves PowerShell registration in <_> effective' -ForEach @('.lsp.json','lsp.yaml','.lsp.yaml','lsp.yml','.lsp.yml') {
+        $sibling = Join-Path $dir $_
+        [IO.File]::WriteAllText($sibling, '{"servers":{"powershell":{"command":"mine.exe"}}}')
+        Install-PowerShellEditorServices @options -WarningAction SilentlyContinue
+        Test-Path -LiteralPath $config | Should -BeFalse
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+    }
+
+    It 'preserves a custom <Command> invocation of a managed adapter' -ForEach @(
+        @{ Command = 'wrapper.exe'; Adapter = 'omp-stdio.ps1' }
+        @{ Command = 'node.exe'; Adapter = 'omp-stdio.cjs' }
+    ) {
+        $custom = @{ command = $Command; args = @((Join-Path $install $Adapter), '-MyExtra', '1') }
+        $json = ConvertTo-Json @{ servers = @{ powershell = $custom } } -Depth 10
+        [IO.File]::WriteAllText($config, $json)
+        Install-PowerShellEditorServices @options -WarningAction SilentlyContinue
+        [IO.File]::ReadAllText($config) | Should -BeExactly $json
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+    }
+
     It 'merges <Shape> settings without changing other servers or rewriting on rerun' -ForEach @(
         @{ Shape = 'flat'; Json = '{"other":{"args":["one"]},"idleTimeoutMs":42}' }
         @{ Shape = 'wrapped'; Json = '{"servers":{"other":{"args":["one"]}},"idleTimeoutMs":42}' }
@@ -75,10 +95,21 @@ Describe 'PowerShell Editor Services for omp' {
     It 'migrates a Node registration and forwards Unicode frames with only full changes normalized' {
         $entry = Join-Path $install '4.7.0\PowerShellEditorServices\Start-EditorServices.ps1'
         $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($entry))
-        [IO.File]::WriteAllText($entry, '[Console]::OpenStandardInput().CopyTo([Console]::OpenStandardOutput())')
+        [IO.File]::WriteAllText($entry, @'
+param($SessionDetailsPath)
+if (-not $SessionDetailsPath) { exit 42 }
+[IO.File]::WriteAllText($SessionDetailsPath, '{}')
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'session-path'), $SessionDetailsPath)
+[Console]::OpenStandardInput().CopyTo([Console]::OpenStandardOutput())
+'@)
         $legacy = Join-Path $install 'omp-stdio.cjs'
         [IO.File]::WriteAllText($legacy, '// locally modified')
-        $old = @{ command = 'node.exe'; args = @($legacy, 'powershell.exe'); warmupTimeoutMs = 45000 }
+        $old = @{ command = 'node.exe'; warmupTimeoutMs = 45000; args = @(
+            $legacy, "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe",
+            '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+            '-File', $entry, '-Stdio', '-LanguageServiceOnly', '-HostName', 'OMP',
+            '-HostProfileId', 'OMP', '-HostVersion', '1.0.0', '-BundledModulesPath', (Join-Path $install '4.7.0')
+        ) }
         [IO.File]::WriteAllText($config, (ConvertTo-Json @{ servers = @{ powershell = $old } } -Depth 10))
         Install-PowerShellEditorServices @options
         $server = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($config))).servers.powershell
@@ -105,6 +136,8 @@ Describe 'PowerShell Editor Services for omp' {
             $process.StandardInput.Close()
             $process.WaitForExit(10000) | Should -BeTrue
             $process.ExitCode | Should -Be 0
+            $session = [IO.File]::ReadAllText((Join-Path ([IO.Path]::GetDirectoryName($entry)) 'session-path'))
+            [IO.File]::Exists($session) | Should -BeFalse
             $read.Result | Should -BeExactly "Content-Length: $([Text.Encoding]::UTF8.GetByteCount($expected))`r`n`r`n$expected$suffix"
         }
         finally {
@@ -113,7 +146,11 @@ Describe 'PowerShell Editor Services for omp' {
         }
     }
 
-    It 'reports a server crash even when the client keeps stdin open' {
+    It 'reports a server crash with stdin open during <Phase>' -ForEach @(
+        @{ Phase = 'idle'; Partial = '' }
+        @{ Phase = 'header'; Partial = 'Content-Len' }
+        @{ Phase = 'body'; Partial = "Content-Length: 10`r`n`r`n{" }
+    ) {
         $entry = Join-Path $install '4.7.0\PowerShellEditorServices\Start-EditorServices.ps1'
         $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($entry))
         [IO.File]::WriteAllText($entry, 'exit 23')
@@ -124,6 +161,9 @@ Describe 'PowerShell Editor Services for omp' {
         $start.RedirectStandardInput = $true
         $process = [Diagnostics.Process]::Start($start)
         try {
+            $bytes = [Text.Encoding]::ASCII.GetBytes($Partial)
+            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+            $process.StandardInput.BaseStream.Flush()
             $process.WaitForExit(10000) | Should -BeTrue
             $process.ExitCode | Should -Be 23
         }
