@@ -1,0 +1,107 @@
+Describe 'AV1 encoding policy' {
+    BeforeAll {
+        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($profilePath, [ref]$null, [ref]$errors)
+        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
+        $definitions = $ast.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -like '*-Av1*'
+        }, $true)
+        foreach ($definition in $definitions) {
+            . ([scriptblock]::Create($definition.Extent.Text))
+        }
+    }
+
+    Context 'Verified output smaller than the source' {
+        It 'applies deletion rules at average <Average> and minimum <Minimum>' -ForEach @(
+            @{ Average = 69.99; Minimum = 55;    Original = 'DiscardOutput'; Safe = 'DiscardOutput'; Always = 'DiscardOutput' }
+            @{ Average = 70;    Minimum = 55;    Original = 'DiscardOutput'; Safe = 'KeepBoth';      Always = 'DeleteSource' }
+            @{ Average = 92.99; Minimum = 55;    Original = 'DiscardOutput'; Safe = 'KeepBoth';      Always = 'DeleteSource' }
+            @{ Average = 93;    Minimum = 54.99; Original = 'DiscardOutput'; Safe = 'DiscardOutput'; Always = 'DiscardOutput' }
+            @{ Average = 93;    Minimum = 55;    Original = 'DeleteSource';  Safe = 'DeleteSource';  Always = 'DeleteSource' }
+        ) {
+            $score = [pscustomobject]@{ Average = $Average; Minimum = $Minimum }
+            Get-Av1Decision -Mode None -Score $score | Should -BeExactly 'KeepBoth'
+            Get-Av1Decision -Mode DeleteOriginal -Score $score | Should -BeExactly $Original
+            Get-Av1Decision -Mode DeleteSafe -Score $score | Should -BeExactly $Safe
+            Get-Av1Decision -Mode DeleteAlways -Score $score | Should -BeExactly $Always
+        }
+
+        It 'preserves the source when scoring fails, even with DeleteAlways' {
+            Get-Av1Decision -Mode None -Score $null | Should -BeExactly 'KeepBoth'
+            Get-Av1Decision -Mode DeleteOriginal -Score $null | Should -BeExactly 'DiscardOutput'
+            Get-Av1Decision -Mode DeleteSafe -Score $null | Should -BeExactly 'KeepBoth'
+            Get-Av1Decision -Mode DeleteAlways -Score $null | Should -BeExactly 'KeepBoth'
+        }
+    }
+
+    Context 'Bitrate and estimated size' {
+        It 'scales <Codec> at <Rate> bps for <Quality> using the rounded, floored bitrate' -ForEach @(
+            @{ Codec = 'h264'; Quality = 'Normal'; Rate = 2000000; Kbps = 1400 }
+            @{ Codec = 'h264'; Quality = 'Low';    Rate = 2000000; Kbps = 1200 }
+            @{ Codec = 'hevc'; Quality = 'Normal'; Rate = 2000000; Kbps = 1600 }
+            @{ Codec = 'hevc'; Quality = 'Low';    Rate = 2000000; Kbps = 1400 }
+            @{ Codec = 'h265'; Quality = 'Normal'; Rate = 2000000; Kbps = 1600 }
+            @{ Codec = 'vp9';  Quality = 'Low';    Rate = 2000000; Kbps = 1200 }
+            @{ Codec = 'h264'; Quality = 'Normal'; Rate = 2015000; Kbps = 1411 }
+            @{ Codec = 'h264'; Quality = 'Normal'; Rate = 300000;  Kbps = 250 }
+            @{ Codec = 'hevc'; Quality = 'Low';    Rate = 300000;  Kbps = 250 }
+        ) {
+            $media = [pscustomobject]@{ Codec = $Codec; BitRate = $Rate }
+            $target = Get-Av1Target -Media $media -Bytes ($Rate * 100) -Quality $Quality
+            $target.TargetKbps | Should -Be $Kbps
+            $target.EstimatedBytes | Should -Be ($Kbps * 100000)
+        }
+
+        It 'budgets decimal <Quality> over <Duration> seconds after reserving audio' -ForEach @(
+            @{ Quality = '1GB'; Duration = 4000;  Kbps = 1808; Limit = 1000000000L }
+            @{ Quality = '2GB'; Duration = 4000;  Kbps = 3808; Limit = 2000000000L }
+            @{ Quality = '4GB'; Duration = 4000;  Kbps = 7808; Limit = 4000000000L }
+            @{ Quality = '1GB'; Duration = 25000; Kbps = 128;  Limit = 1000000000L }
+            @{ Quality = '1GB'; Duration = 50000; Kbps = 250;  Limit = 1000000000L }
+        ) {
+            $media = [pscustomobject]@{ Codec = 'h264'; BitRate = 12000000; AudioBitRate = 192000; Duration = $Duration }
+            $target = Get-Av1Target -Media $media -Bytes 6000000000L -Quality $Quality
+            $target.TargetKbps | Should -Be $Kbps
+            $target.EstimatedBytes | Should -Be $Limit
+        }
+
+        It 'retains the normal HEVC target when its estimate is <Estimate> bytes' -ForEach @(
+            @{ Size = 1000000000; Estimate = 800000000 }
+            @{ Size = 1250000000; Estimate = 1000000000 }
+        ) {
+            $media = [pscustomobject]@{ Codec = 'hevc'; BitRate = 4000000; AudioBitRate = 128000; Duration = 2000 }
+            $target = Get-Av1Target -Media $media -Bytes $Size -Quality '1GB'
+            $target.TargetKbps | Should -Be 3200
+            $target.EstimatedBytes | Should -Be $Estimate
+        }
+    }
+
+    Context 'CRF from bits per pixel per frame' {
+        It 'selects CRF <Crf> for <Rate> bps at 25.6 million pixels per second' -ForEach @(
+            @{ Rate = 1279999; Crf = 32 }
+            @{ Rate = 1280000; Crf = 30 }
+            @{ Rate = 2047999; Crf = 30 }
+            @{ Rate = 2048000; Crf = 28 }
+            @{ Rate = 3071999; Crf = 28 }
+            @{ Rate = 3072000; Crf = 26 }
+            @{ Rate = 5119999; Crf = 26 }
+            @{ Rate = 5120000; Crf = 24 }
+        ) {
+            $media = [pscustomobject]@{ Width = 1280; Height = 800; Fps = 25; BitRate = $Rate }
+            Get-Av1Crf -Media $media | Should -Be $Crf
+        }
+
+        It 'falls back to CRF 30 when <Field> is unavailable' -ForEach @(
+            @{ Field = 'Width' }
+            @{ Field = 'Height' }
+            @{ Field = 'Fps' }
+            @{ Field = 'BitRate' }
+        ) {
+            $media = [pscustomobject]@{ Width = 1280; Height = 800; Fps = 25; BitRate = 6000000 }
+            $media.$Field = 0
+            Get-Av1Crf -Media $media | Should -Be 30
+        }
+    }
+}

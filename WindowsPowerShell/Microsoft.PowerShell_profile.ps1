@@ -7130,7 +7130,7 @@ function Get-Av1Media {
 
     # ffprobe omits unavailable fields rather than returning JSON null.
     Set-StrictMode -Off
-    $entries = 'stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,bit_rate:format=duration,bit_rate,size:chapter=id'
+    $entries = 'stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate:format=duration,bit_rate,size:chapter=id'
     $probe = Invoke-Av1Process ffprobe @('-v', 'error', '-of', 'json', '-show_entries', $entries, '-i', $Path)
     if ($probe.ExitCode -or -not $probe.StdOut) { return $null }
     $media = ConvertFrom-Json -InputObject $probe.StdOut -ErrorAction Stop
@@ -7146,11 +7146,8 @@ function Get-Av1Media {
     foreach ($stream in $audio) { $audioRate += ($stream.bit_rate -as [long]) }
     if (-not $audioRate) { $audioRate = 128000 }
     $fps = 0
-    foreach ($fraction in $video[0].avg_frame_rate, $video[0].r_frame_rate) {
-        if ($fraction -match '^([1-9]\d*)/([1-9]\d*)$') {
-            $fps = [double]$Matches[1] / [double]$Matches[2]
-            break
-        }
+    if ($video[0].avg_frame_rate -match '^([1-9]\d*)/([1-9]\d*)$') {
+        $fps = [math]::Round([double]$Matches[1] / [double]$Matches[2], 6)
     }
     [pscustomobject]@{
         Codec           = $video[0].codec_name
@@ -7281,6 +7278,358 @@ function Write-Av1Summary {
         $summary += '; {0} -> {1} bytes ({2:P1} saved)' -f $OriginalBytes, $OutputBytes, (1 - $OutputBytes / $OriginalBytes)
     }
     Write-Av1Log -Message $summary -LogPath $LogPath -StartTime $StartTime
+}
+
+function Get-Av1Target {
+    param($Media, [long]$Bytes, [string]$Quality = 'Normal')
+
+    $percent = if ($Media.Codec -in 'hevc', 'h265') { 80 } else { 70 }
+    if ($Quality -eq 'Low') { $percent -= 10 }
+    $kbps = [math]::Max(250.0, [math]::Floor($Media.BitRate * [double]$percent / 100000 + 0.5))
+    $estimate = [math]::Round($Bytes * 1000.0 * $kbps / $Media.BitRate)
+    if ($Quality -match '^([124])GB$') {
+        $limit = [long]$Matches[1] * 1000000000
+        if ($estimate -gt $limit) {
+            $videoRate = [math]::Round($limit * 8.0 / $Media.Duration) - $Media.AudioBitRate
+            if ($videoRate -le 0) { $videoRate = 250000 }
+            $kbps = [math]::Floor(($videoRate + 500) / 1000)
+            $estimate = $limit
+        }
+    }
+    [pscustomobject]@{ TargetKbps = [long]$kbps; EstimatedBytes = [long]$estimate }
+}
+
+function Get-Av1Crf {
+    param($Media)
+
+    if ($Media.Width -le 0 -or $Media.Height -le 0 -or $Media.Fps -le 0 -or $Media.BitRate -le 0) { return 30 }
+    $complexity = $Media.BitRate / ($Media.Width * $Media.Height * $Media.Fps)
+    if ($complexity -ge 0.20) { return 24 }
+    if ($complexity -ge 0.12) { return 26 }
+    if ($complexity -ge 0.08) { return 28 }
+    if ($complexity -ge 0.05) { return 30 }
+    return 32
+}
+
+function Get-Av1Decision {
+    param([ValidateSet('None', 'DeleteOriginal', 'DeleteSafe', 'DeleteAlways')][string]$Mode, $Score)
+
+    # Only called for verified, strictly smaller encodes.
+    if ($Mode -eq 'None') { return 'KeepBoth' }
+    if ($null -ne $Score) {
+        if ($Score.Average -lt 70 -or $Score.Minimum -lt 55) { return 'DiscardOutput' }
+        if ($Score.Average -ge 93 -or $Mode -eq 'DeleteAlways') { return 'DeleteSource' }
+    }
+    if ($Mode -eq 'DeleteOriginal') { return 'DiscardOutput' }
+    return 'KeepBoth'
+}
+
+function Get-Av1Destination {
+    param([string]$Source, [string]$Timestamp, [string]$Average)
+
+    $base = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Source), [IO.Path]::GetFileNameWithoutExtension($Source))
+    $stem = if ($Average) { "$base.$Average.av1.r" } else { "$base.av1.r" }
+    $path = "$stem.mkv"
+    if ((Test-Path -LiteralPath "$base.av1.r.mkv" -ErrorAction Stop) -or
+        ($Average -and (Test-Path -LiteralPath $path -ErrorAction Stop))) {
+        $path = "$stem.$Timestamp.mkv"
+        for ($n = 1; (Test-Path -LiteralPath $path -ErrorAction Stop); $n++) {
+            $path = "$stem.${Timestamp}_$n.mkv"
+        }
+    }
+    return $path
+}
+
+function Get-Av1Vmaf {
+    param(
+        [string]$Distorted, [string]$Reference, [double]$Duration, [hashtable]$Log,
+        [string]$Mode, [int]$Subsample, [int]$Jobs, [int]$Partitions, [int]$Samples,
+        [int]$MinParallelSeconds, [int]$MinSubsampleSeconds
+    )
+
+    if ($Duration -lt $MinParallelSeconds) { $Mode = 'Sequential' }
+    if ($Duration -lt $MinSubsampleSeconds) { $Subsample = 1 }
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    $graph = '[0:v:0]setpts=PTS-STARTPTS[dist];[1:v:0]setpts=PTS-STARTPTS[ref];[dist][ref]libvmaf'
+    if ($Subsample -gt 1) { $graph += "=n_subsample=$Subsample" }
+    $graph += '[scored]'
+    $active = [Collections.Generic.List[object]]::new()
+    while ($true) {
+        $count = $Partitions
+        if ($Mode -eq 'Sampled') { $count = [math]::Min($Partitions, $Samples) }
+        if ($Mode -eq 'Sequential') { $count = 1 }
+        Write-Av1Log @Log -Message "VMAF: $Mode, windows=$count, n_subsample=$Subsample"
+        $next = $completed = 0
+        $sum = $weight = 0.0
+        $minimum = 101.0
+        try {
+            while ($next -lt $count -or $active.Count) {
+                while ($next -lt $count -and $active.Count -lt $Jobs) {
+                    $trim = @()
+                    $seconds = $Duration
+                    if ($Mode -ne 'Sequential') {
+                        # Midpoint of each stratum; selects every index in Full mode.
+                        $index = [math]::Floor(($next + 0.5) * $Partitions / $count)
+                        $start = [math]::Round($index * $Duration / $Partitions, 6)
+                        $end = [math]::Round(($index + 1) * $Duration / $Partitions, 6)
+                        $seconds = $end - $start
+                        $trim = @('-ss', $start.ToString('F6', $invariant), '-t', $seconds.ToString('F6', $invariant))
+                    }
+                    $arguments = @('-hide_banner', '-nostdin', '-nostats', '-xerror', '-v', 'info') +
+                        $trim + @('-i', $Distorted) + $trim + @('-i', $Reference,
+                            '-filter_complex', $graph, '-map', '[scored]', '-an', '-sn', '-dn', '-f', 'null', 'NUL')
+                    Write-Verbose "ffmpeg $($arguments -join ' ')"
+                    $active.Add([pscustomobject]@{ Seconds = $seconds; Job = Start-Av1Process ffmpeg $arguments })
+                    $next++
+                }
+
+                # Refill the first available slot rather than waiting for the slowest window.
+                $ready = 0
+                while (-not $active[$ready].Job.Process.WaitForExit(100)) {
+                    $ready = ($ready + 1) % $active.Count
+                }
+                $window = $active[$ready]
+                $result = Wait-Av1Process $window.Job
+                $active.RemoveAt($ready)
+                $scores = [regex]::Matches($result.StdErr, '(?im)^\s*\[[^\r\n\]]*libvmaf[^\r\n\]]*\]\s+VMAF score:\s*(\d+(?:\.\d+)?)\s*$')
+                if ($result.ExitCode -or -not $scores.Count) {
+                    Write-Av1Log @Log -Message "VMAF failed (exit $($result.ExitCode)): $($result.StdErr)"
+                    break
+                }
+                $value = [math]::Round([double]::Parse($scores[$scores.Count - 1].Groups[1].Value, $invariant), 2)
+                if ($value -le 0 -or $value -gt 100) { break }
+                $sum += $value * $window.Seconds
+                $weight += $window.Seconds
+                $minimum = [math]::Min($minimum, $value)
+                $completed++
+            }
+            if ($completed -eq $count -and $weight -gt 0) {
+                return [pscustomobject]@{ Average = [math]::Round($sum / $weight, 2); Minimum = $minimum }
+            }
+        }
+        finally {
+            foreach ($window in $active) { Stop-Av1Process $window.Job }
+            $active.Clear()
+        }
+        if ($Mode -eq 'Sequential') { return $null }
+        Write-Av1Log @Log -Message 'Window scoring failed; retrying sequentially.'
+        $Mode = 'Sequential'
+    }
+}
+
+function Invoke-Av1Encode {
+    param($Item, [string]$Workspace, [hashtable]$Log, [switch]$Filter, [switch]$TryCrfFirst)
+
+    $common = @('-hide_banner', '-nostdin', '-n', '-xerror', '-loglevel', 'warning', '-stats', '-stats_period', '180')
+    $map = @('-map', '0', '-map_metadata', '0', '-map_chapters', '0', '-c', 'copy')
+    $encoder = @('-c:v:0', 'libsvtav1')
+    if ($Filter) { $encoder += '-filter:v:0', 'unsharp=5:5:1.0:5:5:0.0,hqdn3d=4:3:6:4' }
+    $source = $Item.Source
+    $crf = $TryCrfFirst.IsPresent
+    while ($true) {
+        $file = [IO.FileInfo]::new([IO.Path]::Combine($Workspace, 'encoded.mkv'))
+        $read = $common + @('-i', $source)
+        if ($crf) {
+            $quality = Get-Av1Crf $Item.Media
+            Write-Av1Log @Log -Message "Trying CRF $quality"
+            $arguments = $read + $map + $encoder + @('-crf:v:0', $quality, '-b:v:0', '0', $file.FullName)
+        }
+        else {
+            $prefix = [IO.Path]::Combine($Workspace, "pass-$([guid]::NewGuid())")
+            $abr = $encoder + @('-b:v:0', "$($Item.TargetKbps)k", '-passlogfile:v:0', $prefix)
+            Write-Av1Log @Log -Message "Pass 1/2: $($Item.TargetKbps) kbps"
+            $arguments = $read + @('-map', '0:v:0') + $abr + @('-pass:v:0', '1', '-an', '-sn', '-dn', '-f', 'null', 'NUL')
+            Write-Verbose "ffmpeg $($arguments -join ' ')"
+            $first = Invoke-Av1Process ffmpeg $arguments $Workspace
+            if ($first.StdErr) { Write-Av1Log @Log -Message $first.StdErr.TrimEnd() }
+            if ($first.ExitCode) { return $null }
+            Write-Av1Log @Log -Message 'Pass 2/2'
+            $arguments = $read + $map + $abr + @('-pass:v:0', '2', $file.FullName)
+        }
+        Write-Verbose "ffmpeg $($arguments -join ' ')"
+        $result = Invoke-Av1Process ffmpeg $arguments $Workspace
+        if ($result.StdErr) { Write-Av1Log @Log -Message $result.StdErr.TrimEnd() }
+        $file.Refresh()
+        if (-not $result.ExitCode -and $file.Exists -and $file.Length -gt 0 -and
+            (-not $crf -or $file.Length -lt $Item.File.Length) -and
+            (Test-Av1Media -Source $Item.Media -Output (Get-Av1Media $file.FullName))) {
+            return $file
+        }
+        if ($file.Exists) { $file.Delete() }
+        if ($crf) {
+            Write-Av1Log @Log -Message 'CRF failed verification or was not smaller; falling back to two-pass ABR.'
+            $crf = $false
+        }
+        elseif ($source -eq $Item.Source -and $result.ExitCode -and $result.StdErr -match 'Could not write header') {
+            Write-Av1Log @Log -Message 'Header error; retrying with a verified temporary remux.'
+            $source = Invoke-Av1Remux -Path $source -Source $Item.Media -Workspace $Workspace -LogPath $Log.LogPath
+            if (-not $source) { return $null }
+        }
+        else { return $null }
+    }
+}
+
+function Convert-VideoToAv1 {
+    <#
+.SYNOPSIS
+    Recursively transcodes H.264 and HEVC to smaller, verified AV1 MKVs.
+.DESCRIPTION
+    Windows PowerShell counterpart of bin/av1_transcode.sh. Copies other streams,
+    metadata and chapters. Scores against the original and keeps both files by
+    default. Outputs are named name.score.av1.r.mkv (no score on VMAF failure).
+    All deletion modes discard bad encodes (average below 70 or minimum below
+    55); none deletes a source without a score. Logs are written under Path.
+.PARAMETER Everything
+    Include other non-AV1 codecs using the H.264 bitrate rule.
+.PARAMETER Filter
+    Apply unsharp and hqdn3d to the first video stream.
+.PARAMETER Quality
+    Normal targets 70% (H.264) or 80% (HEVC); Low targets 60% or 70%.
+    1GB, 2GB and 4GB cap the normal estimate in decimal GB, not a hard limit.
+.PARAMETER TryCrfFirst
+    Try complexity-based CRF before two-pass ABR. Normal quality only.
+.PARAMETER DeleteOriginal
+    Replace the source at average VMAF 93 or higher; otherwise discard the output.
+.PARAMETER DeleteSafe
+    Replace at 93 or higher; keep both for review below 93 or without a score.
+.PARAMETER DeleteAlways
+    Replace even below 93 unless the score is bad or missing.
+.PARAMETER VmafMode
+    Full scores all partitions; Sampled selects stratified windows. Sequential
+    scores the entire clip in one process. Below 7200 seconds force sequential;
+    below 600 seconds score every frame. Both thresholds are configurable.
+    Sampled scores can miss defects outside the selected windows, even when deleting.
+.PARAMETER VmafSubsample
+    Score every Nth frame. Use a positive odd number to avoid even-stride bias.
+.PARAMETER DryRun
+    Return plan objects without writing files. WhatIf also makes no changes.
+.EXAMPLE
+    Convert-VideoToAv1 -Path 'D:\Videos' -Filter -Everything -DeleteSafe
+.EXAMPLE
+    Convert-VideoToAv1 -Quality 2GB -DryRun
+.NOTES
+    Requires ffprobe, FFmpeg with libsvtav1 and libvmaf, and local TEMP space.
+#>
+    [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = 'None')]
+    param(
+        [Parameter(Position = 0, ParameterSetName = 'None')]
+        [Parameter(Position = 0, ParameterSetName = 'DeleteOriginal')]
+        [Parameter(Position = 0, ParameterSetName = 'DeleteSafe')]
+        [Parameter(Position = 0, ParameterSetName = 'DeleteAlways')]
+        [ValidateNotNullOrEmpty()][string]$Path = '.',
+        [switch]$Filter,
+        [switch]$Everything,
+        [ValidateSet('Normal', 'Low', '1GB', '2GB', '4GB')][string]$Quality = 'Normal',
+        [Parameter(ParameterSetName = 'DeleteOriginal')][switch]$DeleteOriginal,
+        [Parameter(ParameterSetName = 'DeleteSafe')][switch]$DeleteSafe,
+        [Parameter(ParameterSetName = 'DeleteAlways')][switch]$DeleteAlways,
+        [switch]$TryCrfFirst,
+        [switch]$DryRun,
+        [ValidateSet('Sequential', 'Full', 'Sampled')][string]$VmafMode = 'Full',
+        [ValidateRange(1, 2147483647)][int]$VmafSubsample = 3,
+        [ValidateRange(1, 2147483647)][int]$VmafJobs = 4,
+        [ValidateRange(1, 2147483647)][int]$VmafPartitions = 12,
+        [ValidateRange(1, 2147483647)][int]$VmafSamples = 6,
+        [ValidateRange(1, 2147483647)][int]$VmafMinParallelSeconds = 7200,
+        [ValidateRange(1, 2147483647)][int]$VmafMinSubsampleSeconds = 600
+    )
+
+    if ($TryCrfFirst -and $Quality -ne 'Normal') { throw 'TryCrfFirst requires Normal quality.' }
+    if ($VmafSubsample % 2 -eq 0) { throw 'VmafSubsample must be odd (1, 3, 5, ...).' }
+    $mode = 'None'
+    if ($DeleteOriginal -or $DeleteSafe -or $DeleteAlways) { $mode = $PSCmdlet.ParameterSetName }
+    $root = Get-Item -LiteralPath $Path -ErrorAction Stop
+    if ($root -isnot [IO.DirectoryInfo]) { throw "Expected a directory: $Path" }
+    $start = Get-Date
+    $timestamp = $start.ToString('yyyyMMdd_HHmmss')
+    $versions = Assert-Av1Tools -Filter:$Filter
+    $log = @{ StartTime = $start }
+    if (-not ($DryRun -or $WhatIfPreference)) {
+        $log.LogPath = [IO.Path]::Combine($root.FullName, "transcode_av1_$($start.ToString('yyyyMMdd_HHmmss_fff')).log")
+        Write-Av1Log @log -Message "Log: $($log.LogPath)"
+    }
+    Write-Av1Log @log -Message "Tools: $versions"
+    Write-Av1Log @log -Message "Phase 1/3: Collecting candidates under $($root.FullName)"
+    $files = @(Get-Av1Candidates -Path $root.FullName)
+    Write-Av1Log @log -Message "Phase 2/3: Probing $($files.Count) candidates; quality=$Quality, filter=$Filter, everything=$Everything, policy=$mode"
+    $plan = [Collections.Generic.List[object]]::new()
+    foreach ($file in $files) {
+        $media = Get-Av1Media -Path $file.FullName
+        if (-not $media -or $media.BitRate -le 0 -or $media.Duration -le 0 -or $media.Codec -eq 'av1' -or
+            (-not $Everything -and $media.Codec -notin 'h264', 'hevc', 'h265')) {
+            Write-Verbose "Skipping $($file.FullName)"
+            continue
+        }
+        $target = Get-Av1Target -Media $media -Bytes $file.Length -Quality $Quality
+        $plan.Add([pscustomobject]@{
+            Source = $file.FullName
+            Destination = Get-Av1Destination -Source $file.FullName -Timestamp $timestamp
+            Codec = $media.Codec
+            TargetKbps = $target.TargetKbps
+            EstimatedBytes = $target.EstimatedBytes
+            File = $file
+            Media = $media
+        })
+    }
+    if ($DryRun) { return $plan }
+    Write-Av1Log @log -Message "Phase 3/3: Encoding $($plan.Count) files"
+    $vmaf = @{
+        Mode = $VmafMode; Subsample = $VmafSubsample; Jobs = $VmafJobs; Partitions = $VmafPartitions
+        Samples = $VmafSamples; MinParallelSeconds = $VmafMinParallelSeconds; MinSubsampleSeconds = $VmafMinSubsampleSeconds
+    }
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    $low = [Collections.Generic.List[string]]::new()
+    $bad = [Collections.Generic.List[string]]::new()
+    $index = $converted = $failed = 0
+    $originalBytes = $outputBytes = 0L
+    foreach ($item in $plan) {
+        $index++
+        $action = "Encode to $($item.Destination) with VMAF scoring"
+        if ($mode -ne 'None') { $action += " and conditionally delete the source ($mode)" }
+        if (-not $PSCmdlet.ShouldProcess($item.Source, $action)) { continue }
+        $workspace = $null
+        try {
+            Write-Av1Log @log -Message "[$index/$($plan.Count)] $($item.Source): $($item.Codec), $($item.TargetKbps) kbps, estimated $($item.EstimatedBytes) bytes"
+            Assert-Av1Source $item.File
+            $workspace = New-Av1Workspace
+            $encoded = Invoke-Av1Encode -Item $item -Workspace $workspace -Log $log -Filter:$Filter -TryCrfFirst:$TryCrfFirst
+            if (-not $encoded) {
+                $failed++
+                Write-Av1Log @log -Message "Encoding or verification failed: $($item.Source)"
+                continue
+            }
+            if ($encoded.Length -ge $item.File.Length) {
+                Write-Av1Log @log -Message 'Discarding output: not smaller than original.'
+                continue
+            }
+            $score = Get-Av1Vmaf @vmaf -Log $log -Distorted $encoded.FullName -Reference $item.Source -Duration $item.Media.Duration
+            $average = $null
+            if ($score) {
+                $average = $score.Average.ToString('F2', $invariant)
+                $detail = "$($item.Source) (VMAF avg: $average, min: $($score.Minimum.ToString('F2', $invariant)))"
+                Write-Av1Log @log -Message $detail
+                if ($score.Average -lt 93) { $low.Add($detail) }
+                if ($score.Average -lt 70 -or $score.Minimum -lt 55) { $bad.Add($detail) }
+            }
+            else { Write-Av1Log @log -Message 'No valid VMAF score; original will be kept.' }
+            $decision = Get-Av1Decision -Mode $mode -Score $score
+            Write-Av1Log @log -Message "Decision: $decision"
+            if ($decision -eq 'DiscardOutput') { continue }
+            $destination = Get-Av1Destination -Source $item.Source -Timestamp $timestamp -Average $average
+            Publish-Av1Output -Source $item.File -TempFile $encoded.FullName -Destination $destination -DeleteOriginal:($decision -eq 'DeleteSource')
+            $converted++
+            $originalBytes += $item.File.Length
+            $outputBytes += $encoded.Length
+            Write-Av1Log @log -Message "Published: $destination (saved $($item.File.Length - $encoded.Length) bytes)"
+        }
+        finally {
+            if ($workspace) { Remove-Item -LiteralPath $workspace -Recurse -Force -Confirm:$false -ErrorAction Stop }
+        }
+    }
+    Write-Av1Summary @log -Candidates $files.Count -Planned $plan.Count -Converted $converted -Failed $failed -OriginalBytes $originalBytes -OutputBytes $outputBytes
+    Write-Av1Log @log -Message "Bytes saved across published encodes: $($originalBytes - $outputBytes)"
+    foreach ($detail in $low) { Write-Av1Log @log -Message "Low VMAF (<93): $detail" }
+    foreach ($detail in $bad) { Write-Av1Log @log -Message "Bad VMAF (avg <70 or min <55): $detail" }
 }
 
 function Convert-VideoToAv1AbAv1 {
