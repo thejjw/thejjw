@@ -63,7 +63,7 @@ Describe 'PowerShell Editor Services for omp' {
         $servers = if ($Shape -eq 'flat') { $parsed } else { $parsed.servers }
         $parsed.idleTimeoutMs | Should -Be 42
         $servers.other.args[0] | Should -BeExactly 'one'
-        $servers.powershell.args[1] | Should -Match '\\powershell\.exe$'
+        $servers.powershell.command | Should -Match '\\powershell\.exe$'
         $servers.powershell.fileTypes | Should -Contain '.ps1'
         [IO.File]::SetLastWriteTimeUtc($config, [datetime]'2020-01-01Z')
         $stamp = [IO.File]::GetLastWriteTimeUtc($config)
@@ -72,15 +72,20 @@ Describe 'PowerShell Editor Services for omp' {
         Should -Invoke Invoke-WebRequest -Times 0 -Exactly
     }
 
-    It 'keeps Unicode frame lengths correct and normalizes only full document changes' {
+    It 'migrates a Node registration and forwards Unicode frames with only full changes normalized' {
         $entry = Join-Path $install '4.7.0\PowerShellEditorServices\Start-EditorServices.ps1'
         $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($entry))
-        [IO.File]::WriteAllText($entry, '# cached entry point')
+        [IO.File]::WriteAllText($entry, '[Console]::OpenStandardInput().CopyTo([Console]::OpenStandardOutput())')
+        $legacy = Join-Path $install 'omp-stdio.cjs'
+        [IO.File]::WriteAllText($legacy, '// locally modified')
+        $old = @{ command = 'node.exe'; args = @($legacy, 'powershell.exe'); warmupTimeoutMs = 45000 }
+        [IO.File]::WriteAllText($config, (ConvertTo-Json @{ servers = @{ powershell = $old } } -Depth 10))
         Install-PowerShellEditorServices @options
         $server = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($config))).servers.powershell
-        $echo = Join-Path $dir 'echo.cjs'
-        [IO.File]::WriteAllText($echo, 'process.stdin.pipe(process.stdout);')
-        $start = [Diagnostics.ProcessStartInfo]::new($server.command, ('"{0}" "{1}" "{2}"' -f $server.args[0], $server.command, $echo))
+        $server.warmupTimeoutMs | Should -Be 45000
+        [IO.File]::ReadAllText($legacy) | Should -BeExactly '// locally modified'
+        $start = [Diagnostics.ProcessStartInfo]::new($server.command, ('"' + ($server.args -join '" "') + '"'))
+        $start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32"
         $start.UseShellExecute = $false
         $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
         $start.StandardOutputEncoding = [Text.Encoding]::UTF8
@@ -91,7 +96,7 @@ Describe 'PowerShell Editor Services for omp' {
             $body = $body.Replace('BODY', ([string][char]0x96EA * 30000))
             $expected = $body.Replace('\r\nx', '\nx')
             $suffix = "Content-Length: 2`r`n`r`n{}"
-            $frame = "Content-Length: $([Text.Encoding]::UTF8.GetByteCount($body))`r`n`r`n$body$suffix"
+            $frame = "Content-Type: application/vscode-jsonrpc; charset=utf-8`r`nContent-Length: $([Text.Encoding]::UTF8.GetByteCount($body))`r`n`r`n$body$suffix"
             $bytes = [Text.Encoding]::UTF8.GetBytes($frame)
             $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
             $process.StandardInput.Close()

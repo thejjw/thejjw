@@ -10784,7 +10784,7 @@ function Install-PowerShellEditorServices {
     Installs Microsoft's PowerShell language server and registers it with omp.
 .DESCRIPTION
     Uses Windows PowerShell 5.1 over stdio, without loading the user's profile.
-    Requires node.exe (also used by npm) for the Windows line-ending adapter.
+    The line-ending adapter also runs under Windows PowerShell 5.1.
     Installs a verified release per user. Preserves other servers and leaves an
     existing custom PowerShell server alone. Reload omp's LSP after setup.
 .PARAMETER OmpDir
@@ -10817,9 +10817,11 @@ function Install-PowerShellEditorServices {
     # omp accepts both a servers wrapper and a flat map. Never mix the two.
     $servers = if ($config.PSObject.Properties['servers']) { $config.servers } else { $config }
     if ($servers -isnot [pscustomobject]) { throw "Invalid server map in $file" }
-    $adapter = Join-Path $root 'omp-stdio.cjs'
+    $adapter = Join-Path $root 'omp-stdio.ps1'
+    $legacy = Join-Path $root 'omp-stdio.cjs'
     $current = $servers.PSObject.Properties['powershell']
-    if ($current -and @($current.Value.args)[0] -ne $adapter) {
+    $migrate = $current -and @($current.Value.args)[0] -eq $legacy
+    if ($current -and -not $migrate -and $current.Value.args -notcontains $adapter) {
         Write-Warning "omp: preserving the custom powershell server in $file."
         return
     }
@@ -10827,12 +10829,10 @@ function Install-PowerShellEditorServices {
 
     $hostExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $server = [ordered]@{
-        command = (Get-Command node.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+        command = $hostExe
         args = @(
-            $adapter, $hostExe, '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-            '-File', (Join-Path $bundle $entry), '-Stdio', '-LanguageServiceOnly',
-            '-HostName', 'OMP', '-HostProfileId', 'OMP', '-HostVersion', '1.0.0',
-            '-BundledModulesPath', $bundle
+            '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+            '-File', $adapter, '-Bundle', $bundle
         )
         fileTypes = @('.ps1', '.psm1', '.psd1')
         languageId = 'powershell'
@@ -10865,49 +10865,66 @@ function Install-PowerShellEditorServices {
     # CRLF, turning CRLF into CR CR LF. Normalize only full-document changes.
     # LSP frames count UTF-8 bytes, not characters. Server replies pass straight through.
     $bridge = @'
-const { spawn } = require('node:child_process');
-const { once } = require('node:events');
-const [, , exe, ...args] = process.argv;
-const server = spawn(exe, args, { stdio: ['pipe', 'inherit', 'inherit'] });
-server.on('exit', code => process.exit(code ?? 1));
-process.on('exit', () => server.kill());
+param([Parameter(Mandatory)][string]$Bundle)
+$ErrorActionPreference = 'Stop'
+$entry = Join-Path $Bundle 'PowerShellEditorServices\Start-EditorServices.ps1'
+$start = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'powershell.exe'))
+$start.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$entry`" -Stdio -LanguageServiceOnly -HostName OMP -HostProfileId OMP -HostVersion 1.0.0 -BundledModulesPath `"$Bundle`""
+$start.UseShellExecute = $false
+$start.RedirectStandardInput = $true
 
-async function forward() {
-    let header = '', body, offset = 0;
-    for await (const chunk of process.stdin) {
-        let pos = 0;
-        while (pos < chunk.length) {
-            // A pipe read may split headers or UTF-8 sequences, or contain several frames.
-            if (!body) {
-                header += String.fromCharCode(chunk[pos++]);
-                if (!header.endsWith('\r\n\r\n')) continue;
-                body = Buffer.allocUnsafe(Number(/^Content-Length:\s*(\d+)/im.exec(header)[1]));
-                offset = 0;
-            }
-            const copied = chunk.copy(body, offset, pos);
-            pos += copied;
-            offset += copied;
-            if (offset < body.length) continue;
-            if (body.includes('textDocument/didChange') && body.includes('\\r\\n')) {
-                const message = JSON.parse(body);
-                if (message.method === 'textDocument/didChange') {
-                    for (const change of message.params.contentChanges) {
-                        if (!change.range) change.text = change.text.replace(/\r\n/g, '\n');
-                    }
-                    const text = JSON.stringify(message);
-                    body = Buffer.from(text);
-                    header = `Content-Length: ${body.length}\r\n\r\n`;
-                }
-            }
-            server.stdin.write(header);
-            if (!server.stdin.write(body)) await once(server.stdin, 'drain');
-            header = '';
-            body = undefined;
+# Use bytes throughout: PowerShell pipelines transcode text and append newlines.
+$reader = [IO.BinaryReader]::new([IO.BufferedStream]::new([Console]::OpenStandardInput()))
+$utf8 = [Text.UTF8Encoding]::new($false)
+$server = [Diagnostics.Process]::Start($start)
+try {
+    $pipe = $server.StandardInput.BaseStream
+    while (($first = $reader.BaseStream.ReadByte()) -ne -1) {
+        # Content-Length is mandatory; the header can also include Content-Type.
+        $header = [Text.StringBuilder]::new()
+        $null = $header.Append([char]$first)
+        while ($true) {
+            $byte = $reader.ReadByte()
+            $null = $header.Append([char]$byte)
+            if ($byte -eq 10 -and $header.ToString().EndsWith("`r`n`r`n")) { break }
         }
+        if ($header.ToString() -notmatch '(?im)^Content-Length:\s*(\d+)') { throw 'Missing LSP Content-Length.' }
+        $length = [int]$Matches[1]
+        $body = $reader.ReadBytes($length)
+        if ($body.Length -ne $length) { throw 'Truncated LSP message.' }
+
+        $text = $utf8.GetString($body)
+        if ($text.Contains('textDocument/didChange') -and $text.Contains('\r\n')) {
+            if (-not $serializer) {
+                # Framework JSON dictionaries preserve empty objects and single-item arrays.
+                Add-Type -AssemblyName System.Web.Extensions
+                $serializer = [Web.Script.Serialization.JavaScriptSerializer]::new()
+                $serializer.MaxJsonLength = [int]::MaxValue
+            }
+            $message = $serializer.DeserializeObject($text)
+            if ($message.method -ceq 'textDocument/didChange') {
+                foreach ($change in $message.params.contentChanges) {
+                    if ($null -eq $change.range) {
+                        $change.text = $change.text.Replace("`r`n", "`n")
+                    }
+                }
+                $body = $utf8.GetBytes($serializer.Serialize($message))
+            }
+        }
+        $prefix = [Text.Encoding]::ASCII.GetBytes("Content-Length: $($body.Length)`r`n`r`n")
+        $pipe.Write($prefix, 0, $prefix.Length)
+        $pipe.Write($body, 0, $body.Length)
+        $pipe.Flush()
     }
-    server.stdin.end();
+    $pipe.Close()
+    if (-not $server.WaitForExit(5000)) { throw 'Editor Services did not exit after EOF.' }
+    exit $server.ExitCode
 }
-forward().catch(error => { console.error(error); process.exit(1); });
+finally {
+    if (-not $server.HasExited) { $server.Kill() }
+    $server.Dispose()
+    $reader.Dispose()
+}
 '@
     if (-not [IO.File]::Exists($adapter) -or [IO.File]::ReadAllText($adapter) -cne $bridge) {
         [IO.File]::WriteAllText($adapter, $bridge)
@@ -10929,6 +10946,14 @@ forward().catch(error => { console.error(error); process.exit(1); });
         else { [IO.File]::Move($temp, $file) }
     }
     finally { [IO.File]::Delete($temp) }
+    # Remove only the original generated adapter (CRLF or LF) after switching config.
+    if ($migrate -and [IO.File]::Exists($legacy) -and
+        (Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash -in @(
+            '155F99FEE9CB4FCCF25CD532510490259472A36AAF6D89896002EEBC785E4E4B',
+            'F59AE20F6AF6C0220477116B695B196DFEAE8FD07907BA4C0E3B1655BF47F1EB'
+        )) {
+        [IO.File]::Delete($legacy)
+    }
     Write-Host "omp: PowerShell Editor Services $version configured in $file." -ForegroundColor Green
 }
 
