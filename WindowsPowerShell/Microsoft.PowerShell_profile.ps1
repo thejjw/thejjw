@@ -7778,6 +7778,34 @@ function Convert-VideoToAv1AbAv1 {
         -Failed ($crfFailed + $otherFailed) -OriginalBytes $originalBytes -OutputBytes $outputBytes
 }
 
+function Invoke-MediaBatch {
+    <#
+.SYNOPSIS
+    Recursively compresses images and videos under the current directory.
+.DESCRIPTION
+    Runs cjxl, ab-av1, then filtered AV1 transcoding on remaining videos.
+    Each stage can delete originals. The final stage uses DeleteSafe.
+    Prints the location and time at each boundary and moves up one directory
+    only if the chain completes. Check the logs for individual file failures.
+.EXAMPLE
+    mediabatch
+#>
+    [CmdletBinding()]
+    param()
+
+    Invoke-And `
+        { Get-Location } { Get-Date } `
+        { Convert-JpgToJxlCjxl -Log } `
+        { Get-Location } { Get-Date } `
+        { Convert-VideoToAv1AbAv1 -DeleteOriginal } `
+        { Get-Location } { Get-Date } `
+        { Convert-VideoToAv1 -Filter -Everything -DeleteSafe } `
+        { Get-Location } { Get-Date } `
+        { Set-Location .. }
+}
+
+Set-Alias -Name mediabatch -Value Invoke-MediaBatch
+
 function Split-Image {
     <#
 .SYNOPSIS
