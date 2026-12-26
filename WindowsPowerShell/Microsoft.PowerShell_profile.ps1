@@ -17484,6 +17484,97 @@ function Invoke-PaseoPostUpgrade {
     }
 }
 
+function Get-AbAv1Version {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $output = & $Path --version
+    if ($LASTEXITCODE -ne 0 -or "$output" -notmatch '^ab-av1\s+v?(\d+\.\d+\.\d+)\s*$') {
+        throw "Cannot determine the installed ab-av1 version at '$Path'; refusing to overwrite it."
+    }
+    return [version]$Matches[1]
+}
+
+function Install-AbAv1 {
+    <#
+.SYNOPSIS
+    Installs or updates ab-av1 from its latest GitHub release.
+.DESCRIPTION
+    Verifies the Windows executable against the release's SHA256 digest before
+    replacing an older copy. By default, adds the install directory to the
+    current user's PATH and the running session. FFmpeg is installed separately.
+.PARAMETER InstallDirectory
+    Install here instead of under LocalAppData\Programs\ab-av1. Supplying this
+    parameter leaves both the user and session PATH unchanged.
+.OUTPUTS
+    The absolute path of the installed ab-av1.exe.
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [ValidateNotNullOrEmpty()]
+        [string]$InstallDirectory
+    )
+
+    $managePath = -not $PSBoundParameters.ContainsKey('InstallDirectory')
+    if ($managePath) {
+        $InstallDirectory = Join-Path $env:LOCALAPPDATA 'Programs\ab-av1'
+    }
+    $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDirectory)
+    $exe = [IO.Path]::Combine($directory, 'ab-av1.exe')
+    if (-not $PSCmdlet.ShouldProcess($exe, 'Install or update ab-av1')) { return }
+
+    # Older Windows PowerShell hosts may otherwise negotiate only TLS 1.0.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $headers = @{ 'User-Agent' = 'Install-AbAv1' }
+    $api = 'https://api.github.com/repos/alexheretic/ab-av1/releases/latest'
+    $release = Invoke-RestMethod -Uri $api -Headers $headers -ErrorAction Stop
+    if ($release.tag_name -notmatch '^v(\d+\.\d+\.\d+)$') {
+        throw "Invalid ab-av1 release tag: '$($release.tag_name)'."
+    }
+    $latest = [version]$Matches[1]
+    $exists = Test-Path -LiteralPath $exe -PathType Leaf -ErrorAction Stop
+    if ($exists -and (Get-AbAv1Version -Path $exe) -ge $latest) {
+        Write-Host "ab-av1 $latest or newer already installed at $exe." -ForegroundColor Green
+    }
+    else {
+        $assets = @($release.assets | Where-Object { $_.name -ceq 'ab-av1.exe' })
+        if ($assets.Count -ne 1) { throw 'Expected exactly one ab-av1.exe release asset.' }
+        $asset = $assets[0]
+        if ($asset.digest -notmatch '^sha256:([0-9a-f]{64})$') {
+            throw 'Missing or invalid SHA256 digest for ab-av1.exe.'
+        }
+        $expectedHash = $Matches[1]
+        $url = $asset.browser_download_url
+        if ($url -cne "https://github.com/alexheretic/ab-av1/releases/download/$($release.tag_name)/ab-av1.exe") {
+            throw "Unexpected ab-av1 release download URL: '$url'."
+        }
+
+        # Stage on the destination volume so publication is a single filesystem operation.
+        $null = [IO.Directory]::CreateDirectory($directory)
+        $staged = [IO.Path]::Combine($directory, [IO.Path]::GetRandomFileName())
+        try {
+            $null = Invoke-WebRequest -Uri $url -Headers $headers -UseBasicParsing -OutFile $staged -ErrorAction Stop
+            $actualHash = (Get-FileHash -LiteralPath $staged -Algorithm SHA256 -ErrorAction Stop).Hash
+            if ($actualHash -ne $expectedHash) { throw 'SHA256 mismatch for ab-av1.exe.' }
+            if ($exists) {
+                # Windows PowerShell otherwise converts $null to an empty backup filename.
+                [IO.File]::Replace($staged, $exe, [System.Management.Automation.Language.NullString]::Value)
+            }
+            else {
+                [IO.File]::Move($staged, $exe)
+            }
+        }
+        finally {
+            [IO.File]::Delete($staged)
+        }
+        Write-Host "Installed ab-av1 $latest at $exe." -ForegroundColor Green
+    }
+
+    if ($managePath -and -not (Add-UserPathEntry -Path $directory)) {
+        throw "Could not add the ab-av1 directory to PATH: $directory"
+    }
+    return $exe
+}
+
 function Install-AiTools {
     <#
 .SYNOPSIS
@@ -17517,7 +17608,7 @@ function Install-AiTools {
 .PARAMETER Customize
     When supplied, offer an interactive pruning pass before the confirmation prompt where
     individual package ids can be removed one by one from the pending install lists
-    (PowerShell modules, winget packages, npm globals). Removed ids are skipped by the
+    (PowerShell modules, winget packages, npm globals, ab-av1). Removed ids are skipped by the
     checks and installs alike.
     Composes with -Auto: the pruning prompts still run; only the final Y/N
     confirmation is skipped.
@@ -17525,6 +17616,7 @@ function Install-AiTools {
 .PARAMETER ExtendedSetup
     When supplied, also installs the extended (non-minimal) package set: heavier tools such as
     FFmpeg, ImageMagick, security scanners, database CLIs, and similar large-scope packages.
+    Also installs or updates ab-av1 from GitHub for the current user (Customize id: ab-av1).
 
 .PARAMETER Sdk
     When supplied, also installs language SDK runtimes.
@@ -17611,6 +17703,7 @@ function Install-AiTools {
 
     $powerShellModules = @($_AiToolsInternal.PowerShellModules)
     $wingetPackages = $_AiToolsInternal.WingetPackages
+    $installAbAv1 = [bool]$ExtendedSetup
     if ($ExtendedSetup) {
         $wingetPackages += $_AiToolsInternal.ExtendedWingetPackages
     }
@@ -17679,6 +17772,7 @@ function Install-AiTools {
 
     Write-Host "Command-line tools to verify/install:" -ForegroundColor Cyan
     Write-Host " - git (installed via winget if missing)"
+    if ($installAbAv1) { Write-Host " - ab-av1 (latest GitHub release via Install-AbAv1)" }
     if ($Dotnet) { Write-Host " - .NET SDK (via dotnet-install.ps1)" }
 
     Write-Host "CLIs to verify:" -ForegroundColor Cyan
@@ -17703,7 +17797,7 @@ function Install-AiTools {
     }
 
     # -Customize offers an interactive pruning pass over the pending install
-    # lists (PowerShell modules, winget packages, npm globals) before the
+    # lists (PowerShell modules, winget packages, npm globals, ab-av1) before the
     # confirmation prompt. Ids are matched case-insensitively against each list.
     if ($Customize) {
         while ($true) {
@@ -17728,11 +17822,16 @@ function Install-AiTools {
             elseif ($npmPackages.Count -lt $npmBefore) {
                 Write-Host "Removed '$entry' from npm packages ($($npmPackages.Count) remaining)." -ForegroundColor Yellow
             }
+            elseif ($installAbAv1 -and $entry -ieq 'ab-av1') {
+                $installAbAv1 = $false
+                Write-Host "Removed '$entry' from command-line tools." -ForegroundColor Yellow
+            }
             else {
                 Write-Host "Package id '$entry' was not found in any install list." -ForegroundColor Red
             }
         }
         Write-Host "Pending lists now: PowerShell modules $($powerShellModules.Count), winget $($wingetPackages.Count), npm $($npmPackages.Count)." -ForegroundColor Cyan
+        if ($installAbAv1) { Write-Host 'Pending command-line tool: ab-av1.' -ForegroundColor Cyan }
     }
 
     if (-not $Auto) {
@@ -17772,6 +17871,16 @@ function Install-AiTools {
         # Long paths must be on before git/npm/winget unpack deep trees. -UserScope
         # only checks (no UAC); a failure only warns and the installs continue.
         $null = Enable-LongPathSupport -NoElevate:$UserScope
+
+        if ($installAbAv1) {
+            Write-InstallStage 'ab-av1'
+            try {
+                $null = Install-AbAv1
+            }
+            catch {
+                Write-Warning "ab-av1 installation failed: $($_.Exception.Message)"
+            }
+        }
 
         # Install configured modules before Winget so PowerShell-only setup remains
         # useful on machines where App Installer is absent or unavailable.

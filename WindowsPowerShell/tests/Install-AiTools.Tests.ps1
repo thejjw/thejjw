@@ -8,6 +8,7 @@ BeforeAll {
 
     # Install-AiTools always installs the Paseo CLI; Describes mock this stub.
     function Install-PaseoCli {}
+    function Install-AbAv1 {}
     function Install-ClaudeCode {}
     function Install-OpenCodeSettings {}
     # The end-of-run PATH length check is read-only; Describes mock it to report a long PATH.
@@ -383,6 +384,7 @@ Describe 'Install-AiTools npm packages' {
         Mock Install-KimiSettings {}
         Mock Install-GrokSettings {}
         Mock Install-GrokCli {}
+        Mock Install-AbAv1 {}
         Mock npm {
             param($ArgumentList)
             $callArgs = @($ArgumentList)
@@ -722,6 +724,40 @@ Describe 'Install-AiTools npm packages' {
         Install-AiTools -Auto
 
         Should -Invoke Write-Warning -ParameterFilter { $Message -eq 'Failed to install @opencode/cli with npm exit code 8.' }
+    }
+
+    It 'installs ab-av1 automatically only for extended setup: <Extended>' -ForEach @(
+        @{ Extended = $false; Calls = 0 }
+        @{ Extended = $true; Calls = 1 }
+    ) {
+        $script:inventoryResponses.Enqueue([pscustomobject]@{
+            ExitCode = 0
+            Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+        })
+
+        Install-AiTools -Auto -ExtendedSetup:$Extended
+
+        Should -Invoke Install-AbAv1 -Times $Calls -Exactly
+    }
+
+    It 'lets Customize omit ab-av1 while continuing extended setup' {
+        $script:pruneResponses = [System.Collections.Queue]::new()
+        $script:pruneResponses.Enqueue('ab-av1')
+        $script:pruneResponses.Enqueue('')
+        Mock Read-Host { return $script:pruneResponses.Dequeue() }
+        Mock Install-PaseoCli {}
+        $script:inventoryResponses.Enqueue([pscustomobject]@{
+            ExitCode = 0
+            Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+        })
+
+        Install-AiTools -Auto -ExtendedSetup -Customize
+
+        Should -Invoke Install-AbAv1 -Times 0 -Exactly
+        Should -Invoke Install-PaseoCli -Times 1 -Exactly
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter {
+            "$Object" -like '*ab-av1*was not found in any install list*'
+        }
     }
 
     It 'removes interactively entered package ids from the pending lists' {
