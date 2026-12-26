@@ -77,7 +77,7 @@ Describe 'MiniMax Claude Code profile' {
         $script:windowBefore = $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW
     }
 
-    It 'routes the main and Opus slots to MiniMax-M4 and the cheap slots to MiniMax-M3.1-Flash' {
+    It 'routes models and scopes the compaction window to the local session' {
         claudemm 'hello'
 
         $script:capturedEnv.ANTHROPIC_BASE_URL | Should -Be 'https://api.minimax.io/anthropic'
@@ -87,17 +87,7 @@ Describe 'MiniMax Claude Code profile' {
         $script:capturedEnv.ANTHROPIC_DEFAULT_OPUS_MODEL | Should -Be 'MiniMax-M4[1m]'
         $script:capturedEnv.CLAUDE_CODE_SUBAGENT_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
         $script:capturedEnv.CLAUDE_CODE_EFFORT_LEVEL | Should -Be 'max'
-    }
-
-    It 'compacts MiniMax sessions at 512K' {
-        claudemm 'hello'
-
         $script:capturedEnv.CLAUDE_CODE_AUTO_COMPACT_WINDOW | Should -Be '524288'
-    }
-
-    It 'restores the compaction window after the session ends' {
-        claudemm 'hello'
-
         $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW | Should -Be $script:windowBefore
     }
 

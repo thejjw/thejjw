@@ -154,14 +154,14 @@ Describe 'Get-DeepseekUsage' {
 
     It 'warns when the pricing table ages past its verification date' {
         Mock Invoke-RestMethod { $script:deepseekBalanceJson | ConvertFrom-Json }
-        # pricingAsOf is 2026-11-01; six months later the footnote must appear.
-        Mock Get-Date { [datetime]'2027-06-01' }
+        # Exercise the stale warning independently of routine pricing updates.
+        Mock Get-Date { [datetime]'2099-01-01' }
 
         Get-DeepseekUsage -ApiKey 'test-key'
 
         $concernLine = @($script:hostMessages | Where-Object { $_ -match 'Pricing table last verified' })
         $concernLine.Count | Should -Be 1
-        $concernLine[0] | Should -Match '2026-11'
+        $concernLine[0] | Should -Match 'Pricing table last verified \d{4}-(0[1-9]|1[0-2])\b'
     }
 
     It 'reports HTTP failure as a single error with no budget tables' {
