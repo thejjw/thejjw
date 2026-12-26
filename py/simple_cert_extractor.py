@@ -330,6 +330,22 @@ def parse_target(target):
     # Default to port 443
     return target, 443
 
+def _extract_with_fallback(hostname, port, *, verbose):
+    """Try the built-in chain API first and announce each attempt only for the CLI."""
+    if sys.version_info >= (3, 13):
+        if verbose:
+            print("\n✅ Trying Python 3.13+ built-in SSL methods...")
+        cert = extract_root_cert_builtin(hostname, port)
+        if cert:
+            return cert
+    elif verbose:
+        print(f"\n📝 Python {sys.version_info.major}.{sys.version_info.minor} detected - skipping built-in SSL (need 3.13+)")
+
+    if verbose:
+        print("\n🔧 Using OpenSSL command...")
+    return extract_root_cert_openssl(hostname, port)
+
+
 def extract_root_certificate(target):
     """
     Main function to extract root certificate (complete workflow)
@@ -353,44 +369,31 @@ def extract_root_certificate(target):
     print(f"🎯 Target: {hostname}:{port}")
     print(f"🐍 Python version: {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")
     
-    cert_pem = None
-    
-    # Try Python 3.13+ built-in method first
-    if sys.version_info >= (3, 13):
-        print("\n✅ Trying Python 3.13+ built-in SSL methods...")
-        cert_pem = extract_root_cert_builtin(hostname, port)
-    else:
-        print(f"\n📝 Python {sys.version_info.major}.{sys.version_info.minor} detected - skipping built-in SSL (need 3.13+)")
-    
-    # Fall back to OpenSSL (works for all Python versions)
-    if not cert_pem:
-        print("\n🔧 Using OpenSSL command...")
-        cert_pem = extract_root_cert_openssl(hostname, port)
-    
+    cert_pem = _extract_with_fallback(hostname, port, verbose=True)
     if not cert_pem:
         print("❌ Failed to extract root certificate")
         return False
     
     # Save certificate
     output_file = f"{hostname}_root.crt"
-    if save_certificate(cert_pem, output_file):
-        print(f"\n🎉 SUCCESS!")
-        print(f"📁 Root certificate saved: {output_file}")
-        print(f"🔧 Install: certlm.msc → Trusted Root CA → Import")
-        
-        # Show certificate preview
-        print(f"\n📋 Certificate preview:")
-        lines = cert_pem.split('\n')
-        for i, line in enumerate(lines[:3]):  # Show first 3 lines
+    if not save_certificate(cert_pem, output_file):
+        return False
+
+    print(f"\n🎉 SUCCESS!")
+    print(f"📁 Root certificate saved: {output_file}")
+    print(f"🔧 Install: certlm.msc → Trusted Root CA → Import")
+
+    # Show certificate preview
+    print(f"\n📋 Certificate preview:")
+    lines = cert_pem.split('\n')
+    for line in lines[:3]:
+        print(f"   {line}")
+    if len(lines) > 6:
+        print("   ...")
+        for line in lines[-3:]:  # Show last 3 lines
             print(f"   {line}")
-        if len(lines) > 6:
-            print("   ...")
-            for line in lines[-3:]:  # Show last 3 lines
-                print(f"   {line}")
-        
-        return True
-    
-    return False
+
+    return True
 
 # Example library usage functions
 def get_certificate_as_string(hostname, port=443):
@@ -409,14 +412,7 @@ def get_certificate_as_string(hostname, port=443):
         if cert:
             print("Got certificate!")
     """
-    # Try Python 3.13+ method first
-    if sys.version_info >= (3, 13):
-        cert = extract_root_cert_builtin(hostname, port)
-        if cert:
-            return cert
-    
-    # Fall back to OpenSSL
-    return extract_root_cert_openssl(hostname, port)
+    return _extract_with_fallback(hostname, port, verbose=False)
 
 def batch_extract_certificates(targets, output_dir="."):
     """
