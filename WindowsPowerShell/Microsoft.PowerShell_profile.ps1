@@ -7785,23 +7785,35 @@ function Invoke-MediaBatch {
 .DESCRIPTION
     Runs cjxl, ab-av1, then filtered AV1 transcoding on remaining videos.
     Each stage can delete originals. The final stage uses DeleteSafe.
-    Prints the location and time at each boundary and moves up one directory
-    only if the chain completes. Check the logs for individual file failures.
+    Prints the location and time at each boundary. When the chain completes,
+    moves up one directory and appends .cvt to the processed folder name once.
+    Check the logs for individual file failures.
 .EXAMPLE
     mediabatch
 #>
     [CmdletBinding()]
     param()
 
+    # Resolve once: Windows PowerShell can escape brackets when resolving ".".
+    $folder = Get-Item -LiteralPath $PWD.Path -ErrorAction Stop
+    if ($folder -isnot [IO.DirectoryInfo] -or -not $folder.Parent) {
+        throw 'Run mediabatch in a non-root filesystem directory.'
+    }
+
     Invoke-And `
         { Get-Location } { Get-Date } `
-        { Convert-JpgToJxlCjxl -Log } `
+        { Convert-JpgToJxlCjxl -Path $folder.FullName -Log } `
         { Get-Location } { Get-Date } `
-        { Convert-VideoToAv1AbAv1 -DeleteOriginal } `
+        { Convert-VideoToAv1AbAv1 -Path $folder.FullName -DeleteOriginal } `
         { Get-Location } { Get-Date } `
-        { Convert-VideoToAv1 -Filter -Everything -DeleteSafe } `
+        { Convert-VideoToAv1 -Path $folder.FullName -Filter -Everything -DeleteSafe } `
         { Get-Location } { Get-Date } `
-        { Set-Location .. }
+        { Set-Location -LiteralPath $folder.Parent.FullName } `
+        {
+            if ($folder.Name -notlike '*.cvt') {
+                Rename-Item -LiteralPath $folder.FullName -NewName ($folder.Name + '.cvt') -ErrorAction Stop
+            }
+        }
 }
 
 Set-Alias -Name mediabatch -Value Invoke-MediaBatch
