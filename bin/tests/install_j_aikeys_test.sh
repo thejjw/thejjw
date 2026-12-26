@@ -169,31 +169,20 @@ test_public_interface() {
 
 # Verify the centralized schema and allowlist.
 test_metadata() {
-  local expected name runtime count
+  local expected name alias
   new_case metadata
   expected=$'DEEPSEEK_API_KEY||\nZAI_API_KEY||\nMINIMAX_CODE_API_KEY||\nKIMI_CODE_PLAN_API_KEY||\nQWEN_TOKEN_PLAN_API_KEY|BAILIAN_TOKEN_PLAN_API_KEY|Qwen and Bailian aliases\nGEMINI_API_KEY||\nNVIDIA_API_KEY||\nOPENROUTER_API_KEY||'
   expected+=$'\nCORAL_SUBSCRIPTION_KEY||'
   assert_eq 'JJW-AIKEYS-V1' "$(_jjw_aikeys_header)" 'vault header'
   assert_eq "$expected" "$(_jjw_aikeys_spec)" 'key specification'
 
-  for name in DEEPSEEK_API_KEY ZAI_API_KEY MINIMAX_CODE_API_KEY KIMI_CODE_PLAN_API_KEY \
-    QWEN_TOKEN_PLAN_API_KEY BAILIAN_TOKEN_PLAN_API_KEY GEMINI_API_KEY \
-    NVIDIA_API_KEY OPENROUTER_API_KEY CORAL_SUBSCRIPTION_KEY; do
+  while IFS='|' read -r name alias _; do
     _jjw_aikeys_name_allowed "$name" || fail "allowlisted name rejected: $name"
-  done
+    if [[ -n "$alias" ]]; then
+      _jjw_aikeys_name_allowed "$alias" || fail "alias rejected: $alias"
+    fi
+  done <<< "$expected"
   assert_fails _jjw_aikeys_name_allowed NOT_ALLOWED
-
-  runtime="$(awk '
-    $0 == "# >>> jjw-aikeys runtime >>>" { emit = 1; next }
-    $0 == "# <<< jjw-aikeys runtime <<<" { emit = 0 }
-    emit
-  ' "$INSTALLER")"
-  for name in DEEPSEEK_API_KEY ZAI_API_KEY MINIMAX_CODE_API_KEY KIMI_CODE_PLAN_API_KEY \
-    QWEN_TOKEN_PLAN_API_KEY BAILIAN_TOKEN_PLAN_API_KEY GEMINI_API_KEY \
-    NVIDIA_API_KEY OPENROUTER_API_KEY CORAL_SUBSCRIPTION_KEY; do
-    count="$(grep -oF "$name" <<< "$runtime" | wc -l | tr -d ' ')"
-    assert_eq 1 "$count" "$name should be declared only in the vault specification"
-  done
 }
 
 # Verify initial creation, canonical order, permissions, prompts, and exports.

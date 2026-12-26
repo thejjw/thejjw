@@ -85,14 +85,6 @@ sole_child_dir() {
   printf '%s' "$found"
 }
 
-test_empty_directory_scan_succeeds() {
-  local base="$TEST_ROOT/empty"
-  mkdir -p "$base"
-  load_embedded_nrd
-  (cd "$base" && nrd >/dev/null) || fail 'nrd failed'
-  sole_child_dir "$base" >/dev/null
-}
-
 test_directory_with_only_files_succeeds() {
   local base="$TEST_ROOT/files-only"
   mkdir -p "$base"
@@ -124,24 +116,6 @@ test_explicit_name_is_unchanged() {
   load_embedded_nrd
   (cd "$base" && nrd -n given-name >/dev/null)
   assert_dir "$base/given-name" 'explicit name'
-}
-
-test_parent_path_with_spaces_succeeds() {
-  local base="$TEST_ROOT/with space"
-  mkdir -p "$base"
-  load_embedded_nrd
-  (cd "$base" && nrd >/dev/null) || fail 'nrd failed'
-  sole_child_dir "$base" >/dev/null
-}
-
-test_caller_options_unchanged_after_run() {
-  local base="$TEST_ROOT/options" before after
-  mkdir -p "$base"
-  load_embedded_nrd
-  before="$-"
-  (cd "$base" && nrd >/dev/null) || fail 'nrd failed'
-  after="$-"
-  assert_eq "$before" "$after" 'caller option state'
 }
 
 test_malformed_sections_preserve_profile() {
@@ -218,10 +192,16 @@ test_old_version_marker_upgrades_once_and_idempotent() {
 }
 
 test_generated_name_has_nonempty_components() {
-  local base="$TEST_ROOT/components" child name
+  local base="$TEST_ROOT/empty parent" child name
   mkdir -p "$base"
   load_embedded_nrd
-  (cd "$base" && nrd >/dev/null) || fail 'nrd failed'
+  # Check shell options in the same subshell that calls nrd and changes directory.
+  (
+    cd "$base" || fail 'cd failed'
+    before="$-"
+    nrd >/dev/null || fail 'nrd failed'
+    assert_eq "$before" "$-" 'caller option state'
+  )
   child="$(sole_child_dir "$base")"
   name="$(basename "$child")"
   # color-adjective-noun: every component nonempty in both target shells.
@@ -241,6 +221,8 @@ test_exhausted_palette_warns_and_uses_that_color() {
   local base="$TEST_ROOT/exhausted" color warned name new="" entry
   mkdir -p "$base"
   write_embedded_nrd
+  # shellcheck source=/dev/null
+  source "$TEST_ROOT/nrd_block.sh"
   for color in $(nrd_palette); do mkdir -p "$base/$color-seed-x"; done
   local stderr_file="$TEST_ROOT/nrd-stderr.txt"
   (cd "$base" && nrd >/dev/null 2>"$stderr_file") || fail 'nrd failed'
@@ -275,12 +257,9 @@ test_two_sequential_calls_pick_different_names() {
   [[ "$first" != "$second" ]] || fail "sequential calls replayed the draw '$first'"
 }
 
-run_test 'bash: empty directory scan succeeds' test_empty_directory_scan_succeeds
 run_test 'bash: directory with only files succeeds' test_directory_with_only_files_succeeds
 run_test 'bash: existing color-prefixed children scanned' test_existing_color_children_still_scanned
 run_test 'bash: explicit name unchanged' test_explicit_name_is_unchanged
-run_test 'bash: parent path with spaces succeeds' test_parent_path_with_spaces_succeeds
-run_test 'bash: caller options unchanged' test_caller_options_unchanged_after_run
 run_test 'bash: generated name has nonempty components' test_generated_name_has_nonempty_components
 run_test 'bash: exhausted palette warns and uses that color' test_exhausted_palette_warns_and_uses_that_color
 run_test 'bash: two sequential calls pick different names' test_two_sequential_calls_pick_different_names
@@ -289,14 +268,6 @@ run_test 'installer: linked profiles preserve links, permissions and final line'
 run_test 'installer: version 2 block upgrades once, rerun idempotent' test_old_version_marker_upgrades_once_and_idempotent
 
 if command -v zsh >/dev/null 2>&1; then
-  test_zsh_empty_directory_scan_succeeds() {
-    local base="$TEST_ROOT/zsh-empty"
-    mkdir -p "$base"
-    write_embedded_nrd
-    zsh -f -e -c "source '$TEST_ROOT/nrd_block.sh'; cd '$base'; nrd >/dev/null" || fail 'zsh nrd failed'
-    sole_child_dir "$base" >/dev/null
-  }
-
   test_zsh_caller_options_restored() {
     local base="$TEST_ROOT/zsh-options"
     mkdir -p "$base"
@@ -320,7 +291,7 @@ if command -v zsh >/dev/null 2>&1; then
   }
 
   test_zsh_generated_name_has_nonempty_components() {
-    local base="$TEST_ROOT/zsh-components" child name
+    local base="$TEST_ROOT/zsh empty parent" child name
     mkdir -p "$base"
     write_embedded_nrd
     # 1-based zsh subscripts must not empty the random name components.
@@ -357,7 +328,6 @@ if command -v zsh >/dev/null 2>&1; then
     [[ "$first" != "$second" ]] || fail "zsh sequential calls replayed the draw '$first'"
   }
 
-  run_test 'zsh: empty directory scan succeeds' test_zsh_empty_directory_scan_succeeds
   run_test 'zsh: caller option state restored' test_zsh_caller_options_restored
   run_test 'zsh: explicit name unchanged' test_zsh_explicit_name_is_unchanged
   run_test 'zsh: generated name has nonempty components' test_zsh_generated_name_has_nonempty_components
