@@ -6,6 +6,7 @@ Finds conservative sibling-source candidates for a target document.
 Ranks files in the target directory when their filename stem matches exactly or
 matches after removal of a terminal locale token. Results are informational;
 callers must inspect candidates before treating them as sources.
+Json output is always an array, including when no candidates match.
 #>
 
 [CmdletBinding()]
@@ -34,7 +35,8 @@ $localeSuffixPattern = '(?i)(?:[-_.](?:[a-z]{2,3})(?:[-_][a-z]{2})?)$'
 $targetStem = [System.IO.Path]::GetFileNameWithoutExtension($target.Name)
 $normalizedTargetStem = $targetStem -replace $localeSuffixPattern, ''
 
-$results = Get-ChildItem -LiteralPath $target.DirectoryName -File |
+$results = @(
+    Get-ChildItem -LiteralPath $target.DirectoryName -File |
     Where-Object {
         $_.FullName -ne $target.FullName -and
         $documentExtensions -contains $_.Extension.ToLowerInvariant()
@@ -61,9 +63,11 @@ $results = Get-ChildItem -LiteralPath $target.DirectoryName -File |
         }
     } |
     Sort-Object -Property @{ Expression = 'Confidence'; Descending = $true }, Path
+)
 
 if ($OutputFormat -eq 'Json') {
-    @($results) | ConvertTo-Json -Depth 3
+    # Piping the collection would unwrap singletons and suppress empty arrays.
+    ConvertTo-Json -InputObject $results -Depth 3
 }
 else {
     $results
