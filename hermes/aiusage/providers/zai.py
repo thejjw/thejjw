@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from ..contract import RESET_API, UsageReport, Window, parse_timestamp
+from ..contract import RESET_API, UsageReport, Window, parse_number, parse_timestamp
 from ..http import get_json, quote_window
 from ..render import format_tokens
 
@@ -43,14 +43,6 @@ def _limit_label(limit: dict) -> str:
     return f"{_window_name(limit.get('unit'))} {noun}"
 
 
-def _as_float(value: float | int | str | None) -> float | None:
-    """Coerce numeric strings to float, tolerating junk."""
-    try:
-        return None if value is None else float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _sum_series(value: object) -> int:
     """Total a series of hourly counts, tolerating a scalar or junk."""
     if isinstance(value, list):
@@ -75,13 +67,13 @@ def parse(
         reset_at = parse_timestamp(limit.get("nextResetTime"))
         window_label = _window_name(limit.get("unit"))
         detail = None
-        used, total = _as_float(limit.get("currentValue")), _as_float(limit.get("usage"))
+        used, total = parse_number(limit.get("currentValue")), parse_number(limit.get("usage"))
         if used is not None and total:
             detail = f"{used:.0f}/{total:.0f}"
         windows.append(
             Window(
                 label=_limit_label(limit),
-                used_percent=_as_float(limit.get("percentage")),
+                used_percent=parse_number(limit.get("percentage")),
                 resets_at=reset_at,
                 resets_source=RESET_API if reset_at else None,
                 # A rolling window has no anchor, so an absent reset stays absent.
@@ -95,11 +87,11 @@ def parse(
         total = (_unwrap(model_usage).get("totalUsage") or {})
         calls = total.get("totalModelCallCount")
         tokens = total.get("totalTokensUsage")
-        line = f"24h: {int(calls or 0)} calls · {format_tokens(_as_float(tokens))} tokens"
+        line = f"24h: {int(calls or 0)} calls · {format_tokens(parse_number(tokens))} tokens"
         models = total.get("modelSummaryList") or []
         if models:
-            top = max(models, key=lambda m: _as_float(m.get("totalTokens")) or 0)
-            line += f" ({top.get('modelName')} {format_tokens(_as_float(top.get('totalTokens')))})"
+            top = max(models, key=lambda m: parse_number(m.get("totalTokens")) or 0)
+            line += f" ({top.get('modelName')} {format_tokens(parse_number(top.get('totalTokens')))})"
         details.append(line)
     if tool_usage:
         data_tools = _unwrap(tool_usage)

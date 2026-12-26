@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from ..contract import RESET_API, UsageReport, Window, parse_timestamp
+from ..contract import RESET_API, UsageReport, Window, parse_number, parse_timestamp
 from ..http import get_json
 
 URL = "https://www.minimax.io/v1/token_plan/remains"
@@ -18,10 +18,8 @@ SOURCE = "token_plan_api"
 
 def _remaining_to_used(value: float | int | str | None) -> float | None:
     """Invert a remaining percentage into a used percentage."""
-    try:
-        return None if value is None else max(0.0, 100 - float(value))
-    except (TypeError, ValueError):
-        return None
+    remaining = parse_number(value)
+    return None if remaining is None else max(0.0, 100 - remaining)
 
 
 def parse(doc: dict, *, fetched_at: datetime | None = None) -> UsageReport:

@@ -17,6 +17,14 @@ RESET_DERIVED = "derived"  # computed from a window start plus its duration
 RESET_RELATIVE = "relative"  # provider returned a countdown in seconds
 
 
+def parse_number(value: float | int | str | None) -> float | None:
+    """Coerce numeric strings to float, tolerating junk."""
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def parse_timestamp(value: object) -> datetime | None:
     """Parse an ISO-8601 string, epoch seconds, or epoch milliseconds into an aware datetime."""
     if value is None or value == "":

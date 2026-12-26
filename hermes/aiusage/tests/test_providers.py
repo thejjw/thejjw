@@ -278,6 +278,13 @@ class MinimaxTests(unittest.TestCase):
         self.assertEqual(general_interval.used_percent, 0.0)
         self.assertEqual(general_week.used_percent, 1.0)
 
+    def test_remaining_percent_accepts_numeric_strings_and_ignores_invalid_values(self):
+        for value, expected in [("75.5", 24.5), ("105", 0.0), (None, None), ("bad", None), ([], None)]:
+            with self.subTest(value=value):
+                row = {"current_weekly_remaining_percent": value}
+                report = minimax.parse({"model_remains": [row]}, fetched_at=NOW)
+                self.assertEqual(report.windows[1].used_percent, expected)
+
     def test_counts_only_shown_when_a_total_exists(self):
         self.assertIsNone(self.report.windows[0].detail)
         self.assertEqual(self.report.windows[2].detail, "0/3")

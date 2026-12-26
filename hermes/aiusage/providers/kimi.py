@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timedelta, timezone
 
-from ..contract import RESET_API, RESET_RELATIVE, UsageReport, Window, parse_timestamp
+from ..contract import RESET_API, RESET_RELATIVE, UsageReport, Window, parse_number, parse_timestamp
 from ..http import get_json
 
 DEFAULT_BASE = "https://api.kimi.com/coding/v1"
@@ -84,7 +84,7 @@ def parse(doc: dict, *, fetched_at: datetime | None = None) -> UsageReport:
             block = usages.get(key) or {}
             if not block:
                 continue
-            ratio = _as_float(block.get("used_ratio"))
+            ratio = parse_number(block.get("used_ratio"))
             windows.append(
                 Window(
                     label=label,
@@ -104,7 +104,7 @@ def parse(doc: dict, *, fetched_at: datetime | None = None) -> UsageReport:
             Window(
                 label=str(usage.get("name") or usage.get("title") or "weekly"),
                 used_percent=_used_percent(
-                    _as_float(usage.get("limit")), _as_float(usage.get("remaining"))
+                    parse_number(usage.get("limit")), parse_number(usage.get("remaining"))
                 ),
                 resets_at=parse_timestamp(usage.get("resetTime") or usage.get("reset_at")),
                 resets_source=RESET_API,
@@ -129,7 +129,7 @@ def parse(doc: dict, *, fetched_at: datetime | None = None) -> UsageReport:
         )
         source = RESET_API
         if reset_at is None:
-            seconds = _as_float(detail.get("reset_in") or detail.get("ttl"))
+            seconds = parse_number(detail.get("reset_in") or detail.get("ttl"))
             if seconds:
                 reset_at = fetched + timedelta(seconds=seconds)
                 source = RESET_RELATIVE
@@ -137,7 +137,7 @@ def parse(doc: dict, *, fetched_at: datetime | None = None) -> UsageReport:
             Window(
                 label=_window_label(window_meta.get("duration"), window_meta.get("timeUnit")),
                 used_percent=_used_percent(
-                    _as_float(detail.get("limit")), _as_float(detail.get("remaining"))
+                    parse_number(detail.get("limit")), parse_number(detail.get("remaining"))
                 ),
                 resets_at=reset_at,
                 resets_source=source if reset_at else None,
@@ -149,7 +149,7 @@ def parse(doc: dict, *, fetched_at: datetime | None = None) -> UsageReport:
     wallet = doc.get("boosterWallet")
     if isinstance(wallet, dict):
         balance = wallet.get("balance") or {}
-        units = _as_float(balance.get("amount"))
+        units = parse_number(balance.get("amount"))
         if units and str(balance.get("type", "")).upper() == "BOOSTER":
             # Fixed point: 1,000,000 units = 1 cent.
             details.append(f"booster {units / 1e6 / 100:.2f}")
@@ -161,14 +161,6 @@ def parse(doc: dict, *, fetched_at: datetime | None = None) -> UsageReport:
         windows=windows,
         details=details,
     )
-
-
-def _as_float(value: float | int | str | None) -> float | None:
-    """Coerce numeric strings to float, tolerating junk."""
-    try:
-        return None if value is None else float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def fetch(api_key: str, *, fetched_at: datetime | None = None) -> UsageReport:
