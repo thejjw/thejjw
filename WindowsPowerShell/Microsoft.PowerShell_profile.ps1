@@ -271,6 +271,27 @@ $_DshInternal = @{
                 @{ id = 'deepseek-v4.1-flash-abliterated-value'; contextWindow = 1048576 }
             )
         }
+        # Keep pi-ai's built-in Go ID for its per-conversation session header.
+        'opencode-go' = @{
+            displayName = 'OpenCode Go'
+            api = 'openai-completions'
+            baseURL = 'https://opencode.ai/inference/go/openai/v1'
+            apiKeyEnv = 'OPENCODE_GO_API_KEY'
+            models = @(@{ id = 'deepseek-v4.1-flash'; contextWindow = 1000000 })
+        }
+        'alibaba-token-plan' = @{
+            displayName = 'QwenCloud Token Plan'
+            api = 'openai-completions'
+            baseURL = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1'
+            apiKeyEnv = 'QWEN_TOKEN_PLAN_API_KEY'
+            models = @(@{ id = 'deepseek-v4.1-flash'; contextWindow = 1000000 })
+        }
+        'minimax-code' = @{
+            api = 'anthropic-messages'
+            baseURL = 'https://api.minimax.io/anthropic'
+            apiKeyEnv = 'MINIMAX_CODE_API_KEY'
+            models = @(@{ id = 'DeepSeek-Flash'; contextWindow = 1000000 })
+        }
     }
 }
 
@@ -10508,7 +10529,7 @@ function Install-QwenSettings {
 function Install-DshSettings {
     <#
 .SYNOPSIS
-    Disables DSH session-log uploads and adds CoralBricks without selecting a model.
+    Disables DSH session-log uploads and adds DeepSeek Flash providers without selecting a model.
 .DESCRIPTION
     Updates the web and headless profile patches under DSH_HOME (default ~/.dsh).
     Uses the global npm installation of DSH and its bundled YAML parser.
@@ -10521,7 +10542,7 @@ function Install-DshSettings {
     $root = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $HOME '.dsh' }
     $sentinel = Join-Path $root '.config_setup_done'
     if (-not $Force -and (Test-Path -LiteralPath $sentinel)) { return }
-    if (-not $PSCmdlet.ShouldProcess($root, 'Configure DSH privacy and CoralBricks models')) { return }
+    if (-not $PSCmdlet.ShouldProcess($root, 'Configure DSH privacy and DeepSeek Flash providers')) { return }
 
     $modules = npm root -g
     if ($LASTEXITCODE -ne 0 -or -not $modules) { throw 'dsh: cannot locate global npm packages.' }
@@ -10579,7 +10600,7 @@ for (const { file, text } of ['web', 'headless'].map(prepare)) {
     $_DshInternal.Providers | ConvertTo-Json -Depth 8 -Compress | node -e $update $yaml $root
     if ($LASTEXITCODE -ne 0) { throw 'dsh: failed to configure profile patches.' }
     $null = New-Item -ItemType File -Path $sentinel -Force -ErrorAction Stop
-    Write-Host 'dsh: session-log uploads disabled and CoralBricks models configured' -ForegroundColor Green
+    Write-Host 'dsh: session-log uploads disabled and DeepSeek Flash providers configured' -ForegroundColor Green
 }
 
 function Install-GrokSettings {

@@ -31,6 +31,17 @@ Describe 'Install-DshSettings' -Skip:(-not (Get-Command dsh -ErrorAction Silentl
             $dump | Should -Match 'deepseek-v4\.1-flash-value'
             $dump | Should -Match 'deepseek-v4\.1-flash-abliterated-value'
             $patch = Join-Path $env:DSH_HOME "profiles\$app\cordis.patch.yml"
+            $yaml = Join-Path (npm root -g) '@deepseek-ai\dsh\node_modules\yaml'
+            $providers = node -e @'
+const rows = require(process.argv[1]).parse(require('node:fs').readFileSync(process.argv[2], 'utf8'))
+console.log(JSON.stringify(rows.find(row => row.id === 'llm-pi-ai').config.providers))
+'@ $yaml $patch | ConvertFrom-Json
+            $providers.'opencode-go'.apiKeyEnv | Should -Be 'OPENCODE_GO_API_KEY'
+            $providers.'opencode-go'.models[0].id | Should -BeExactly 'deepseek-v4.1-flash'
+            $providers.'alibaba-token-plan'.apiKeyEnv | Should -Be 'QWEN_TOKEN_PLAN_API_KEY'
+            $providers.'alibaba-token-plan'.models[0].id | Should -BeExactly 'deepseek-v4.1-flash'
+            $providers.'minimax-code'.apiKeyEnv | Should -Be 'MINIMAX_CODE_API_KEY'
+            $providers.'minimax-code'.models[0].id | Should -BeExactly 'DeepSeek-Flash'
             [IO.File]::ReadAllText($patch) | Should -Not -Match 'agent-default-model'
         }
     }
