@@ -11044,8 +11044,8 @@ function Install-OmpSettings {
     when base settings were provisioned previously. Requires no PowerShell 7.
 
     Seals the judge fallback chain in ~/.omp/agent/config.yml to prevent unexpected cloud
-    fallthrough, enables the 'find' tool, adds the qwencloud-payg provider to models.yml, and
-    provisions the tok/s readout extension (extensions/tps.ts) from this repository, tracking
+    fallthrough, enables extended context and the 'find' tool, adds the qwencloud-payg provider
+    to models.yml, and provisions the tok/s readout extension (extensions/tps.ts), tracking
     upstream updates while preserving local edits. Preserves existing user settings (themes,
     composers, and active default/advisor roles).
 
@@ -11213,6 +11213,22 @@ function Install-OmpSettings {
 
     [IO.File]::WriteAllText($configFile, (($updated -join $newline).TrimEnd() + $newline), [Text.UTF8Encoding]::new($false))
     Write-Host "omp: configuration updated in $configFile" -ForegroundColor Green
+
+    # Keep the CLI write in the same agent directory as the other base settings.
+    $prevAgentDir = $env:PI_CODING_AGENT_DIR
+    try {
+        $env:PI_CODING_AGENT_DIR = (Resolve-Path -LiteralPath $OmpDir).ProviderPath
+        & omp config set extendedContext true | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "omp config set exited with code $LASTEXITCODE" }
+        Write-Host "omp: extended context enabled" -ForegroundColor Green
+    }
+    catch {
+        Write-Warning "omp: could not enable extended context: $($_.Exception.Message)"
+        return
+    }
+    finally {
+        $env:PI_CODING_AGENT_DIR = $prevAgentDir
+    }
 
     # 3. Ensure the QwenCloud pay-as-you-go provider exists in models.yml.
     #    Separate provider id from `alibaba-token-plan`: the plan key (sk-sp-) only
