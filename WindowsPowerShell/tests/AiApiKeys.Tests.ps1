@@ -157,6 +157,29 @@ Describe 'AI API key credential helpers' {
         [Microsoft.Win32.Registry]::GetValue($_AiKeysInternal.FallbackPath, 'QWEN_TOKEN_PLAN_API_KEY', $null) | Should -BeNullOrEmpty
     }
 
+    It 'never backfills Bailian from a previous provider when Qwen is unreadable' {
+        $script:existingCredentials['KIMI_CODE_PLAN_API_KEY'] = 'kimi-only'
+        [Microsoft.Win32.Registry]::SetValue($_AiKeysInternal.FallbackPath, 'QWEN_TOKEN_PLAN_API_KEY', 'invalid')
+        Set-AiApiKeysCS -WarningAction SilentlyContinue
+        $script:savedCredentials.Count | Should -Be 0
+        Should -Invoke Read-Host -Exactly -Times 0 -ParameterFilter { $Prompt -like '*QWEN_TOKEN_PLAN_API_KEY*' }
+    }
+
+    It 'keeps loading later providers and reports the unreadable key' {
+        [Microsoft.Win32.Registry]::SetValue($_AiKeysInternal.FallbackPath, 'QWEN_TOKEN_PLAN_API_KEY', 'invalid')
+        $script:existingCredentials['OPENCODE_GO_API_KEY'] = 'later-key'
+        Load-AiApiKeysFromCS -Quiet -WarningVariable warnings -WarningAction SilentlyContinue
+        $env:OPENCODE_GO_API_KEY | Should -Be 'later-key'
+        "$warnings" | Should -Match 'Failed to load: QWEN_TOKEN_PLAN_API_KEY'
+    }
+
+    It 'reports partial cleanup instead of success when the vault cannot open' {
+        $script:failRead = $true
+        Remove-AiApiKeysFromCS -Confirm:$false -WarningVariable warnings -WarningAction SilentlyContinue
+        "$warnings" | Should -Match 'Rerun Remove-AiApiKeysFromCS'
+        "$warnings" | Should -Match 'Cleanup incomplete'
+    }
+
     It 'removes the deprecated Set-AiApiKeys command' {
         $script:deprecatedFunctionExists | Should -BeFalse
     }
