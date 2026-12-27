@@ -274,15 +274,15 @@ $_DshInternal = @{
         # Keep pi-ai's built-in Go ID for its per-conversation session header.
         'opencode-go' = @{
             displayName = 'OpenCode Go'
-            api = 'openai-completions'
-            baseURL = 'https://opencode.ai/inference/go/openai/v1'
+            api = 'anthropic-messages'
+            baseURL = 'https://opencode.ai/inference/go/anthropic'
             apiKeyEnv = 'OPENCODE_GO_API_KEY'
             models = @(@{ id = 'deepseek-v4.1-flash'; contextWindow = 1000000 })
         }
         'alibaba-token-plan' = @{
             displayName = 'QwenCloud Token Plan'
-            api = 'openai-completions'
-            baseURL = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1'
+            api = 'anthropic-messages'
+            baseURL = 'https://token-plan.maas.qwencloudapi.com/apps/anthropic'
             apiKeyEnv = 'QWEN_TOKEN_PLAN_API_KEY'
             models = @(@{ id = 'deepseek-v4.1-flash'; contextWindow = 1000000 })
         }

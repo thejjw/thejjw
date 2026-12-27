@@ -36,8 +36,12 @@ Describe 'Install-DshSettings' -Skip:(-not (Get-Command dsh -ErrorAction Silentl
 const rows = require(process.argv[1]).parse(require('node:fs').readFileSync(process.argv[2], 'utf8'))
 console.log(JSON.stringify(rows.find(row => row.id === 'llm-pi-ai').config.providers))
 '@ $yaml $patch | ConvertFrom-Json
+            $providers.'opencode-go'.api | Should -Be 'anthropic-messages'
+            $providers.'opencode-go'.baseURL | Should -Be 'https://opencode.ai/inference/go/anthropic'
             $providers.'opencode-go'.apiKeyEnv | Should -Be 'OPENCODE_GO_API_KEY'
             $providers.'opencode-go'.models[0].id | Should -BeExactly 'deepseek-v4.1-flash'
+            $providers.'alibaba-token-plan'.api | Should -Be 'anthropic-messages'
+            $providers.'alibaba-token-plan'.baseURL | Should -Be 'https://token-plan.maas.qwencloudapi.com/apps/anthropic'
             $providers.'alibaba-token-plan'.apiKeyEnv | Should -Be 'QWEN_TOKEN_PLAN_API_KEY'
             $providers.'alibaba-token-plan'.models[0].id | Should -BeExactly 'deepseek-v4.1-flash'
             $providers.'minimax-code'.apiKeyEnv | Should -Be 'MINIMAX_CODE_API_KEY'
