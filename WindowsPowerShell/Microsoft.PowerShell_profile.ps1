@@ -375,6 +375,7 @@ $_AiToolsInternal = @{
         'pnpm.pnpm',
         'SQLite.SQLite',
         'koalaman.shellcheck',
+        'Artempyanykh.Marksman',
         'Microsoft.VisualStudioCode',
         'VSCodium.VSCodium',
         'marlocarlo.psmux',
@@ -471,7 +472,12 @@ $_AiToolsInternal = @{
         'typescript',
         'eslint',
         'prettier',
-        'terser'
+        'terser',
+        # Language servers for coding agents and editors
+        'vscode-langservers-extracted',
+        'yaml-language-server',
+        'bash-language-server',
+        'pyright'
     )
 
     # commented out entries:
