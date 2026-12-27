@@ -19658,16 +19658,15 @@ function Set-AiApiKeysCS {
 
     Write-Host "Checking existing API keys:" -ForegroundColor Cyan
     $found = @{}
-    foreach ($n in $names) {
-        $v = $store.ReadKey($n)
-        $found[$n] = $v
-        Write-Host " - $($n) : $(MaskValue $v)"
-    }
-
-    # Show aliases too, so a missing alias is visible instead of silently desynced.
-    foreach ($alias in @($_AiKeysInternal.Aliases)) {
-        $found[$alias.Alias] = $store.ReadKey($alias.Alias)
-        Write-Host " - $($alias.Alias) : $(MaskValue $found[$alias.Alias]) (alias of $($alias.Source))"
+    # A present null means missing. Leave failed reads out entirely so they
+    # cannot be overwritten or used as the source of an alias backfill.
+    foreach ($n in @($names) + @($_AiKeysInternal.Aliases | ForEach-Object { $_.Alias })) {
+        try { $found[$n] = $store.ReadKey($n) }
+        catch {
+            Write-Warning "Cannot read ${n}; skipping this entry. $_"
+            continue
+        }
+        Write-Host " - $($n) : $(MaskValue $found[$n])"
     }
 
     Write-Host ""
@@ -19677,13 +19676,14 @@ function Set-AiApiKeysCS {
     Write-Host "You can press Enter to skip setting a key. To keep an existing value, leave it blank when prompted." -ForegroundColor Yellow
 
     foreach ($n in $names) {
+        if (-not $found.ContainsKey($n)) { continue }
         $current = $found[$n]
         if ($current -and -not $Force) {
             # Backfill a missing alias from the stored source value so a key set
             # before the alias existed gets repaired without prompting (aliases
             # are otherwise only written as a side effect of saving the source).
             foreach ($alias in @($_AiKeysInternal.Aliases | Where-Object { $_.Source -eq $n })) {
-                if (-not $found[$alias.Alias]) {
+                if ($found.ContainsKey($alias.Alias) -and -not $found[$alias.Alias]) {
                     try {
                         $null = $store.SaveKey($alias.Alias, $current)
                         Write-Host "Backfilled $($alias.Alias) from existing $n." -ForegroundColor Cyan
@@ -19720,6 +19720,7 @@ function Set-AiApiKeysCS {
             # Aliases ride along with their source key instead of being prompted for.
             foreach ($alias in @($_AiKeysInternal.Aliases | Where-Object { $_.Source -eq $n })) {
                 try {
+                    if (-not $found.ContainsKey($alias.Alias)) { continue }
                     $destination = $store.SaveKey($alias.Alias, $plain)
                     Write-Host "Duplicated $n to $($alias.Alias) in $destination." -ForegroundColor Cyan
                 }
@@ -19730,7 +19731,7 @@ function Set-AiApiKeysCS {
         }
         catch {
             Write-Error "Failed to save secure input for $($n): $_"
-            return
+            continue
         }
         finally {
             if ($ptr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
@@ -19768,6 +19769,7 @@ function Load-AiApiKeysFromCS {
     $names = @($_AiKeysInternal.Names) + @($_AiKeysInternal.Aliases | ForEach-Object { $_.Alias })
 
     $loadedCount = 0
+    $failed = @()
     foreach ($n in $names) {
         try {
             $envKey = $store.ReadKey($n)
@@ -19777,14 +19779,16 @@ function Load-AiApiKeysFromCS {
             }
         }
         catch {
-            Write-Warning "Failed to load $n`: $_"
-            return
+            $failed += $n
         }
     }
     if ($store.Unavailable) {
         Write-Warning "Cannot open Windows PasswordVault (0x80070002). Loaded $loadedCount API key(s) from the per-user DPAPI fallback."
-        return
     }
+    if ($failed.Count) {
+        Write-Warning "Loaded $loadedCount API key(s). Failed to load: $($failed -join ', ')."
+    }
+    if ($store.Unavailable -or $failed.Count) { return }
     if ($loadedCount -gt 0) {
         if ($Quiet) {
             Write-Host "Credential storage load completed." -ForegroundColor Green
@@ -19830,6 +19834,7 @@ function Remove-AiApiKeysFromCS {
 
     [void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType=WindowsRuntime]
     $vault = New-Object Windows.Security.Credentials.PasswordVault
+    $failureCount = 0
     try {
         # RetrieveAll returns a stable snapshot, so removing entries while iterating is safe.
         $credentials = @($vault.RetrieveAll() | Where-Object { $_.UserName -eq $_AiKeysInternal.UserName })
@@ -19839,21 +19844,27 @@ function Remove-AiApiKeysFromCS {
             Write-Error "Failed to enumerate Windows Credential Manager: $_"
             return
         }
-        Write-Warning 'Cannot open Windows PasswordVault (0x80070002). Vault entries cannot be removed; clearing only DPAPI fallback keys.'
+        $failureCount++
+        Write-Warning 'Cannot open Windows PasswordVault (0x80070002). Only fallback keys and their process variables can be cleared. Rerun Remove-AiApiKeysFromCS after vault recovery.'
         $credentials = @()
     }
 
     $removedCount = 0
-    $failureCount = 0
     $fallbackNames = @()
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(($_AiKeysInternal.FallbackPath -replace '^HKEY_CURRENT_USER\\', ''), $true)
     if ($key) {
         try {
             $fallbackNames = $key.GetValueNames()
             foreach ($name in $fallbackNames) {
-                $key.DeleteValue($name)
-                $removedCount++
-                Write-Verbose "Scrubbed credential: $name"
+                try {
+                    $key.DeleteValue($name)
+                    $removedCount++
+                    Write-Verbose "Scrubbed credential: $name"
+                }
+                catch {
+                    $failureCount++
+                    Write-Error "Failed to remove fallback credential '${name}': $_" -ErrorAction Continue
+                }
             }
         }
         finally { $key.Dispose() }
@@ -19886,9 +19897,10 @@ function Remove-AiApiKeysFromCS {
     }
 
     $message = "Scrubbed $removedCount credential(s) from the $($_AiKeysInternal.UserName) group and cleared $clearedCount process variable(s)."
-    Write-Host $message -ForegroundColor Green
     if ($failureCount -gt 0) {
-        Write-Warning "$failureCount operation(s) failed."
+        Write-Warning "Cleanup incomplete: $failureCount operation(s) failed. $message"
+    } else {
+        Write-Host $message -ForegroundColor Green
     }
 }
 
