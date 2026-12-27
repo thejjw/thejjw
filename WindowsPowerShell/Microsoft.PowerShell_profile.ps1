@@ -237,6 +237,64 @@ $_AiKeysInternal = @{
     # Every key shares one resource userName so they form a logical group in Credential
     # Manager and can be enumerated/cleared together.
     UserName = 'api-key'
+    FallbackPath = 'HKEY_CURRENT_USER\Software\thejjw\AiApiKeys'
+    # PasswordVault can construct successfully even when Windows cannot open
+    # the locker. Only ERROR_FILE_NOT_FOUND selects the per-user DPAPI store.
+    OpenStore = {
+        [void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType=WindowsRuntime]
+        $store = [pscustomobject]@{
+            Vault = New-Object Windows.Security.Credentials.PasswordVault
+            Path = $_AiKeysInternal.FallbackPath
+            UserName = $_AiKeysInternal.UserName
+            Unavailable = $false
+        }
+        # A fallback value remains authoritative after the locker recovers.
+        $store | Add-Member ScriptMethod ReadKey {
+            param($name)
+            $encrypted = [Microsoft.Win32.Registry]::GetValue($this.Path, $name, $null)
+            if ($null -ne $encrypted) {
+                $secret = ConvertTo-SecureString -String $encrypted -ErrorAction Stop
+                try { return [pscredential]::new($this.UserName, $secret).GetNetworkCredential().Password }
+                finally { $secret.Dispose() }
+            }
+            if ($this.Unavailable) { return }
+            try {
+                $cred = $this.Vault.Retrieve($name, $this.UserName)
+                $cred.RetrievePassword()
+                return $cred.Password
+            }
+            catch {
+                $hr = $_.Exception.GetBaseException().HResult
+                if ($hr -eq -2147023728) { return } # ERROR_NOT_FOUND: no such entry
+                if ($hr -ne -2147024894) { throw }
+                $this.Unavailable = $true
+            }
+        }
+        # Return the actual destination for status messages, including when
+        # the first failure occurs on Add rather than Retrieve.
+        $store | Add-Member ScriptMethod SaveKey {
+            param($name, $value)
+            if (-not $this.Unavailable -and $null -eq [Microsoft.Win32.Registry]::GetValue($this.Path, $name, $null)) {
+                try {
+                    $cred = New-Object Windows.Security.Credentials.PasswordCredential($name, $this.UserName, $value)
+                    $this.Vault.Add($cred)
+                    return 'Windows Credential Manager'
+                }
+                catch {
+                    if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
+                    $this.Unavailable = $true
+                }
+            }
+            $secret = ConvertTo-SecureString -String $value -AsPlainText -Force -ErrorAction Stop
+            try {
+                $encrypted = ConvertFrom-SecureString -SecureString $secret -ErrorAction Stop
+                [Microsoft.Win32.Registry]::SetValue($this.Path, $name, $encrypted)
+            }
+            finally { $secret.Dispose() }
+            return 'the current user DPAPI fallback (HKCU)'
+        }
+        return $store
+    }
     # Keys Set-AiApiKeysCS prompts for and Load-AiApiKeysFromCS injects into the session.
     Names    = @(
         'DEEPSEEK_API_KEY'
@@ -2923,17 +2981,12 @@ public class AiUsageTls {
         if ($v) { return $v }
 
         # 2. Windows Credential Manager (DPAPI-backed, survives reboots, no plaintext in registry)
-        [void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType=WindowsRuntime]
-        $vault = New-Object Windows.Security.Credentials.PasswordVault
-        try {
-            $cred = $vault.Retrieve($Name, $_AiKeysInternal.UserName)
-            $cred.RetrievePassword()
-            return $cred.Password
-        }
-        catch {
-            # 3. Fallback: legacy plaintext env vars for keys stored before Credential Manager migration
-            return [Environment]::GetEnvironmentVariable($Name, 'User')
-        }
+        $store = & $_AiKeysInternal.OpenStore
+        $stored = $store.ReadKey($Name)
+        if ($stored) { return $stored }
+
+        # 3. Legacy user variables from before the Credential Manager migration.
+        return [Environment]::GetEnvironmentVariable($Name, 'User')
     }
 
     function SaveProcessEnvVars {
@@ -19575,8 +19628,9 @@ function Set-AiApiKeysCS {
     .DESCRIPTION
         Checks for existing values of AI API keys in the Windows Credential Manager (PasswordVault).
         Presents a summary and prompts the user to enter missing keys (or optionally overwrite existing ones).
-        Values are securely saved using Windows Credential Manager (DPAPI-encrypted), keeping plaintext
-        credentials out of your registry. Saving QWEN_TOKEN_PLAN_API_KEY also saves the same value as
+        If Windows cannot open the vault (0x80070002), saves DPAPI-encrypted values under
+        HKCU\Software\thejjw\AiApiKeys. Those entries retain precedence if the vault recovers.
+        Saving QWEN_TOKEN_PLAN_API_KEY also saves the same value as
         BAILIAN_TOKEN_PLAN_API_KEY without an additional prompt. OpenCode Go uses its own
         OPENCODE_GO_API_KEY credential; the shared OPENCODE_API_KEY is not changed.
 
@@ -19592,47 +19646,34 @@ function Set-AiApiKeysCS {
         [switch]$Force
     )
 
-    # WinRT PasswordVault is per-user and DPAPI-encrypted at rest -- no plaintext
-    # credentials in the registry. The explicit type load is required for both
-    # Windows PowerShell 5.1 and PowerShell 7+ on Windows.
-    [void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType=WindowsRuntime]
-    $vault = New-Object Windows.Security.Credentials.PasswordVault
+    $store = & $_AiKeysInternal.OpenStore
     $names = $_AiKeysInternal.Names
-    $userName = $_AiKeysInternal.UserName
-
-    # Retrieve a stored key's plaintext value from vault
-    function Get-StoredKey($n) {
-        try {
-            $cred = $vault.Retrieve($n, $userName)
-            $cred.RetrievePassword()
-            return $cred.Password
-        }
-        catch {
-            return $null
-        }
-    }
 
     # Format the masked key display status
     function MaskValue($v) {
-        if (-not $v) { return '<missing>' }
-        return "<secured in Credential Manager, length=$($v.Length)>"
+        if ($v) { return "<secured, length=$($v.Length)>" }
+        if ($store.Unavailable) { return '<vault unavailable; no fallback>' }
+        return '<missing>'
     }
 
-    Write-Host "Checking existing keys in Windows Credential Manager:" -ForegroundColor Cyan
+    Write-Host "Checking existing API keys:" -ForegroundColor Cyan
     $found = @{}
     foreach ($n in $names) {
-        $v = Get-StoredKey $n
+        $v = $store.ReadKey($n)
         $found[$n] = $v
         Write-Host " - $($n) : $(MaskValue $v)"
     }
 
     # Show aliases too, so a missing alias is visible instead of silently desynced.
     foreach ($alias in @($_AiKeysInternal.Aliases)) {
-        $found[$alias.Alias] = Get-StoredKey $alias.Alias
+        $found[$alias.Alias] = $store.ReadKey($alias.Alias)
         Write-Host " - $($alias.Alias) : $(MaskValue $found[$alias.Alias]) (alias of $($alias.Source))"
     }
 
     Write-Host ""
+    if ($store.Unavailable) {
+        Write-Warning 'Cannot open Windows PasswordVault (0x80070002). New keys will use per-user DPAPI encryption in HKCU and override any inaccessible vault copies.'
+    }
     Write-Host "You can press Enter to skip setting a key. To keep an existing value, leave it blank when prompted." -ForegroundColor Yellow
 
     foreach ($n in $names) {
@@ -19644,8 +19685,7 @@ function Set-AiApiKeysCS {
             foreach ($alias in @($_AiKeysInternal.Aliases | Where-Object { $_.Source -eq $n })) {
                 if (-not $found[$alias.Alias]) {
                     try {
-                        $aliasCred = New-Object Windows.Security.Credentials.PasswordCredential($alias.Alias, $userName, $current)
-                        $vault.Add($aliasCred)
+                        $null = $store.SaveKey($alias.Alias, $current)
                         Write-Host "Backfilled $($alias.Alias) from existing $n." -ForegroundColor Cyan
                     }
                     catch {
@@ -19653,12 +19693,12 @@ function Set-AiApiKeysCS {
                     }
                 }
             }
-            Write-Host "Skipping $n (already set in vault). Use -Force to overwrite." -ForegroundColor DarkGray
+            Write-Host "Skipping $n (already saved). Use -Force to overwrite." -ForegroundColor DarkGray
             continue
         }
 
         if ($current -and $Force) {
-            $resp = Read-Host -Prompt "$n already set in vault. Overwrite? (y/N)"
+            $resp = Read-Host -Prompt "$n already saved. Overwrite? (y/N)"
             if ($resp -notin @('y', 'Y')) { Write-Host "Keeping existing $n." -ForegroundColor DarkGray; continue }
         }
 
@@ -19674,17 +19714,14 @@ function Set-AiApiKeysCS {
             $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
             $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto($ptr)
 
-            # Store inside the vault
-            $newCred = New-Object Windows.Security.Credentials.PasswordCredential($n, $userName, $plain)
-            $vault.Add($newCred)
-            Write-Host "Successfully saved $n to Windows Credential Manager." -ForegroundColor Green
+            $destination = $store.SaveKey($n, $plain)
+            Write-Host "Successfully saved $n to $destination." -ForegroundColor Green
 
             # Aliases ride along with their source key instead of being prompted for.
             foreach ($alias in @($_AiKeysInternal.Aliases | Where-Object { $_.Source -eq $n })) {
                 try {
-                    $aliasCred = New-Object Windows.Security.Credentials.PasswordCredential($alias.Alias, $userName, $plain)
-                    $vault.Add($aliasCred)
-                    Write-Host "Duplicated $n to $($alias.Alias) in Windows Credential Manager." -ForegroundColor Cyan
+                    $destination = $store.SaveKey($alias.Alias, $plain)
+                    Write-Host "Duplicated $n to $($alias.Alias) in $destination." -ForegroundColor Cyan
                 }
                 catch {
                     Write-Host "Failed to duplicate $n to $($alias.Alias): $_" -ForegroundColor Red
@@ -19692,8 +19729,8 @@ function Set-AiApiKeysCS {
             }
         }
         catch {
-            Write-Host "Failed to save secure input for $($n): $_" -ForegroundColor Red
-            continue
+            Write-Error "Failed to save secure input for $($n): $_"
+            return
         }
         finally {
             if ($ptr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
@@ -19710,7 +19747,7 @@ function Load-AiApiKeysFromCS {
         Loads secure API keys from Windows Credential Manager into the current process environment.
 
     .DESCRIPTION
-        Retrieves saved credentials from the Windows PasswordVault and registers them as
+        Retrieves saved credentials from the per-user DPAPI fallback or Windows PasswordVault as
         session-level (Process) environment variables. This makes them immediately available
         to all CLI tools, scripts, and processes run from this PowerShell terminal (e.g. claude, python, etc.),
         without saving them as plaintext in registry variables.
@@ -19727,31 +19764,32 @@ function Load-AiApiKeysFromCS {
     param(
         [switch]$Quiet
     )
-    [void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType=WindowsRuntime]
-    $vault = New-Object Windows.Security.Credentials.PasswordVault
+    $store = & $_AiKeysInternal.OpenStore
     $names = @($_AiKeysInternal.Names) + @($_AiKeysInternal.Aliases | ForEach-Object { $_.Alias })
-    $userName = $_AiKeysInternal.UserName
 
     $loadedCount = 0
     foreach ($n in $names) {
         try {
-            $cred = $vault.Retrieve($n, $userName)
-            $cred.RetrievePassword()
-            $envKey = $cred.Password
+            $envKey = $store.ReadKey($n)
             if ($envKey) {
                 [Environment]::SetEnvironmentVariable($n, $envKey, 'Process')
                 $loadedCount++
             }
         }
         catch {
-            # Silent skip if credential is not in vault
+            Write-Warning "Failed to load $n`: $_"
+            return
         }
+    }
+    if ($store.Unavailable) {
+        Write-Warning "Cannot open Windows PasswordVault (0x80070002). Loaded $loadedCount API key(s) from the per-user DPAPI fallback."
+        return
     }
     if ($loadedCount -gt 0) {
         if ($Quiet) {
             Write-Host "Credential storage load completed." -ForegroundColor Green
         } else {
-            Write-Host "Loaded $loadedCount API key(s) from Windows Credential Manager into session environment." -ForegroundColor Green
+            Write-Host "Loaded $loadedCount API key(s) into session environment." -ForegroundColor Green
         }
     } else {
         Write-Host "No saved API keys found in Windows Credential Manager." -ForegroundColor DarkGray
@@ -19764,7 +19802,8 @@ function Remove-AiApiKeysFromCS {
         Removes the profile's API keys from Windows Credential Manager and the current process.
 
     .DESCRIPTION
-        Removes every credential grouped under the api-key username in Windows PasswordVault.
+        Removes every credential grouped under the api-key username in Windows PasswordVault
+        and all API keys saved in the per-user DPAPI fallback.
         Also clears the corresponding current-process environment variable for each grouped
         credential resource. User- and Machine-scope variables are not changed.
 
@@ -19784,7 +19823,7 @@ function Remove-AiApiKeysFromCS {
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param()
 
-    $target = "Windows Credential Manager entries grouped as '$($_AiKeysInternal.UserName)' and matching process variables"
+    $target = "Windows Credential Manager entries grouped as '$($_AiKeysInternal.UserName)', DPAPI fallback keys and matching process variables"
     if (-not $PSCmdlet.ShouldProcess($target, 'Remove AI API keys')) {
         return
     }
@@ -19796,14 +19835,30 @@ function Remove-AiApiKeysFromCS {
         $credentials = @($vault.RetrieveAll() | Where-Object { $_.UserName -eq $_AiKeysInternal.UserName })
     }
     catch {
-        Write-Error "Failed to enumerate Windows Credential Manager: $_"
-        return
+        if ($_.Exception.GetBaseException().HResult -ne -2147024894) {
+            Write-Error "Failed to enumerate Windows Credential Manager: $_"
+            return
+        }
+        Write-Warning 'Cannot open Windows PasswordVault (0x80070002). Vault entries cannot be removed; clearing only DPAPI fallback keys.'
+        $credentials = @()
     }
-
-    $names = @($credentials.Resource | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique)
 
     $removedCount = 0
     $failureCount = 0
+    $fallbackNames = @()
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(($_AiKeysInternal.FallbackPath -replace '^HKEY_CURRENT_USER\\', ''), $true)
+    if ($key) {
+        try {
+            $fallbackNames = $key.GetValueNames()
+            foreach ($name in $fallbackNames) {
+                $key.DeleteValue($name)
+                $removedCount++
+                Write-Verbose "Scrubbed credential: $name"
+            }
+        }
+        finally { $key.Dispose() }
+    }
+    $names = @((@($credentials.Resource) + $fallbackNames) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique)
     foreach ($credential in $credentials) {
         try {
             $vault.Remove($credential)
