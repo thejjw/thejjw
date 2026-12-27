@@ -52,6 +52,8 @@
     carries zstd 1.6.0: the official Windows x64 ZIP and a static Linux
     x86-64 musl build from thejjw/zstd-static (upstream publishes no Linux
     binary).
+    content\04-etc\sysinternals\ carries Microsoft's Sysinternals Suite ZIP
+    for Windows diagnostics.
     content\04-etc\vcredist\ carries the latest Microsoft Visual C++ v14
     Redistributable (x64 and x86), verified against the SHA-256 that
     Microsoft's own permalink redirect publishes and its Authenticode signature.
@@ -297,6 +299,9 @@ $script:DirBuilder = 'tiny11builder'
 $script:DirCopyparty = 'copyparty'
 $script:DirPython = 'python'
 $script:DirSevenZip = '7zip'
+$script:DirSysinternals = 'sysinternals'
+$script:FileSysinternals = 'SysinternalsSuite.zip'
+$script:FileSysinternalsSha256 = 'a5efcaa6bed325554d53d859ffa07acf1a8a151adb19f32f8cb1920a1472a6b0'
 $script:DirPutty = 'putty'
 $script:DirWinScp = 'winscp'
 $script:DirCyberduck = 'cyberduck'
@@ -848,6 +853,9 @@ function Get-TopicReadmeMeta([string]$Topic) {
             if (-not $released) { $released = 'see catalog' }
             [pscustomobject]@{ Package = '7-Zip for Windows'; Version = $script:SevenZipVersion; Released = $released; Source = ('https://github.com/ip7z/7zip/releases/tag/' + $script:SevenZipVersion); Trust = 'GitHub asset SHA-256; see INTEGRITY'; Note = '' }
         }
+        'sysinternals' {
+            [pscustomobject]@{ Package = 'Microsoft Sysinternals Suite'; Version = 'Unversioned ZIP'; Released = '2026-12-15 (Last-Modified)'; Source = 'https://learn.microsoft.com/sysinternals/downloads/sysinternals-suite'; Trust = 'SHA-256 pinned from the Microsoft download; see INTEGRITY'; Note = '' }
+        }
         'putty' {
             $released = Find-CatalogReleasedDate '04-etc\putty'
             if (-not $released) { $released = 'see catalog' }
@@ -1090,6 +1098,7 @@ STRUCTURE
                         Qwen4-35B-A3B large, stock and patched engines, GPU
                         backends), pi\ (offline coding agent for those
                         models or any OpenAI-compatible server),
+                        sysinternals\ (Windows diagnostics),
                         libarchive\ (bsdtar, bsdcpio, bsdunzip, bsdcat for
                         Windows), vcredist\ (Microsoft Visual C++
                         Redistributable x64 and x86), curl\ (static cURL for
@@ -1357,7 +1366,7 @@ FOLDERS
   04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  pi\, python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
-                 winscp\, libarchive\, vcredist\, curl\, busybox\,
+                 winscp\, sysinternals\, libarchive\, vcredist\, curl\, busybox\,
                  edit\, tmux\, btop\, eza\, ripgrep\, bat\, aria2\, aria2-next\, jq\,
                  shellcheck\, lynx\, cmatrix\, bwrap\, zstd\, mtr\, nmap\,
                  testssl\.
@@ -1558,6 +1567,53 @@ NOTES
     winget install --id 7zip.7zip -e --accept-package-agreements --accept-source-agreements
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('7ZINST', $script:FileSevenZipInstaller).Replace('7ZEXTRA', $script:FileSevenZipExtra).Replace('7ZR', $script:FileSevenZipBootstrap).Replace('7ZVER', $script:SevenZipVersion) -Meta (Get-TopicReadmeMeta -Topic '7zip') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline extraction and integrity checks for the Sysinternals bundle.
+function Get-SysinternalsReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @"
+SYSINTERNALS SUITE FOR WINDOWS (offline)
+========================================
+{HEADER}
+
+INTEGRITY
+  Get-FileHash .\$script:FileSysinternals -Algorithm SHA256
+  Expected: $script:FileSysinternalsSha256
+  Microsoft updates this URL in place. The hash identifies this snapshot.
+
+QUICK START (PowerShell, Windows x64)
+  Expand-Archive .\$script:FileSysinternals -DestinationPath .\bin
+  Run the commands below from this folder, not from bin. Review the license
+  prompt on first use. Approve elevation only for tools you intend to run.
+  These steps inspect the running Windows system, not a mounted Windows disk.
+
+FIND WHAT IS LOCKING A FILE (Process Explorer)
+  .\bin\procexp64.exe
+  Press Ctrl+F, enter a distinctive part of the file path, and click Search.
+  Select a result to locate the owning process. Save work and close that
+  application normally, then retry the file operation. Do not force-close
+  handles: the application may lose data.
+
+TROUBLESHOOT A SLOW SIGN-IN (Autoruns)
+  .\bin\Autoruns64.exe
+  Wait for scanning to finish. Use File > Save to keep a baseline, then
+  open Logon. Check the image path and publisher before changing anything.
+  Clear the checkbox for one known nonessential app, sign out and back in,
+  and retest. Check the box again to undo. Do not delete entries or disable
+  drivers, security software, or unfamiliar services.
+
+TRACE A FAILING APPLICATION (Process Monitor)
+  .\bin\Procmon64.exe
+  Press Ctrl+E to stop capture, then Ctrl+X to clear old events. Press Ctrl+L,
+  set Process Name is your-app.exe (use the actual executable name), choose
+  Include, click Add, then OK. Press Ctrl+E to start, reproduce the failure
+  once, then press Ctrl+E to stop. Inspect Path and Result near the failure.
+  ACCESS DENIED can indicate a permissions issue; NAME NOT FOUND alone is
+  often a normal lookup. Use File > Save to save displayed events as PML.
+  Keep captures short and private: logs can contain user names and paths.
+"@
+    return Add-TopicReadmeHeader -Text $text -Meta (Get-TopicReadmeMeta -Topic 'sysinternals') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline PuTTY sheet for content\04-etc\putty\. One portable zip keeps the tools
@@ -5874,6 +5930,7 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'llamafile weights: Gemma 4 E4B (mid-size model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileGemma; Url = ($script:LlamaFileUrlBase + $script:FileLlamaFileGemma); AlternateUrl = ''; Hash = 'c787a03dbe52d81fd2bc31005d6aa878819cf77fbf8d1ece03d1f07f3f9beeda'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Mid-size model: Gemma 4 E4B-it (text and image input) as a Q5_K_M quant with a projector for its image and audio encoders, bundled with the thin engine plus the Linux CUDA and Vulkan backends. The GGUF names Unsloth as its quantizer, but the embedded file (5,481,791,872 bytes) is not the file of that name in unsloth/gemma-4-E4B-it-GGUF (5,481,798,784 bytes), so the producer of the quant is unconfirmed. Needs about 8 GB of RAM or VRAM: the engine memory-maps the weights, and about 4 GB were in use at -c 16384 with llamafile 0.10.6 on the test PC (4.7 GB with an image). Over 4 GB, so Windows cannot execute it directly: run it through llamafile.exe -m with the bundle member named as bundle@gguf-member (the topic README has the command); Linux can run it directly.'; Released = ('Gemma 4 E4B-it on Hugging Face since March 2026 (Google); bundled with llamafile ' + $script:LlamaFileVersion + ' (released ' + $script:LlamaFileReleased + ').'); SizeNote = 'About 6.7 GB (6,684,957,558 bytes).'; Check = ($lfTrust + $lfHand + $script:FileLlamaFileGemma + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Mid-large Ternary Bonsai 2.5 27B (Q2_0)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileBonsai25; Url = ($script:LlamaFileBonsai25UrlBase + $script:FileLlamaFileBonsai25); AlternateUrl = ''; Hash = 'ce1624173b06d08275d46339bdbb980d17488ce1558d6cd7d4edf6daf6026d51'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = '27B ternary reasoning/vision model: Prism ML Ternary Bonsai 2.5 27B (built from Qwen3.8-27B) as a Q2_0 quant, bundled with a stock llamafile 0.10.7 engine, model GGUF, and Q8_0 image projector. Needs about 10 GB of RAM or RAM + VRAM and an AVX x86-64 CPU. Supports up to 262144 tokens of context (bundle default 32768); thinking defaults to xhigh. Stock llamafile 0.10.7 runs it unmodified; only Q2_0 works, PTQ1_0 and PQ2_0 need Prism ML''s fork and the MTP draft head is unsupported. Over 4 GB, so Windows cannot execute it directly: run it through llamafile.exe -m with the model and projector named as bundle@gguf-member (the topic README has the command); Linux runs it directly. The bundle is an unofficial jjwsl build, not made or endorsed by Prism ML, Qwen, or Mozilla.'; Released = ('Ternary Bonsai 2.5 27B packaged ' + $script:LlamaFileBonsai25Released + ' by jjwsl (unofficial); weights from Prism ML via Qwen3.8-27B; pinned at commit ' + $script:LlamaFileBonsai25Revision.Substring(0, 7) + '.'); SizeNote = 'About 8.1 GB (8,669,847,805 bytes).'; Check = ($b25Trust + $b25Hand + $script:FileLlamaFileBonsai25 + $lfDir + $lfKeep) },
         [pscustomobject]@{ Name = 'llamafile weights: Qwen4-35B-A3B (large model)'; Category = '04-etc\llamafile'; FileName = $script:FileLlamaFileQwen4; Url = ($script:LlamaFileQwen4UrlBase + $script:FileLlamaFileQwen4); AlternateUrl = ''; Hash = '8b7175bb135942641c1f18aa472a9c54bfd119a3998164ca6c28db118504519b'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Large model: Qwen4-35B-A3B (text and image input) as a UD-Q4_K_M quant, bundled with a patched llamafile engine, two GGUF files (model and n-gram table), and the F16 image projector. Qwen4-35B-A3B is a mixture-of-experts model with about 3B active parameters; needs about 40 GB of RAM or RAM + VRAM. The bundle is an unofficial jjwsl build, not made or endorsed by Qwen or Mozilla. Over 4 GB, so Windows cannot execute it directly: run it through llamafile-qwen4.exe -m with the bundle member named as bundle@gguf-member (the topic README has the command); Linux should run it directly (untested).'; Released = ('Qwen4-35B-A3B packaged ' + $script:LlamaFileQwen4Released + ' by jjwsl (unofficial); weights from Qwen (Alibaba) via Unsloth; pinned at commit ' + $script:LlamaFileQwen4Revision.Substring(0, 7) + '.'); SizeNote = 'About 36.1 GB (36,124,646,159 bytes).'; Check = ($q4Trust + $q4Hand + $script:FileLlamaFileQwen4 + $lfDir + $lfKeep) },
+        [pscustomobject]@{ Name = 'Microsoft Sysinternals Suite'; Category = '04-etc\sysinternals'; FileName = $script:FileSysinternals; Url = ('https://download.sysinternals.com/files/' + $script:FileSysinternals); AlternateUrl = ''; Hash = $script:FileSysinternalsSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Windows diagnostics including Process Explorer, Autoruns and Process Monitor. See the adjacent README.txt for offline troubleshooting steps.'; Released = '2026-12-15 (Last-Modified).'; SizeNote = 'About 378 MB (377,893,883 bytes).'; Check = 'Microsoft publishes no checksum sidecar on https://learn.microsoft.com/sysinternals/downloads/sysinternals-suite. The URL moves: verify the Microsoft signatures of extracted tools and re-pin the ZIP SHA-256 when the suite changes.' },
         [pscustomobject]@{ Name = 'VC++ Redistributable x64 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX64; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX64); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x64: the C and C++ runtime (vcruntime140.dll, msvcp140.dll, and friends) that tools built with MSVC need, 04-etc\libarchive\ included. One install covers everything built with Visual Studio 2017, 2019, 2022, and 2026; on an ARM64 device it also installs the ARM64 runtime.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 19 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x64.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' },
         [pscustomobject]@{ Name = 'VC++ Redistributable x86 (latest v14)'; Category = '04-etc\vcredist'; FileName = $script:FileVcRedistX86; Url = ($script:VcRedistUrlBase + $script:FileVcRedistX86); AlternateUrl = ''; Hash = ''; SidecarUrl = ''; SidecarName = ''; HashKind = 'Redirect'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; Signer = 'CN=Microsoft Corporation'; SignerIssuer = 'CN=Microsoft Code Signing PCA'; About = 'Microsoft Visual C++ v14 Redistributable for x86: the same runtime for 32-bit programs, which need the x86 DLLs even on 64-bit Windows. Install it beside the x64 package.'; Released = 'Rolling permalink: the latest v14 build, re-resolved every run.'; SizeNote = 'About 7 MB.'; Check = 'Microsoft publishes the SHA-256 in the permalink redirect: curl.exe -sIL https://aka.ms/vc14/vc_redist.x86.exe, read the 64-hex segment before the file name in the final Location, and compare with Get-FileHash. The file must also carry a valid Microsoft Corporation signature.' }
     )
@@ -8139,6 +8196,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCopyparty)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSysinternals)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPutty)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirWinScp)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCyberduck)
@@ -8220,6 +8278,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path $Root $script:FileReadme) -Text (Get-RootReadmeText -WrittenUtc $writtenUtc -RunStartedUtc $runStartedUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPython) $script:FileReadme) -Text (Get-PythonReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSevenZip) $script:FileReadme) -Text (Get-SevenZipReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirSysinternals) $script:FileReadme) -Text (Get-SysinternalsReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirPutty) $script:FileReadme) -Text (Get-PuttyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirWinScp) $script:FileReadme) -Text (Get-WinScpReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCyberduck) $script:FileReadme) -Text (Get-CyberduckReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
