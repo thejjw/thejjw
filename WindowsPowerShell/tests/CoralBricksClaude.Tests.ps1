@@ -9,7 +9,7 @@ Describe 'CoralBricks subscription launchers' {
         $nodes = $ast.FindAll({
             param($node)
             ($node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                $node.Left.Extent.Text -eq '$_ProfileHelpers') -or
+                $node.Left.Extent.Text -in '$_ProfileHelpers', '$_DshInternal') -or
             ($node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
                 $node.Name -in 'Get-CoralBricksLaunchKey', 'Invoke-CoralBricksDsh', 'dshcb', 'dshcba',
                     'Invoke-CoralBricksClaude', 'claudecb', 'claudecbd', 'claudecba', 'claudecbad')

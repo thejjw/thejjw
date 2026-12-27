@@ -259,6 +259,21 @@ $_AiKeysInternal = @{
     )
 }
 
+# Shared by persistent DSH profiles and one-time CoralBricks launchers.
+$_DshInternal = @{
+    Providers = @{
+        coralbricks = @{
+            api = 'anthropic-messages'
+            baseURL = 'https://inference.coralbricks.ai'
+            apiKeyEnv = 'CORAL_SUBSCRIPTION_KEY'
+            models = @(
+                @{ id = 'deepseek-v4.1-flash-value'; contextWindow = 1048576 }
+                @{ id = 'deepseek-v4.1-flash-abliterated-value'; contextWindow = 1048576 }
+            )
+        }
+    }
+}
+
 # Internal configuration for Install-AiTools and Invoke-AiUpgrade
 $_AiToolsInternal = @{
     PowerShellModules      = @(
@@ -12789,6 +12804,8 @@ function Invoke-CoralBricksDsh {
     }
 
     # A unique reference prevents DSH's saved credentials overriding a one-time key.
+    $provider = $_DshInternal.Providers.coralbricks
+    $contextWindow = ($provider.models | Where-Object { $_.id -eq $Model }).contextWindow
     $keyName = 'CORALBRICKS_API_KEY_' + [guid]::NewGuid().ToString('N').ToUpperInvariant()
     $patch = [IO.Path]::GetTempFileName()
     try {
@@ -12797,12 +12814,12 @@ function Invoke-CoralBricksDsh {
   config:
     providers:
       coralbricks:
-        api: anthropic-messages
-        baseURL: https://inference.coralbricks.ai
+        api: $($provider.api)
+        baseURL: $($provider.baseURL)
         apiKeyEnv: $keyName
         models:
           - id: $Model
-            contextWindow: 1048576
+            contextWindow: $contextWindow
 - id: agent-default-model
   config:
     provider: coralbricks
@@ -12827,7 +12844,7 @@ function dshcb {
     .EXAMPLE
     dshcb -CustomKey headless "Review the changes"
     #>
-    Invoke-CoralBricksDsh 'deepseek-v4.1-flash-value' $args
+    Invoke-CoralBricksDsh $_DshInternal.Providers.coralbricks.models[0].id $args
 }
 
 function dshcba {
@@ -12839,7 +12856,7 @@ function dshcba {
     .EXAMPLE
     dshcba -CustomKey --port 3081
     #>
-    Invoke-CoralBricksDsh 'deepseek-v4.1-flash-abliterated-value' $args
+    Invoke-CoralBricksDsh $_DshInternal.Providers.coralbricks.models[1].id $args
 }
 
 function Invoke-CoralBricksClaude {
