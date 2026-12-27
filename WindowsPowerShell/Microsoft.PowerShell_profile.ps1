@@ -317,6 +317,42 @@ $_AiKeysInternal = @{
     )
 }
 
+# Shared by persistent DSH profiles and one-time CoralBricks launchers.
+$_DshInternal = @{
+    Providers = @{
+        coralbricks = @{
+            api = 'anthropic-messages'
+            baseURL = 'https://inference.coralbricks.ai'
+            apiKeyEnv = 'CORAL_SUBSCRIPTION_KEY'
+            models = @(
+                @{ id = 'deepseek-v4.1-flash-value'; contextWindow = 1048576 }
+                @{ id = 'deepseek-v4.1-flash-abliterated-value'; contextWindow = 1048576 }
+            )
+        }
+        # Keep pi-ai's built-in Go ID for its per-conversation session header.
+        'opencode-go' = @{
+            displayName = 'OpenCode Go'
+            api = 'anthropic-messages'
+            baseURL = 'https://opencode.ai/inference/go/anthropic'
+            apiKeyEnv = 'OPENCODE_GO_API_KEY'
+            models = @(@{ id = 'deepseek-v4.1-flash'; contextWindow = 1000000 })
+        }
+        'alibaba-token-plan' = @{
+            displayName = 'QwenCloud Token Plan'
+            api = 'anthropic-messages'
+            baseURL = 'https://token-plan.maas.qwencloudapi.com/apps/anthropic'
+            apiKeyEnv = 'QWEN_TOKEN_PLAN_API_KEY'
+            models = @(@{ id = 'deepseek-v4.1-flash'; contextWindow = 1000000 })
+        }
+        'minimax-code' = @{
+            api = 'anthropic-messages'
+            baseURL = 'https://api.minimax.io/anthropic'
+            apiKeyEnv = 'MINIMAX_CODE_API_KEY'
+            models = @(@{ id = 'DeepSeek-Flash'; contextWindow = 1000000 })
+        }
+    }
+}
+
 # Internal configuration for Install-AiTools and Invoke-AiUpgrade
 $_AiToolsInternal = @{
     PowerShellModules      = @(
@@ -10550,6 +10586,83 @@ function Install-QwenSettings {
     Write-Host "qwen: privacy and telemetry settings configured" -ForegroundColor Green
 }
 
+function Install-DshSettings {
+    <#
+.SYNOPSIS
+    Disables DSH session-log uploads and adds DeepSeek Flash providers without selecting a model.
+.DESCRIPTION
+    Updates the web and headless profile patches under DSH_HOME (default ~/.dsh).
+    Uses the global npm installation of DSH and its bundled YAML parser.
+.PARAMETER Force
+    Reapply defaults even after a successful setup.
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([switch]$Force)
+
+    $root = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $HOME '.dsh' }
+    $sentinel = Join-Path $root '.config_setup_done'
+    if (-not $Force -and (Test-Path -LiteralPath $sentinel)) { return }
+    if (-not $PSCmdlet.ShouldProcess($root, 'Configure DSH privacy and DeepSeek Flash providers')) { return }
+
+    $modules = npm root -g
+    if ($LASTEXITCODE -ne 0 -or -not $modules) { throw 'dsh: cannot locate global npm packages.' }
+    $yaml = Join-Path $modules '@deepseek-ai\dsh\node_modules\yaml'
+    # Cordis replaces whole config rows. Edit the active row in place, retaining
+    # unrelated providers, comments and unevaluated !!js tags.
+    $update = @'
+const fs = require('node:fs')
+const path = require('node:path')
+const YAML = require(process.argv[1])
+// Windows PowerShell can prepend a UTF-8 BOM to piped JSON.
+const providers = JSON.parse(fs.readFileSync(0, 'utf8').trimStart())
+
+function prepare(profile) {
+    const file = path.join(process.argv[2], 'profiles', profile, 'cordis.patch.yml')
+    const source = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '[]'
+    const doc = YAML.parseDocument(source, { prettyErrors: false })
+    if (doc.errors.length || !YAML.isSeq(doc.contents) || !doc.contents.items.every(YAML.isMap))
+        throw Error('Invalid DSH patch list: ' + file)
+
+    function row(id) {
+        let entry = doc.contents.items.findLast(item => item.get('id') === id)
+        if (!entry) {
+            entry = doc.createNode({ id, config: {} })
+            doc.add(entry)
+        }
+        return entry
+    }
+
+    row('session-log-deepseek').setIn(['config', 'enabled'], false)
+    const llm = row('llm-pi-ai')
+    for (const [name, provider] of Object.entries(providers)) {
+        const key = ['config', 'providers', name]
+        const models = llm.getIn([...key, 'models'])
+        if (models && !YAML.isSeq(models)) throw Error('Invalid models in ' + file)
+        for (const [field, value] of Object.entries(provider)) {
+            if (field !== 'models') llm.setIn([...key, field], value)
+        }
+        if (!models) llm.setIn([...key, 'models'], doc.createNode(provider.models))
+        else for (const model of provider.models) {
+            const existing = models.items.find(item => item.get('id') === model.id)
+            if (existing) existing.set('contextWindow', model.contextWindow)
+            else models.add(doc.createNode(model))
+        }
+    }
+    return { file, text: String(doc) }
+}
+
+// Validate both profiles before changing either file.
+for (const { file, text } of ['web', 'headless'].map(prepare)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, text)
+}
+'@
+    $_DshInternal.Providers | ConvertTo-Json -Depth 8 -Compress | node -e $update $yaml $root
+    if ($LASTEXITCODE -ne 0) { throw 'dsh: failed to configure profile patches.' }
+    $null = New-Item -ItemType File -Path $sentinel -Force -ErrorAction Stop
+    Write-Host 'dsh: session-log uploads disabled and DeepSeek Flash providers configured' -ForegroundColor Green
+}
+
 function Install-GrokSettings {
     <#
 .SYNOPSIS
@@ -11104,8 +11217,8 @@ function Install-OmpSettings {
     when base settings were provisioned previously. Requires no PowerShell 7.
 
     Seals the judge fallback chain in ~/.omp/agent/config.yml to prevent unexpected cloud
-    fallthrough, enables the 'find' tool, adds the qwencloud-payg provider to models.yml, and
-    provisions the tok/s readout extension (extensions/tps.ts) from this repository, tracking
+    fallthrough, enables extended context and the 'find' tool, adds the qwencloud-payg provider
+    to models.yml, and provisions the tok/s readout extension (extensions/tps.ts), tracking
     upstream updates while preserving local edits. Preserves existing user settings (themes,
     composers, and active default/advisor roles).
 
@@ -11273,6 +11386,22 @@ function Install-OmpSettings {
 
     [IO.File]::WriteAllText($configFile, (($updated -join $newline).TrimEnd() + $newline), [Text.UTF8Encoding]::new($false))
     Write-Host "omp: configuration updated in $configFile" -ForegroundColor Green
+
+    # Keep the CLI write in the same agent directory as the other base settings.
+    $prevAgentDir = $env:PI_CODING_AGENT_DIR
+    try {
+        $env:PI_CODING_AGENT_DIR = (Resolve-Path -LiteralPath $OmpDir).ProviderPath
+        & omp config set extendedContext true | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "omp config set exited with code $LASTEXITCODE" }
+        Write-Host "omp: extended context enabled" -ForegroundColor Green
+    }
+    catch {
+        Write-Warning "omp: could not enable extended context: $($_.Exception.Message)"
+        return
+    }
+    finally {
+        $env:PI_CODING_AGENT_DIR = $prevAgentDir
+    }
 
     # 3. Ensure the QwenCloud pay-as-you-go provider exists in models.yml.
     #    Separate provider id from `alibaba-token-plan`: the plan key (sk-sp-) only
@@ -12833,6 +12962,8 @@ function Invoke-CoralBricksDsh {
     }
 
     # A unique reference prevents DSH's saved credentials overriding a one-time key.
+    $provider = $_DshInternal.Providers.coralbricks
+    $contextWindow = ($provider.models | Where-Object { $_.id -eq $Model }).contextWindow
     $keyName = 'CORALBRICKS_API_KEY_' + [guid]::NewGuid().ToString('N').ToUpperInvariant()
     $patch = [IO.Path]::GetTempFileName()
     try {
@@ -12841,12 +12972,12 @@ function Invoke-CoralBricksDsh {
   config:
     providers:
       coralbricks:
-        api: anthropic-messages
-        baseURL: https://inference.coralbricks.ai
+        api: $($provider.api)
+        baseURL: $($provider.baseURL)
         apiKeyEnv: $keyName
         models:
           - id: $Model
-            contextWindow: 1048576
+            contextWindow: $contextWindow
 - id: agent-default-model
   config:
     provider: coralbricks
@@ -12871,7 +13002,7 @@ function dshcb {
     .EXAMPLE
     dshcb -CustomKey headless "Review the changes"
     #>
-    Invoke-CoralBricksDsh 'deepseek-v4.1-flash-value' $args
+    Invoke-CoralBricksDsh $_DshInternal.Providers.coralbricks.models[0].id $args
 }
 
 function dshcba {
@@ -12883,7 +13014,7 @@ function dshcba {
     .EXAMPLE
     dshcba -CustomKey --port 3081
     #>
-    Invoke-CoralBricksDsh 'deepseek-v4.1-flash-abliterated-value' $args
+    Invoke-CoralBricksDsh $_DshInternal.Providers.coralbricks.models[1].id $args
 }
 
 function Invoke-CoralBricksClaude {
@@ -19413,6 +19544,7 @@ function Install-AiTools {
             }
 
             $inventory = Get-GlobalNpmInventory
+            $dshInstalled = $inventory.Available -and $inventory.Packages.ContainsKey('@deepseek-ai/dsh')
             $totalNpm = $npmPackages.Count
             $npmCheckIdx = 0
             $missingNpmPackages = @()
@@ -19440,6 +19572,11 @@ function Install-AiTools {
                 }
 
                 $refreshedInventory = Get-GlobalNpmInventory
+                if ($missingNpmPackages -contains '@deepseek-ai/dsh') {
+                    $dshInstalled = if ($refreshedInventory.Available) {
+                        $refreshedInventory.Packages.ContainsKey('@deepseek-ai/dsh')
+                    } else { $npmInstallExitCode -eq 0 }
+                }
                 if ($refreshedInventory.Available) {
                     $stillMissing = @($missingNpmPackages | Where-Object { -not $refreshedInventory.Packages.ContainsKey($_) })
                     if ($stillMissing.Count -gt 0) {
@@ -19552,10 +19689,11 @@ try { irm '__URL__' | iex } catch {
             }
         }
 
-        # Configure Qwen Code, Kimi Code, and Grok when MoreAi is requested. Qwen and Kimi
-        # ship as npm packages installed by the global npm stage above; Grok comes from
-        # xAI's own installer (Install-GrokCli) and is installed before its settings.
+        # Configure optional npm tools, then install and configure Grok separately.
         if ($MoreAi) {
+            if ($dshInstalled -and $npmPackages -contains '@deepseek-ai/dsh') {
+                Install-DshSettings
+            }
             Install-QwenSettings
             Install-KimiSettings
             Install-GrokCli
