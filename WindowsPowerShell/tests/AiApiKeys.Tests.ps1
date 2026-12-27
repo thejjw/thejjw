@@ -43,6 +43,8 @@ Describe 'AI API key credential helpers' {
         if (-not $internalAst) { throw 'Could not find $_AiKeysInternal in the profile.' }
 
         . ([scriptblock]::Create($internalAst.Extent.Text))
+        $script:testKey = "Software\thejjw\AiApiKeysTest-$([guid]::NewGuid())"
+        $_AiKeysInternal.FallbackPath = "HKEY_CURRENT_USER\$script:testKey"
     }
 
     BeforeEach {
@@ -62,7 +64,10 @@ Describe 'AI API key credential helpers' {
         }
         $script:vault | Add-Member -MemberType ScriptMethod -Name Retrieve -Value {
             param($resource, $userName)
-            if (-not $this.Existing.ContainsKey($resource)) { throw "Missing credential: $resource" }
+            if ($script:failRead) { throw [IO.FileNotFoundException]::new('Cannot open Vault') }
+            if (-not $this.Existing.ContainsKey($resource)) {
+                throw [Runtime.InteropServices.COMException]::new('Missing credential', -2147023728)
+            }
 
             $credential = [pscustomobject]@{ Password = $this.Existing[$resource] }
             $credential | Add-Member -MemberType ScriptMethod -Name RetrievePassword -Value {}
@@ -70,6 +75,7 @@ Describe 'AI API key credential helpers' {
         }
         $script:vault | Add-Member -MemberType ScriptMethod -Name Add -Value {
             param($vaultItem)
+            if ($script:failAdd) { throw [IO.FileNotFoundException]::new('Cannot open Vault') }
             if ($script:failBailianSave -and $vaultItem.Resource -eq 'BAILIAN_TOKEN_PLAN_API_KEY') {
                 throw 'Simulated Bailian save failure.'
             }
@@ -77,6 +83,7 @@ Describe 'AI API key credential helpers' {
             [void]$this.Saved.Add($vaultItem)
         }
         $script:vault | Add-Member -MemberType ScriptMethod -Name RetrieveAll -Value {
+            if ($script:failRead) { throw [IO.FileNotFoundException]::new('Cannot open Vault') }
             if ($script:failRetrieveAll) { throw 'Simulated vault enumeration failure.' }
             return @($this.All)
         }
@@ -89,6 +96,9 @@ Describe 'AI API key credential helpers' {
         }
 
         $script:processNames = @('KIMI_CODE_PLAN_API_KEY', 'OPENCODE_GO_API_KEY', 'TEST_GROUPED_API_KEY', 'TEST_OTHER_API_KEY')
+        $script:processNames += @('QWEN_TOKEN_PLAN_API_KEY', 'BAILIAN_TOKEN_PLAN_API_KEY')
+        $script:failAdd = $false
+        $script:failRead = $false
         $script:originalProcessValues = @{}
         foreach ($name in $script:processNames) {
             $script:originalProcessValues[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -119,9 +129,32 @@ Describe 'AI API key credential helpers' {
     }
 
     AfterEach {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($script:testKey, $false)
         foreach ($name in $script:processNames) {
             [Environment]::SetEnvironmentVariable($name, $script:originalProcessValues[$name], 'Process')
         }
+    }
+
+    It 'round-trips encrypted keys and aliases when <operation> cannot open the vault' -ForEach @(
+        @{ operation = 'Retrieve' }
+        @{ operation = 'Add' }
+    ) {
+        $script:failRead = $operation -eq 'Retrieve'
+        $script:failAdd = $operation -eq 'Add'
+        Set-AiApiKeysCS -WarningAction SilentlyContinue
+        $encrypted = [Microsoft.Win32.Registry]::GetValue($_AiKeysInternal.FallbackPath, 'QWEN_TOKEN_PLAN_API_KEY', $null)
+        $encrypted | Should -Not -BeNullOrEmpty
+        $encrypted | Should -Not -Match 'test-qwen-token'
+        $script:existingCredentials['QWEN_TOKEN_PLAN_API_KEY'] = 'older-vault-value'
+        Load-AiApiKeysFromCS -Quiet -WarningAction SilentlyContinue
+        $env:QWEN_TOKEN_PLAN_API_KEY | Should -Be 'test-qwen-token'
+        $env:BAILIAN_TOKEN_PLAN_API_KEY | Should -Be 'test-qwen-token'
+        Remove-AiApiKeysFromCS -WhatIf
+        $env:QWEN_TOKEN_PLAN_API_KEY | Should -Be 'test-qwen-token'
+        Remove-AiApiKeysFromCS -Confirm:$false -WarningAction SilentlyContinue
+        $env:QWEN_TOKEN_PLAN_API_KEY | Should -BeNullOrEmpty
+        $env:BAILIAN_TOKEN_PLAN_API_KEY | Should -BeNullOrEmpty
+        [Microsoft.Win32.Registry]::GetValue($_AiKeysInternal.FallbackPath, 'QWEN_TOKEN_PLAN_API_KEY', $null) | Should -BeNullOrEmpty
     }
 
     It 'removes the deprecated Set-AiApiKeys command' {
