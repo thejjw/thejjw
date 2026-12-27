@@ -276,6 +276,7 @@ Describe 'Install-AiTools npm packages' {
 
         # These settings helpers are outside the isolated function AST used by
         # the tests; no-op definitions let the installer reach its normal end.
+        function Install-DshSettings {}
         function Install-QwenSettings {}
         function Install-KimiSettings {}
         function Install-GrokSettings {}
@@ -322,6 +323,7 @@ Describe 'Install-AiTools npm packages' {
         Mock Get-ItemPropertyValue { return (Join-Path $env:USERPROFILE '.local\bin') }
         Mock winget { $global:LASTEXITCODE = 0; return @() }
         Mock powershell {}
+        Mock Install-DshSettings {}
         Mock Install-QwenSettings {}
         Mock Install-KimiSettings {}
         Mock Install-GrokSettings {}
@@ -561,6 +563,23 @@ Describe 'Install-AiTools npm packages' {
         # Grok is no longer an npm package; -MoreAi installs it through Install-GrokCli.
         $installCalls[0].Args | Should -Not -Contain '@xai-official/grok'
         Should -Invoke Install-GrokCli -Times 1 -Exactly
+        Should -Invoke Install-DshSettings -Times 1 -Exactly
+    }
+
+    It 'skips DSH settings when the package remains missing' {
+        $inventory = [pscustomobject]@{ ExitCode = 0; Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages }
+        $script:inventoryResponses.Enqueue($inventory)
+        $script:inventoryResponses.Enqueue($inventory)
+        Install-AiTools -Auto -MoreAi
+        Should -Invoke Install-DshSettings -Times 0 -Exactly
+    }
+
+    It 'leaves installed DSH alone when excluded from the package list' {
+        $all = @($_AiToolsInternal.NpmPackages) + @($_AiToolsInternal.MoreAiNpmPackages)
+        $_AiToolsInternal.MoreAiNpmPackages = @($_AiToolsInternal.MoreAiNpmPackages | Where-Object { $_ -ne '@deepseek-ai/dsh' })
+        $script:inventoryResponses.Enqueue([pscustomobject]@{ ExitCode = 0; Json = New-NpmInventoryJson $all })
+        Install-AiTools -Auto -MoreAi
+        Should -Invoke Install-DshSettings -Times 0 -Exactly
     }
 
     It 'falls back to installing every candidate when inventory JSON is unusable' {
@@ -1101,6 +1120,7 @@ Describe 'Install-AiTools -REA switch' {
         $script:originalSwitchConfig = $_AiToolsInternal
 
         # Settings helpers and the REA stage live outside the isolated function AST.
+        function Install-DshSettings {}
         function Install-QwenSettings {}
         function Install-KimiSettings {}
         function Install-GrokSettings {}

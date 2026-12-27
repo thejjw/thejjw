@@ -10505,6 +10505,83 @@ function Install-QwenSettings {
     Write-Host "qwen: privacy and telemetry settings configured" -ForegroundColor Green
 }
 
+function Install-DshSettings {
+    <#
+.SYNOPSIS
+    Disables DSH session-log uploads and adds CoralBricks without selecting a model.
+.DESCRIPTION
+    Updates the web and headless profile patches under DSH_HOME (default ~/.dsh).
+    Uses the global npm installation of DSH and its bundled YAML parser.
+.PARAMETER Force
+    Reapply defaults even after a successful setup.
+#>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([switch]$Force)
+
+    $root = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $HOME '.dsh' }
+    $sentinel = Join-Path $root '.config_setup_done'
+    if (-not $Force -and (Test-Path -LiteralPath $sentinel)) { return }
+    if (-not $PSCmdlet.ShouldProcess($root, 'Configure DSH privacy and CoralBricks models')) { return }
+
+    $modules = npm root -g
+    if ($LASTEXITCODE -ne 0 -or -not $modules) { throw 'dsh: cannot locate global npm packages.' }
+    $yaml = Join-Path $modules '@deepseek-ai\dsh\node_modules\yaml'
+    # Cordis replaces whole config rows. Edit the active row in place, retaining
+    # unrelated providers, comments and unevaluated !!js tags.
+    $update = @'
+const fs = require('node:fs')
+const path = require('node:path')
+const YAML = require(process.argv[1])
+// Windows PowerShell can prepend a UTF-8 BOM to piped JSON.
+const providers = JSON.parse(fs.readFileSync(0, 'utf8').trimStart())
+
+function prepare(profile) {
+    const file = path.join(process.argv[2], 'profiles', profile, 'cordis.patch.yml')
+    const source = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '[]'
+    const doc = YAML.parseDocument(source, { prettyErrors: false })
+    if (doc.errors.length || !YAML.isSeq(doc.contents) || !doc.contents.items.every(YAML.isMap))
+        throw Error('Invalid DSH patch list: ' + file)
+
+    function row(id) {
+        let entry = doc.contents.items.findLast(item => item.get('id') === id)
+        if (!entry) {
+            entry = doc.createNode({ id, config: {} })
+            doc.add(entry)
+        }
+        return entry
+    }
+
+    row('session-log-deepseek').setIn(['config', 'enabled'], false)
+    const llm = row('llm-pi-ai')
+    for (const [name, provider] of Object.entries(providers)) {
+        const key = ['config', 'providers', name]
+        const models = llm.getIn([...key, 'models'])
+        if (models && !YAML.isSeq(models)) throw Error('Invalid models in ' + file)
+        for (const [field, value] of Object.entries(provider)) {
+            if (field !== 'models') llm.setIn([...key, field], value)
+        }
+        if (!models) llm.setIn([...key, 'models'], doc.createNode(provider.models))
+        else for (const model of provider.models) {
+            const existing = models.items.find(item => item.get('id') === model.id)
+            if (existing) existing.set('contextWindow', model.contextWindow)
+            else models.add(doc.createNode(model))
+        }
+    }
+    return { file, text: String(doc) }
+}
+
+// Validate both profiles before changing either file.
+for (const { file, text } of ['web', 'headless'].map(prepare)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, text)
+}
+'@
+    $_DshInternal.Providers | ConvertTo-Json -Depth 8 -Compress | node -e $update $yaml $root
+    if ($LASTEXITCODE -ne 0) { throw 'dsh: failed to configure profile patches.' }
+    $null = New-Item -ItemType File -Path $sentinel -Force -ErrorAction Stop
+    Write-Host 'dsh: session-log uploads disabled and CoralBricks models configured' -ForegroundColor Green
+}
+
 function Install-GrokSettings {
     <#
 .SYNOPSIS
@@ -19375,6 +19452,7 @@ function Install-AiTools {
             }
 
             $inventory = Get-GlobalNpmInventory
+            $dshInstalled = $inventory.Available -and $inventory.Packages.ContainsKey('@deepseek-ai/dsh')
             $totalNpm = $npmPackages.Count
             $npmCheckIdx = 0
             $missingNpmPackages = @()
@@ -19402,6 +19480,11 @@ function Install-AiTools {
                 }
 
                 $refreshedInventory = Get-GlobalNpmInventory
+                if ($missingNpmPackages -contains '@deepseek-ai/dsh') {
+                    $dshInstalled = if ($refreshedInventory.Available) {
+                        $refreshedInventory.Packages.ContainsKey('@deepseek-ai/dsh')
+                    } else { $npmInstallExitCode -eq 0 }
+                }
                 if ($refreshedInventory.Available) {
                     $stillMissing = @($missingNpmPackages | Where-Object { -not $refreshedInventory.Packages.ContainsKey($_) })
                     if ($stillMissing.Count -gt 0) {
@@ -19514,10 +19597,11 @@ try { irm '__URL__' | iex } catch {
             }
         }
 
-        # Configure Qwen Code, Kimi Code, and Grok when MoreAi is requested. Qwen and Kimi
-        # ship as npm packages installed by the global npm stage above; Grok comes from
-        # xAI's own installer (Install-GrokCli) and is installed before its settings.
+        # Configure optional npm tools, then install and configure Grok separately.
         if ($MoreAi) {
+            if ($dshInstalled -and $npmPackages -contains '@deepseek-ai/dsh') {
+                Install-DshSettings
+            }
             Install-QwenSettings
             Install-KimiSettings
             Install-GrokCli
