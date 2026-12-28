@@ -2034,6 +2034,54 @@ CLAUDECB_EOF
 fi
 # <<< claudecb profile installer <<<
 
+# >>> claudeq profile installer >>>
+CLAUDEQ_MARKER="# >>> claudeq >>>"
+if $FORCE_REINSTALL; then
+  remove_profile_section "$PROFILE" "$CLAUDEQ_MARKER" "# <<< claudeq <<<"
+fi
+
+if grep -qxF "$CLAUDEQ_MARKER" "$PROFILE" 2>/dev/null; then
+  echo "claudeq: already in $PROFILE -- skipping"
+else
+  cat >> "$PROFILE" << 'CLAUDEQ_EOF'
+
+# >>> claudeq >>>
+# Keep unlocked credentials and QwenCloud overrides local to this launch.
+_jjw_claudeq() (
+  set +x
+  local model="$1"
+  shift
+  _jjw_prepare_secret "${QWEN_TOKEN_PLAN_API_KEY:-}" || return 1
+  if [[ -z "${QWEN_TOKEN_PLAN_API_KEY:-}" ]]; then
+    echo 'claudeq: missing QWEN_TOKEN_PLAN_API_KEY; run cloakj' >&2
+    return 1
+  fi
+
+  unset ANTHROPIC_API_KEY
+  export ANTHROPIC_BASE_URL=https://token-plan.maas.qwencloudapi.com/apps/anthropic
+  export ANTHROPIC_AUTH_TOKEN="$QWEN_TOKEN_PLAN_API_KEY" ANTHROPIC_MODEL="$model"
+  export ANTHROPIC_DEFAULT_FABLE_MODEL='qwen4-max[1m]' ANTHROPIC_DEFAULT_OPUS_MODEL='qwen4-max[1m]'
+  export ANTHROPIC_DEFAULT_SONNET_MODEL='qwen4-35b-a3b[1m]' ANTHROPIC_DEFAULT_HAIKU_MODEL=qwen4-35b-a3b
+  export CLAUDE_CODE_SUBAGENT_MODEL=qwen4-35b-a3b CLAUDE_CODE_EFFORT_LEVEL=xhigh
+  export CLAUDE_CODE_MAX_CONTEXT_TOKENS=983616 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+  claude "$@"
+)
+
+# Launch Qwen 4 35B-A3B.
+claudeq() { _jjw_claudeq 'qwen4-35b-a3b[1m]' "$@"; }
+# Launch claudeq without permission prompts.
+claudeqd() { claudeq --dangerously-skip-permissions "$@"; }
+# Launch Qwen 4 Max.
+claudeq2() { _jjw_claudeq 'qwen4-max[1m]' "$@"; }
+# Launch claudeq2 without permission prompts.
+claudeq2d() { claudeq2 --dangerously-skip-permissions "$@"; }
+# <<< claudeq <<<
+CLAUDEQ_EOF
+
+  echo "claudeq: added to $PROFILE"
+fi
+# <<< claudeq profile installer <<<
+
 # ---------------------------------------------------------------------------
 # claudek / claudekd - Kimi Claude Code functions
 # ---------------------------------------------------------------------------
