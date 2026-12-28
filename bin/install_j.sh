@@ -2086,7 +2086,7 @@ fi
 # claudek / claudekd - Kimi Claude Code functions
 # ---------------------------------------------------------------------------
 CLAUDEK_MARKER="# >>> claudek >>>"
-CLAUDEK_VERSION_MARKER="# claudek credential loader version 4"
+CLAUDEK_VERSION_MARKER="# claudek credential loader version 5"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudek >>>" "# <<< claudek <<<"
@@ -2101,25 +2101,25 @@ else
   cat >> "$PROFILE" << 'EOF'
 
 # >>> claudek >>>
-# claudek credential loader version 4
+# claudek credential loader version 5
 # Custom Claude Code functions with Kimi endpoint
 # claudek - Launch the maximum-effort Kimi profile.
 claudek() {
-  local key
+  local key pro_model='k3.1-pro[1m]' flash_model='k3.2-flash[1m]'
   _jjw_prepare_secret "${KIMI_CODE_PLAN_API_KEY:-}" || return 1
   key="$(_jjw_secret k "${KIMI_CODE_PLAN_API_KEY:-}")" || return 1
 
   # [1m] is a Claude Code client-side marker: it budgets a 1M window and is
-  # stripped before the request, so Kimi receives the bare k3.1-pro id.
+  # stripped before the request, so Kimi receives the bare model ID.
   env -u ANTHROPIC_AUTH_TOKEN \
-    ANTHROPIC_BASE_URL="https://api.kimi.com/coding/" \
+    ANTHROPIC_BASE_URL="https://api.kimi.ai/coding/" \
     ANTHROPIC_API_KEY="$key" \
-    ANTHROPIC_MODEL="k3.1-pro[1m]" \
-    ANTHROPIC_DEFAULT_FABLE_MODEL="k3.1-pro[1m]" \
-    ANTHROPIC_DEFAULT_OPUS_MODEL="k3.1-pro[1m]" \
-    ANTHROPIC_DEFAULT_SONNET_MODEL="k3.1-pro[1m]" \
-    ANTHROPIC_DEFAULT_HAIKU_MODEL="k3.1-pro[1m]" \
-    CLAUDE_CODE_SUBAGENT_MODEL="k3.1-pro[1m]" \
+    ANTHROPIC_MODEL="$pro_model" \
+    ANTHROPIC_DEFAULT_FABLE_MODEL="$pro_model" \
+    ANTHROPIC_DEFAULT_OPUS_MODEL="$pro_model" \
+    ANTHROPIC_DEFAULT_SONNET_MODEL="$flash_model" \
+    ANTHROPIC_DEFAULT_HAIKU_MODEL="$flash_model" \
+    CLAUDE_CODE_SUBAGENT_MODEL="$pro_model" \
     CLAUDE_CODE_AUTO_COMPACT_WINDOW="1000000" \
     CLAUDE_CODE_MAX_CONTEXT_TOKENS="1048576" \
     claude "$@"
@@ -2417,7 +2417,7 @@ fi
 # claudek-remote (claudekr) - remote Claude Code via Kimi
 # ---------------------------------------------------------------------------
 CLAUDEKR_MARKER="# >>> claudek-remote >>>"
-CLAUDEKR_VERSION_MARKER="# claudek-remote credential loader version 4"
+CLAUDEKR_VERSION_MARKER="# claudek-remote credential loader version 5"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudek-remote >>>" "# <<< claudek-remote <<<"
@@ -2431,12 +2431,13 @@ if grep -qF "$CLAUDEKR_MARKER" "$PROFILE" 2>/dev/null; then
 else
   cat >> "$PROFILE" << 'CLAUDEKR_EOF'
 # >>> claudek-remote >>>
-# claudek-remote credential loader version 4
+# claudek-remote credential loader version 5
 
 # claudekr - One-shot remote Claude Code via Kimi K3.1 Pro 1M.
 #   Usage: claudekr <user@host> [port]
 claudekr() {
   local host="$1" port="${2:-22}"
+  local pro_model='k3.1-pro[1m]' flash_model='k3.2-flash[1m]'
 
   [[ -z "$host" ]] && { echo "claudekr: host is required" >&2; echo "  Usage: claudekr <user@host> [port]" >&2; return 1; }
 
@@ -2444,19 +2445,16 @@ claudekr() {
   _jjw_prepare_secret "${KIMI_CODE_PLAN_API_KEY:-}" || return 1
   key="$(_jjw_secret k "${KIMI_CODE_PLAN_API_KEY:-}")" || return 1
 
-  # Mirror claudek: route every Claude Code model slot through Kimi K3.1 Pro 1M.
+  # Mirror claudek: only Haiku and Sonnet use Flash.
   remote_claude_base "$host" "$key" "$port" \
-    "https://api.kimi.com/coding/" \
-    "k3.1-pro[1m]" \
-    "k3.1-pro[1m]" \
-    "k3.1-pro[1m]" \
+    "https://api.kimi.ai/coding/" \
+    "$flash_model" "$flash_model" "$pro_model" \
     "3000000" \
     "0" \
-    "k3.1-pro[1m]" \
+    "$pro_model" \
     "" \
     "1000000" \
-    "k3.1-pro[1m]" \
-    "k3.1-pro[1m]" \
+    "$pro_model" "$pro_model" \
     "1048576"
 }
 

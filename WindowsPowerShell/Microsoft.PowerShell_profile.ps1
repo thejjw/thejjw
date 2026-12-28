@@ -13815,7 +13815,7 @@ function claudek {
 .DESCRIPTION
     Reads KIMI_CODE_PLAN_API_KEY from the current process, Windows Credential Manager, or
     legacy User environment, then temporarily configures Claude Code to use Kimi
-    K3.1 Pro with a 1M context window. Restores the previous environment after Claude exits.
+    K3.1 Pro with K3.2 Flash for Sonnet and Haiku. Restores the environment after Claude exits.
 
 .EXAMPLE
     claudek
@@ -13827,6 +13827,10 @@ function claudek {
     Author: jjw(@thejjw)
     Last Edit: 2026-10
 #>
+    # Claude Code strips the [1m] context marker before sending each model ID.
+    $proModel = 'k3.1-pro[1m]'
+    $flashModel = 'k3.2-flash[1m]'
+
     $key = $_ProfileHelpers.GetAiApiKey('KIMI_CODE_PLAN_API_KEY')
 
     if (-not $key) {
@@ -13845,19 +13849,16 @@ function claudek {
         'CLAUDE_CODE_USE_POWERSHELL_TOOL'
     ))
 
-    $env:ANTHROPIC_BASE_URL = 'https://api.kimi.com/coding/'
+    $env:ANTHROPIC_BASE_URL = 'https://api.kimi.ai/coding/'
     $env:ANTHROPIC_API_KEY = $key
     Remove-Item Env:\ANTHROPIC_AUTH_TOKEN -ErrorAction SilentlyContinue
 
-    # Kimi K3.1 Pro uses one model for every Claude Code routing slot.
-    # [1m] is a Claude Code client-side marker: it budgets a 1M window and is
-    # stripped before the request, so Kimi receives the bare k3.1-pro id.
-    $env:ANTHROPIC_MODEL = 'k3.1-pro[1m]'
-    $env:ANTHROPIC_DEFAULT_FABLE_MODEL = $env:ANTHROPIC_MODEL
-    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = $env:ANTHROPIC_MODEL
-    $env:ANTHROPIC_DEFAULT_SONNET_MODEL = $env:ANTHROPIC_MODEL
-    $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = $env:ANTHROPIC_MODEL
-    $env:CLAUDE_CODE_SUBAGENT_MODEL = $env:ANTHROPIC_MODEL
+    $env:ANTHROPIC_MODEL = $proModel
+    $env:ANTHROPIC_DEFAULT_FABLE_MODEL = $proModel
+    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = $proModel
+    $env:ANTHROPIC_DEFAULT_SONNET_MODEL = $flashModel
+    $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = $flashModel
+    $env:CLAUDE_CODE_SUBAGENT_MODEL = $proModel
 
     $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW = '1000000'
     $env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = '1048576'
@@ -13902,7 +13903,7 @@ Runs Claude Code on a remote SSH endpoint through Kimi Code.
 
 .DESCRIPTION
 Reads KIMI_CODE_PLAN_API_KEY when ApiKey is omitted, then launches the shared temporary
-remote Claude environment with the same K3.1 Pro 1M model routing as claudek. A root
+remote Claude environment with the same Kimi model routing as claudek. A root
 login additionally sets IS_SANDBOX=1 so Claude Code accepts
 --dangerously-skip-permissions under uid 0.
 
@@ -13945,6 +13946,9 @@ Last Edit: 2026-10
         [string]$RemoteUser
     )
 
+    $proModel = 'k3.1-pro[1m]'
+    $flashModel = 'k3.2-flash[1m]'
+
     if ([string]::IsNullOrWhiteSpace($ApiKey)) {
         $ApiKey = $_ProfileHelpers.GetAiApiKey('KIMI_CODE_PLAN_API_KEY')
     }
@@ -13956,19 +13960,17 @@ Last Edit: 2026-10
         return
     }
 
-    # Mirror claudek: route every Claude Code model slot through Kimi K3.1 Pro 1M.
-    $model = 'k3.1-pro[1m]'
     $baseParams = @{
         RemoteHost        = $RemoteHost
         ApiKey            = $ApiKey
         Port              = $Port
-        BaseUrl           = 'https://api.kimi.com/coding/'
-        AnthropicModel    = $model
-        FableModel        = $model
-        HaikuModel        = $model
-        SonnetModel       = $model
-        OpusModel         = $model
-        SubagentModel     = $model
+        BaseUrl           = 'https://api.kimi.ai/coding/'
+        AnthropicModel    = $proModel
+        FableModel        = $proModel
+        HaikuModel        = $flashModel
+        SonnetModel       = $flashModel
+        OpusModel         = $proModel
+        SubagentModel     = $proModel
         AutoCompactWindow = '1000000'
         MaxContextTokens = '1048576'
         TimeoutMs        = '3000000'
