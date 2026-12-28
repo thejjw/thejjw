@@ -13979,46 +13979,9 @@ Last Edit: 2026-10
     Invoke-RemoteClaudeCodeBase @baseParams
 }
 
-# Qwen Cloud Token Plan (Bailian Token Plan) endpoints for configuring other agents:
-#   Anthropic base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic
-#   Anthropic messages: https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic/v1/messages
-#   OpenAI-compatible base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-# Current promotions and supported models:
+# QwenCloud Token Plan models and Claude Code configuration:
 #   https://docs.qwencloud.com/token-plan/personal/token-plan-personal-overview
-# References:
-#   https://www.alibabacloud.com/help/en/model-studio/claude-code
 #   https://docs.qwencloud.com/developer-guides/clients-and-developer-tools/claude-code
-function Show-QwenPeakWarning {
-    <#
-.SYNOPSIS
-    Warns when the Qwen Cloud Token Plan night discount is inactive.
-
-.DESCRIPTION
-    During the current 08:00-22:00 UTC+8 daytime window, reports the time until
-    the qwen3.8-max night discount begins and briefly delays launch. Model calls
-    during the night window receive 50% off Credits consumption for a limited time.
-
-.NOTES
-    Author: jjw(@thejjw)
-    Last Edit: 2026-07
-#>
-    param(
-        [DateTime]$UtcNow = [DateTime]::UtcNow,
-        [int]$DelaySeconds = 3
-    )
-
-    # The UTC+8 daytime window maps directly to 00:00-14:00 UTC.
-    $discountStart = $UtcNow.Date.AddHours(14)
-    if ($UtcNow -ge $discountStart) {
-        return
-    }
-
-    # Ceiling preserves a visible final minute until the night window begins.
-    $minutesLeft = [int][Math]::Ceiling(($discountStart - $UtcNow).TotalMinutes)
-    Write-Host ("Qwen3.8-max limited-time night discount is inactive (22:00-08:00 UTC+8; 50% off Credits consumption); starts in {0}h {1}m. Launching in 3 seconds..." -f [int][Math]::Floor($minutesLeft / 60), ($minutesLeft % 60)) -ForegroundColor Yellow
-    Start-Sleep -Seconds $DelaySeconds
-}
-
 function claudeq {
     <#
 .SYNOPSIS
@@ -14027,7 +13990,7 @@ function claudeq {
 .DESCRIPTION
     Reads QWEN_TOKEN_PLAN_API_KEY from the current process, Windows Credential
     Manager, or legacy User environment, then temporarily configures Claude Code
-    to use the Qwen 3.8 Flash model profile. Restores the previous environment after
+    to use the Qwen 4 35B-A3B model profile. Restores the previous environment after
     Claude exits.
 
 .EXAMPLE
@@ -14058,16 +14021,16 @@ function claudeq {
         'CLAUDE_CODE_MAX_CONTEXT_TOKENS', 'CLAUDE_CODE_USE_POWERSHELL_TOOL'
     ))
 
-    $env:ANTHROPIC_BASE_URL = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic'
+    $env:ANTHROPIC_BASE_URL = 'https://token-plan.maas.qwencloudapi.com/apps/anthropic'
     $env:ANTHROPIC_AUTH_TOKEN = $key
     Remove-Item Env:\ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
 
-    $env:ANTHROPIC_MODEL = 'qwen3.8-flash[1m]'
-    $env:ANTHROPIC_DEFAULT_FABLE_MODEL = 'qwen3.8-max[1m]'
-    $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = 'qwen3.8-flash'
-    $env:ANTHROPIC_DEFAULT_SONNET_MODEL = 'qwen3.8-flash[1m]'
-    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = 'qwen3.8-max[1m]'
-    $env:CLAUDE_CODE_SUBAGENT_MODEL = 'qwen3.8-flash'
+    $env:ANTHROPIC_MODEL = 'qwen4-35b-a3b[1m]'
+    $env:ANTHROPIC_DEFAULT_FABLE_MODEL = 'qwen4-max[1m]'
+    $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = 'qwen4-35b-a3b'
+    $env:ANTHROPIC_DEFAULT_SONNET_MODEL = 'qwen4-35b-a3b[1m]'
+    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = 'qwen4-max[1m]'
+    $env:CLAUDE_CODE_SUBAGENT_MODEL = 'qwen4-35b-a3b'
     $env:CLAUDE_CODE_EFFORT_LEVEL = 'xhigh'
     $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
     $env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = '983616'
@@ -14075,7 +14038,6 @@ function claudeq {
     try {
         Install-GlobalClaudeMd
         Install-ClaudeGlobalSettings
-        Show-QwenPeakWarning
         claude @args
     }
     finally {
@@ -14108,12 +14070,12 @@ function claudeqd {
 function claudeq2 {
     <#
 .SYNOPSIS
-    Launches Claude Code through the Qwen Cloud Token Plan Qwen 3.8 Max profile.
+    Launches Claude Code through the Qwen Cloud Token Plan Qwen 4 Max profile.
 
 .DESCRIPTION
     Reads QWEN_TOKEN_PLAN_API_KEY from the current process, Windows Credential
     Manager, or legacy User environment, then temporarily configures Claude Code
-    to use Qwen 3.8 Max with Qwen 3.8 Flash fallback routing. Restores
+    to use Qwen 4 Max with Qwen 4 35B-A3B fallback routing. Restores
     the previous environment after Claude exits.
 
 .EXAMPLE
@@ -14144,16 +14106,16 @@ function claudeq2 {
         'CLAUDE_CODE_MAX_CONTEXT_TOKENS', 'CLAUDE_CODE_USE_POWERSHELL_TOOL'
     ))
 
-    $env:ANTHROPIC_BASE_URL = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic'
+    $env:ANTHROPIC_BASE_URL = 'https://token-plan.maas.qwencloudapi.com/apps/anthropic'
     $env:ANTHROPIC_AUTH_TOKEN = $key
     Remove-Item Env:\ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
 
-    $env:ANTHROPIC_MODEL = 'qwen3.8-max[1m]'
-    $env:ANTHROPIC_DEFAULT_FABLE_MODEL = 'qwen3.8-max[1m]'
-    $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = 'qwen3.8-flash'
-    $env:ANTHROPIC_DEFAULT_SONNET_MODEL = 'qwen3.8-flash[1m]'
-    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = 'qwen3.8-max[1m]'
-    $env:CLAUDE_CODE_SUBAGENT_MODEL = 'qwen3.8-flash'
+    $env:ANTHROPIC_MODEL = 'qwen4-max[1m]'
+    $env:ANTHROPIC_DEFAULT_FABLE_MODEL = 'qwen4-max[1m]'
+    $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = 'qwen4-35b-a3b'
+    $env:ANTHROPIC_DEFAULT_SONNET_MODEL = 'qwen4-35b-a3b[1m]'
+    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = 'qwen4-max[1m]'
+    $env:CLAUDE_CODE_SUBAGENT_MODEL = 'qwen4-35b-a3b'
     $env:CLAUDE_CODE_EFFORT_LEVEL = 'xhigh'
     $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
     $env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = '983616'
@@ -14161,7 +14123,6 @@ function claudeq2 {
     try {
         Install-GlobalClaudeMd
         Install-ClaudeGlobalSettings
-        Show-QwenPeakWarning
         claude @args
     }
     finally {

@@ -10,9 +10,7 @@ Describe 'Qwen Claude Code profiles' {
         )
         if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
 
-        $script:profileText = Get-Content -LiteralPath $profilePath -Raw
-        $script:functionTexts = @{}
-        foreach ($functionName in @('Show-QwenPeakWarning', 'claudeq', 'claudeq2')) {
+        foreach ($functionName in @('claudeq', 'claudeqd', 'claudeq2', 'claudeq2d')) {
             $functionAst = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -20,62 +18,52 @@ Describe 'Qwen Claude Code profiles' {
             }, $true)
             if (-not $functionAst) { throw "Could not find $functionName in the profile." }
 
-            $script:functionTexts[$functionName] = $functionAst.Extent.Text
+            . ([scriptblock]::Create($functionAst.Extent.Text))
         }
 
-        . ([scriptblock]::Create($script:functionTexts['Show-QwenPeakWarning']))
-    }
-
-    BeforeEach {
-        Mock Write-Host {}
-        Mock Start-Sleep {}
-    }
-
-    It 'uses Qwen 3.8 Flash and Qwen 3.8 Max models with xhigh effort throughout the Qwen profiles' {
-        $script:profileText | Should -Not -Match 'qwen3\.8-max-preview'
-        $script:functionTexts['claudeq'] | Should -Not -Match 'qwen3\.7-plus'
-        $script:functionTexts['claudeq'] | Should -Not -Match 'qwen3\.6-flash'
-        $script:functionTexts['claudeq'] | Should -Match "ANTHROPIC_MODEL = 'qwen3\.8-flash\[1m\]'"
-        $script:functionTexts['claudeq'] | Should -Match "ANTHROPIC_DEFAULT_FABLE_MODEL = 'qwen3\.8-max\[1m\]'"
-        $script:functionTexts['claudeq'] | Should -Match "ANTHROPIC_DEFAULT_HAIKU_MODEL = 'qwen3\.8-flash'"
-        $script:functionTexts['claudeq'] | Should -Match "ANTHROPIC_DEFAULT_SONNET_MODEL = 'qwen3\.8-flash\[1m\]'"
-        $script:functionTexts['claudeq'] | Should -Match "ANTHROPIC_DEFAULT_OPUS_MODEL = 'qwen3\.8-max\[1m\]'"
-        $script:functionTexts['claudeq'] | Should -Match "CLAUDE_CODE_SUBAGENT_MODEL = 'qwen3\.8-flash'"
-        $script:functionTexts['claudeq'] | Should -Match "CLAUDE_CODE_EFFORT_LEVEL = 'xhigh'"
-        $script:functionTexts['claudeq'] | Should -Not -Match "CLAUDE_CODE_SUBAGENT_MODEL = 'qwen3\.8-flash\[1m\]'"
-        $script:functionTexts['claudeq'] | Should -Not -Match "ANTHROPIC_DEFAULT_HAIKU_MODEL = 'qwen3\.8-flash\[1m\]'"
-
-        $script:functionTexts['claudeq2'] | Should -Not -Match 'qwen3\.7-plus'
-        $script:functionTexts['claudeq2'] | Should -Not -Match 'qwen3\.6-flash'
-        $script:functionTexts['claudeq2'] | Should -Match "ANTHROPIC_MODEL = 'qwen3\.8-max\[1m\]'"
-        $script:functionTexts['claudeq2'] | Should -Match "ANTHROPIC_DEFAULT_FABLE_MODEL = 'qwen3\.8-max\[1m\]'"
-        $script:functionTexts['claudeq2'] | Should -Match "ANTHROPIC_DEFAULT_HAIKU_MODEL = 'qwen3\.8-flash'"
-        $script:functionTexts['claudeq2'] | Should -Match "ANTHROPIC_DEFAULT_SONNET_MODEL = 'qwen3\.8-flash\[1m\]'"
-        $script:functionTexts['claudeq2'] | Should -Match "ANTHROPIC_DEFAULT_OPUS_MODEL = 'qwen3\.8-max\[1m\]'"
-        $script:functionTexts['claudeq2'] | Should -Match "CLAUDE_CODE_SUBAGENT_MODEL = 'qwen3\.8-flash'"
-        $script:functionTexts['claudeq2'] | Should -Match "CLAUDE_CODE_EFFORT_LEVEL = 'xhigh'"
-        $script:functionTexts['claudeq2'] | Should -Not -Match "CLAUDE_CODE_SUBAGENT_MODEL = 'qwen3\.8-flash\[1m\]'"
-        $script:functionTexts['claudeq2'] | Should -Not -Match "ANTHROPIC_DEFAULT_HAIKU_MODEL = 'qwen3\.8-flash\[1m\]'"
-    }
-
-    It 'warns and delays before the night discount window' {
-        Show-QwenPeakWarning -UtcNow ([datetime]'2026-08-03T13:00:00') -DelaySeconds 3
-
-        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
-            $Object -match 'Qwen3\.8-max' -and
-                $Object -match '50% off Credits consumption' -and
-                $Object -match 'starts in 1h 0m'
+        # Capture the child environment without reading credentials or running setup.
+        $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
+            function GetAiApiKey { 'test-key' }
+            function SaveProcessEnvVars($names) {
+                $saved = @{}
+                foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+                $saved
+            }
+            function RestoreProcessEnvVars($saved) {
+                foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+            }
         }
-        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 3 }
+        function Install-GlobalClaudeMd {}
+        function Install-ClaudeGlobalSettings {}
+        function claude {
+            [pscustomobject]@{
+                Model = $env:ANTHROPIC_MODEL
+                Fable = $env:ANTHROPIC_DEFAULT_FABLE_MODEL
+                Opus = $env:ANTHROPIC_DEFAULT_OPUS_MODEL
+                Sonnet = $env:ANTHROPIC_DEFAULT_SONNET_MODEL
+                Haiku = $env:ANTHROPIC_DEFAULT_HAIKU_MODEL
+                Subagent = $env:CLAUDE_CODE_SUBAGENT_MODEL
+                Effort = $env:CLAUDE_CODE_EFFORT_LEVEL
+                Arguments = $args
+            }
+        }
     }
 
-    It 'stays silent during the night discount window' -ForEach @(
-        @{ UtcNow = [datetime]'2026-08-03T14:00:00' }
-        @{ UtcNow = [datetime]'2026-08-03T23:59:00' }
+    It 'routes <Launcher> to Qwen 4' -ForEach @(
+        @{ Launcher = 'claudeq';   Model = 'qwen4-35b-a3b[1m]' }
+        @{ Launcher = 'claudeqd';  Model = 'qwen4-35b-a3b[1m]' }
+        @{ Launcher = 'claudeq2';  Model = 'qwen4-max[1m]' }
+        @{ Launcher = 'claudeq2d'; Model = 'qwen4-max[1m]' }
     ) {
-        Show-QwenPeakWarning -UtcNow $UtcNow -DelaySeconds 3
-
-        Should -Invoke Write-Host -Times 0 -Exactly
-        Should -Invoke Start-Sleep -Times 0 -Exactly
+        $launch = & $Launcher 'two words'
+        $launch.Model | Should -BeExactly $Model
+        $launch.Fable | Should -BeExactly 'qwen4-max[1m]'
+        $launch.Opus | Should -BeExactly 'qwen4-max[1m]'
+        $launch.Sonnet | Should -BeExactly 'qwen4-35b-a3b[1m]'
+        $launch.Haiku | Should -BeExactly 'qwen4-35b-a3b'
+        $launch.Subagent | Should -BeExactly 'qwen4-35b-a3b'
+        $launch.Effort | Should -BeExactly 'xhigh'
+        $launch.Arguments[0] | Should -BeExactly 'two words'
+        ($launch.Arguments -contains '--dangerously-skip-permissions') | Should -Be ($Launcher.EndsWith('d'))
     }
 }
