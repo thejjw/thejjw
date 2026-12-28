@@ -2468,7 +2468,7 @@ fi
 # claudemm alias + MCP server setup - embed into shell profile if not present
 # ---------------------------------------------------------------------------
 CLAUDEMM_MARKER="# >>> claudemm >>>"
-CLAUDEMM_VERSION_MARKER="# claudemm credential loader version 4"
+CLAUDEMM_VERSION_MARKER="# claudemm credential loader version 5"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudemm >>>" "# <<< claudemm <<<"
@@ -2485,20 +2485,22 @@ else
   cat >> "$PROFILE" << 'EOF'
 
 # >>> claudemm >>>
-# claudemm credential loader version 4
+# claudemm credential loader version 5
 # Custom Claude Code functions with MiniMax endpoint
 # claudemm - Launch the MiniMax profile.
 claudemm() {
-  local key
+  local key model='MiniMax-M4[1m]'
   _jjw_prepare_secret "${MINIMAX_CODE_API_KEY:-}" || return 1
   key="$(_jjw_secret mm "${MINIMAX_CODE_API_KEY:-}")" || return 1
   MINIMAX_API_KEY="$key" \
   ANTHROPIC_BASE_URL="https://api.minimax.io/anthropic" \
   ANTHROPIC_AUTH_TOKEN="$key" \
-  ANTHROPIC_MODEL="MiniMax-M4[1m]" \
-  ANTHROPIC_DEFAULT_HAIKU_MODEL="MiniMax-M3.1-Flash[1m]" \
-  ANTHROPIC_DEFAULT_SONNET_MODEL="MiniMax-M3.1-Flash[1m]" \
-  ANTHROPIC_DEFAULT_OPUS_MODEL="MiniMax-M4[1m]" \
+  ANTHROPIC_MODEL="$model" \
+  ANTHROPIC_DEFAULT_FABLE_MODEL="$model" \
+  ANTHROPIC_DEFAULT_HAIKU_MODEL="$model" \
+  ANTHROPIC_DEFAULT_SONNET_MODEL="$model" \
+  ANTHROPIC_DEFAULT_OPUS_MODEL="$model" \
+  CLAUDE_CODE_SUBAGENT_MODEL="$model" \
   API_TIMEOUT_MS="3000000" \
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1" \
   ENABLE_PROMPT_CACHING_1H="1" \
@@ -2520,14 +2522,15 @@ EOF
       echo "claudemm: functions added to $PROFILE"
       echo "WARNING: MINIMAX_CODE_API_KEY was not stored, skipping MiniMax MCP server configuration"
     else
+      CLAUDEMM_MODEL='MiniMax-M4[1m]'
       CLAUDEMM_ENV=(
         MINIMAX_API_KEY="$MINIMAX_CODE_API_KEY"
         ANTHROPIC_BASE_URL="https://api.minimax.io/anthropic"
         ANTHROPIC_AUTH_TOKEN="$MINIMAX_CODE_API_KEY"
-        ANTHROPIC_MODEL="MiniMax-M4[1m]"
-        ANTHROPIC_DEFAULT_HAIKU_MODEL="MiniMax-M3.1-Flash[1m]"
-        ANTHROPIC_DEFAULT_SONNET_MODEL="MiniMax-M3.1-Flash[1m]"
-        ANTHROPIC_DEFAULT_OPUS_MODEL="MiniMax-M4[1m]"
+        ANTHROPIC_MODEL="$CLAUDEMM_MODEL"
+        ANTHROPIC_DEFAULT_HAIKU_MODEL="$CLAUDEMM_MODEL"
+        ANTHROPIC_DEFAULT_SONNET_MODEL="$CLAUDEMM_MODEL"
+        ANTHROPIC_DEFAULT_OPUS_MODEL="$CLAUDEMM_MODEL"
         API_TIMEOUT_MS="3000000"
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1"
       )
@@ -2557,7 +2560,7 @@ fi
 # claudemm-remote (claudemmr) - remote Claude Code via MiniMax
 # ---------------------------------------------------------------------------
 CLAUDEMMR_MARKER="# >>> claudemm-remote >>>"
-CLAUDEMMR_VERSION_MARKER="# claudemm-remote credential loader version 4"
+CLAUDEMMR_VERSION_MARKER="# claudemm-remote credential loader version 5"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudemm-remote >>>" "# <<< claudemm-remote <<<"
@@ -2572,12 +2575,13 @@ else
   # Quoted heredoc -- write function variables verbatim to the profile.
   cat >> "$PROFILE" << 'CLAUEMMR_EOF'
 # >>> claudemm-remote >>>
-# claudemm-remote credential loader version 4
+# claudemm-remote credential loader version 5
 
 # claudemmr - One-shot remote Claude Code via MiniMax.
 #   Usage: claudemmr <user@host> [port]
 claudemmr() {
   local host="$1" port="${2:-22}"
+  local model='MiniMax-M4[1m]'
 
   [[ -z "$host" ]] && { echo "claudemmr: host is required" >&2; echo "  Usage: claudemmr <user@host> [port]" >&2; return 1; }
 
@@ -2585,20 +2589,15 @@ claudemmr() {
   _jjw_prepare_secret "${MINIMAX_CODE_API_KEY:-}" || return 1
   key="$(_jjw_secret mm "${MINIMAX_CODE_API_KEY:-}")" || return 1
 
-  # Mirror claudemm: M4 for the main and Opus slots, M3.1 Flash for Sonnet, Haiku and
-  # subagents. Arg 13 (ANTHROPIC_MODEL) must be set or the remote session falls back to
-  # the Sonnet slot, which is the cheap model.
   remote_claude_base "$host" "$key" "$port" \
     "https://api.minimax.io/anthropic" \
-    "MiniMax-M3.1-Flash[1m]" \
-    "MiniMax-M3.1-Flash[1m]" \
-    "MiniMax-M4[1m]" \
+    "$model" "$model" "$model" \
     "3000000" \
     "0" \
-    "MiniMax-M3.1-Flash[1m]" \
+    "$model" \
     "max" \
     "524288" \
-    "MiniMax-M4[1m]"
+    "$model" "$model"
 }
 
 CLAUEMMR_EOF

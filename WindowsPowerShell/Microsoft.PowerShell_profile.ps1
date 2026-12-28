@@ -13731,6 +13731,8 @@ function claudemm {
     Author: jjw(@thejjw)
     Last Edit: 2026-05
 #>
+    $model = 'MiniMax-M4[1m]'
+
     # Read key using GetAiApiKey helper (process first, then Credential Manager, then legacy User env)
     $key = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY')
 
@@ -13744,7 +13746,7 @@ function claudemm {
     $originalEnvVars = $_ProfileHelpers.SaveProcessEnvVars(@(
         'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL',
         'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL',
-        'ANTHROPIC_DEFAULT_OPUS_MODEL', 'API_TIMEOUT_MS',
+        'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_FABLE_MODEL', 'API_TIMEOUT_MS',
         'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_USE_POWERSHELL_TOOL',
         'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL',
         'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
@@ -13753,14 +13755,11 @@ function claudemm {
 
     $env:ANTHROPIC_BASE_URL = "https://api.minimax.io/anthropic"
     $env:ANTHROPIC_AUTH_TOKEN = $key
-    # Two MiniMax models: M4 for the main and Opus slots, M3.1 Flash for Sonnet, Haiku and
-    # subagents, where the cheaper model is enough (M4 costs about 5x Flash per token).
-    # The [1m] suffix is a Claude Code-side marker: Claude Code strips it and sends the plain
-    # MiniMax-M4 / MiniMax-M3.1-Flash id, which is what MiniMax's API resolves.
-    $env:ANTHROPIC_MODEL = "MiniMax-M4[1m]"
-    $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = "MiniMax-M3.1-Flash[1m]"
-    $env:ANTHROPIC_DEFAULT_SONNET_MODEL = "MiniMax-M3.1-Flash[1m]"
-    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = "MiniMax-M4[1m]"
+    $env:ANTHROPIC_MODEL = $model
+    $env:ANTHROPIC_DEFAULT_FABLE_MODEL = $model
+    $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = $model
+    $env:ANTHROPIC_DEFAULT_SONNET_MODEL = $model
+    $env:ANTHROPIC_DEFAULT_OPUS_MODEL = $model
     $env:API_TIMEOUT_MS = "3000000"
     $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
     # Request 1-hour prompt-cache TTL (API-key backends default to 5m; opt in explicitly)
@@ -13770,7 +13769,7 @@ function claudemm {
     # (same task performance, ~20% lower cost). The [1m] suffix still declares 1M.
     $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW = "524288"
 
-    $env:CLAUDE_CODE_SUBAGENT_MODEL = "MiniMax-M3.1-Flash[1m]"
+    $env:CLAUDE_CODE_SUBAGENT_MODEL = $model
     $env:CLAUDE_CODE_EFFORT_LEVEL = "max"
 
     try {
@@ -14549,6 +14548,8 @@ Last Edit: 2026-10
         [string]$RemoteUser
     )
 
+    $AnthropicModel = 'MiniMax-M4[1m]'
+
     if ([string]::IsNullOrWhiteSpace($ApiKey)) {
         $ApiKey = $_ProfileHelpers.GetAiApiKey('MINIMAX_CODE_API_KEY')
     }
@@ -14560,16 +14561,7 @@ Last Edit: 2026-10
         return
     }
 
-    # Mirrors claudemm: M4 for the main and Opus slots, M3.1 Flash for Sonnet, Haiku and
-    # subagents. ANTHROPIC_MODEL must be passed explicitly -- without it the remote session
-    # falls back to the Sonnet slot, which is the cheap model. The [1m] suffix is a
-    # Claude Code-side marker that Claude Code strips before the request is sent.
     $BaseUrl = "https://api.minimax.io/anthropic"
-    $AnthropicModel = "MiniMax-M4[1m]"
-    $HaikuModel = "MiniMax-M3.1-Flash[1m]"
-    $SonnetModel = "MiniMax-M3.1-Flash[1m]"
-    $OpusModel = "MiniMax-M4[1m]"
-    $SubagentModel = "MiniMax-M3.1-Flash[1m]"
     $EffortLevel = "max"
     # 50-minute timeout -- MiniMax inference can be slow for complex agentic loops.
     $TimeoutMs = "3000000"
@@ -14586,10 +14578,11 @@ Last Edit: 2026-10
         Port        = $Port
         BaseUrl     = $BaseUrl
         AnthropicModel = $AnthropicModel
-        HaikuModel  = $HaikuModel
-        SonnetModel = $SonnetModel
-        OpusModel   = $OpusModel
-        SubagentModel = $SubagentModel
+        FableModel  = $AnthropicModel
+        HaikuModel  = $AnthropicModel
+        SonnetModel = $AnthropicModel
+        OpusModel   = $AnthropicModel
+        SubagentModel = $AnthropicModel
         EffortLevel = $EffortLevel
         TimeoutMs   = $TimeoutMs
         Disable1M   = $Disable1M

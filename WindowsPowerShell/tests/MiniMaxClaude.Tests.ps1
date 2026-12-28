@@ -56,6 +56,7 @@ Describe 'MiniMax Claude Code profile' {
             $script:capturedEnv = @{
                 ANTHROPIC_BASE_URL             = $env:ANTHROPIC_BASE_URL
                 ANTHROPIC_MODEL                = $env:ANTHROPIC_MODEL
+                ANTHROPIC_DEFAULT_FABLE_MODEL  = $env:ANTHROPIC_DEFAULT_FABLE_MODEL
                 ANTHROPIC_DEFAULT_HAIKU_MODEL  = $env:ANTHROPIC_DEFAULT_HAIKU_MODEL
                 ANTHROPIC_DEFAULT_SONNET_MODEL = $env:ANTHROPIC_DEFAULT_SONNET_MODEL
                 ANTHROPIC_DEFAULT_OPUS_MODEL   = $env:ANTHROPIC_DEFAULT_OPUS_MODEL
@@ -82,10 +83,11 @@ Describe 'MiniMax Claude Code profile' {
 
         $script:capturedEnv.ANTHROPIC_BASE_URL | Should -Be 'https://api.minimax.io/anthropic'
         $script:capturedEnv.ANTHROPIC_MODEL | Should -Be 'MiniMax-M4[1m]'
-        $script:capturedEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
-        $script:capturedEnv.ANTHROPIC_DEFAULT_SONNET_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
+        $script:capturedEnv.ANTHROPIC_DEFAULT_FABLE_MODEL | Should -Be 'MiniMax-M4[1m]'
+        $script:capturedEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL | Should -Be 'MiniMax-M4[1m]'
+        $script:capturedEnv.ANTHROPIC_DEFAULT_SONNET_MODEL | Should -Be 'MiniMax-M4[1m]'
         $script:capturedEnv.ANTHROPIC_DEFAULT_OPUS_MODEL | Should -Be 'MiniMax-M4[1m]'
-        $script:capturedEnv.CLAUDE_CODE_SUBAGENT_MODEL | Should -Be 'MiniMax-M3.1-Flash[1m]'
+        $script:capturedEnv.CLAUDE_CODE_SUBAGENT_MODEL | Should -Be 'MiniMax-M4[1m]'
         $script:capturedEnv.CLAUDE_CODE_EFFORT_LEVEL | Should -Be 'max'
         $script:capturedEnv.CLAUDE_CODE_AUTO_COMPACT_WINDOW | Should -Be '524288'
         $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW | Should -Be $script:windowBefore
@@ -103,10 +105,11 @@ Describe 'MiniMax Claude Code profile' {
 
         $script:sshCommandLine | Should -Match "ANTHROPIC_BASE_URL='https://api\.minimax\.io/anthropic'"
         $script:sshCommandLine | Should -Match "ANTHROPIC_MODEL='MiniMax-M4\[1m\]'"
-        $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_HAIKU_MODEL='MiniMax-M3\.1-Flash\[1m\]'"
-        $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_SONNET_MODEL='MiniMax-M3\.1-Flash\[1m\]'"
+        $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_FABLE_MODEL='MiniMax-M4\[1m\]'"
+        $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_HAIKU_MODEL='MiniMax-M4\[1m\]'"
+        $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_SONNET_MODEL='MiniMax-M4\[1m\]'"
         $script:sshCommandLine | Should -Match "ANTHROPIC_DEFAULT_OPUS_MODEL='MiniMax-M4\[1m\]'"
-        $script:sshCommandLine | Should -Match "CLAUDE_CODE_SUBAGENT_MODEL='MiniMax-M3\.1-Flash\[1m\]'"
+        $script:sshCommandLine | Should -Match "CLAUDE_CODE_SUBAGENT_MODEL='MiniMax-M4\[1m\]'"
         $script:sshCommandLine | Should -Match "CLAUDE_CODE_EFFORT_LEVEL='max'"
         $script:sshCommandLine | Should -Match "CLAUDE_CODE_AUTO_COMPACT_WINDOW='524288'"
     }
