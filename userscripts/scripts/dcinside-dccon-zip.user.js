@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
-// @version      1.0.12
-// @description  Adds a ZIP button under each dccon to download the full dccon series as a .zip file.
+// @version      1.0.13
+// @description  Downloads full dccon series as ZIP files from gallery posts, comments, and catalog popups.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
 // @match        https://m.dcinside.com/*
+// @match        https://dccon.dcinside.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM.xmlHttpRequest
 // @connect      dcinside.com
@@ -47,6 +48,7 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
   if (!JSZipLib) throw new Error("Embedded JSZip failed to load");
 
   const MOBILE_HOST = "m.dcinside.com";
+  const IS_CATALOG = location.hostname === "dccon.dcinside.com";
   const IMAGE_CDN = "https://dcimg5.dcinside.com/dccon.php?no=";
   const BUTTON_CLASS = "dc-dccon-zip-btn";
   const ROW_CLASS = "dc-dccon-zip-row";
@@ -376,6 +378,20 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     return { title, packageIdx, items };
   }
 
+  /** Reads the complete catalog grid, excluding the separate cover image. */
+  function catalogPackage(popup, packageIdx) {
+    const title = popup.querySelector(".viewtxt_top h4").textContent.trim();
+    const items = [];
+    for (const img of popup.querySelectorAll(".dccon_list .img_dccon img")) {
+      const code = extractCode(img);
+      if (!code) throw new Error("Missing catalog image code");
+      const index = items.length + 1;
+      items.push({ title: img.alt || String(index), index, url: IMAGE_CDN + code });
+    }
+    if (!items.length) throw new Error("No dccon images in package");
+    return { title, packageIdx, items };
+  }
+
   /** Fetches the full series list for a dccon code. */
   function fetchPackage(code) {
     const key = location.hostname + ":" + code;
@@ -471,7 +487,9 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     button.textContent = "ZIP ...";
 
     try {
-      const pkg = await fetchPackage(code);
+      const pkg = IS_CATALOG
+        ? catalogPackage(button.closest("#package_detail"), code)
+        : await fetchPackage(code);
       const total = pkg.items.length;
       debug("package", pkg.title, total, debugUrl(pkg.items[0] && pkg.items[0].url), activation());
       button.textContent = "ZIP 0/" + total;
@@ -589,8 +607,17 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     return row;
   }
 
-  /** Ensures every dccon element on the page has a visible ZIP button below it. */
+  /** Adds one button per catalog popup or one per gallery dccon. */
   function ensureButtons() {
+    if (IS_CATALOG) {
+      const heading = document.querySelector("#package_detail .pop_head h3");
+      if (heading && !heading.querySelector("." + BUTTON_CLASS)) {
+        const button = createButton("catalog", location.hash.slice(1));
+        button.style.marginLeft = "10px";
+        heading.appendChild(button);
+      }
+      return;
+    }
     const elements = document.querySelectorAll(".written_dccon:not(.txtdccon)");
     const liveOwners = new Set();
     const lastButtons = new Map();
@@ -642,7 +669,7 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     event.preventDefault();
     event.stopPropagation();
     const code = target.dataset.dcCode;
-    if (code) downloadPackage(code, target);
+    if (IS_CATALOG || code) downloadPackage(code, target);
   }, true);
 
   // Re-scan for lazy-loaded comments and dccons wrapped by the site's own scripts.
