@@ -8,6 +8,10 @@ metadata:
 
 # Orchestrate agent harnesses with Herdr (hc)
 
+For questions about Claude presets, read `harnesses/claude.md` and discuss
+the choices only. Do not start Herdr, install templates or test a provider
+until the user requests execution.
+
 ## 1. Read Herdr's manual
 
 Run `hc --skill` and follow it: delegating with `hc run --bg`, waiting (one
@@ -30,15 +34,18 @@ attempt succeeds, stop and report the specific blocker.
 only). The codex, claude and agy commands skip routine tool approvals by
 design, so agents can work unattended on the task the user gave; use the
 templates for that work. Read-only is an instruction, not a sandbox. The
-`agy`, `claude` and `codex` templates also pin their preferred model and
+`agy`, native `claude` and `codex` templates also pin their preferred model and
 reasoning effort in `harnesses/*.md`, so sessions mostly ignore saved local
 choices; the harness notes list what still applies. If a pinned model is
 unavailable or renamed on a machine, follow the fallback notes in
 `harnesses/<harness>.md` (launch directly with the fallback command where
 the notes give one, or update the harness file and rerun the installer).
 
-Before launching omp, follow the model selection steps in `harnesses/omp.md`.
-They determine whether to use the role template below or launch directly.
+Before launching Claude Code (including `claude*` profile functions), follow
+`harnesses/claude.md` for selection. Only native Claude uses `claude-<role>`.
+Non-native presets require a direct launch and active preflight instead;
+neither template fallback nor automatic substitution applies.
+For omp, follow the model selection steps in `harnesses/omp.md`.
 
 Before launching, resolve the coordinator's own address (`$env:HC_TERMINAL_ID`
 in PowerShell, `$HC_TERMINAL_ID` in sh). Include the concrete return command
@@ -92,13 +99,15 @@ false, or `started` stays false, `hc read <n>` and handle what is on screen:
 - Anything else (tool permissions, Claude's bypass-mode confirmation, logins,
   payments, questions): ask the user.
 
-After resolving a prompt, read the screen again. If the task is missing
-and the agent is ready, send the template body (below its header), a blank
-line and the task in one `hc send <n> "<text>"`. Look on the target machine
+After resolving a prompt, read the screen again. For Claude presets, resume
+the preflight in `harnesses/claude.md` instead of resending or falling back.
+For templates, if the task is missing and the agent is ready, send the
+template body (below its header), a blank line and the task in one
+`hc send <n> "<text>"`. Look on the target machine
 under `%APPDATA%\herdr-core\templates` on Windows or
 `~/.config/herdr-core/templates` elsewhere.
 
-If a harness cannot start from a template on a machine, start its `command`
+If a template cannot start (not a Claude preset), start its `command`
 directly with no task argument (`hc run --bg --name <n> --cwd <dir>
 <command>`), wait for readiness (`hc wait <n>`), handle any startup prompt,
 and `hc send <n>` the role instructions and task (not every harness takes a
