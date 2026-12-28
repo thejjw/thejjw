@@ -2,7 +2,7 @@
 // @name         DCInside DCCON Series ZIP Download
 // @namespace    https://github.com/thejjw/userscripts
 // @version      1.0.13
-// @description  Downloads full dccon series as ZIP files from gallery posts, comments, and catalog popups.
+// @description  Downloads full dccon series as ZIP files from gallery posts, comments, catalog results, and popups.
 // @author       thejjw
 // @match        https://gall.dcinside.com/*
 // @match        https://m.dcinside.com/*
@@ -291,14 +291,14 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     return "";
   }
 
-  /** Fetches package metadata from the desktop gall.dcinside.com endpoint. */
+  /** Desktop galleries identify an image by code; catalog cards identify a package. */
   async function fetchPackageDesktop(code) {
     const body = new URLSearchParams();
-    body.set("code", code);
+    body.set(IS_CATALOG ? "package_idx" : "code", code);
     const ci = getCookie("ci_c");
     if (ci) body.set("ci_t", ci);
 
-    const res = await fetch(pageUrl("/dccon/package_detail"), {
+    const res = await fetch(pageUrl(IS_CATALOG ? "/index/package_detail" : "/dccon/package_detail"), {
       method: "POST",
       credentials: "include",
       headers: {
@@ -487,9 +487,8 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     button.textContent = "ZIP ...";
 
     try {
-      const pkg = IS_CATALOG
-        ? catalogPackage(button.closest("#package_detail"), code)
-        : await fetchPackage(code);
+      const popup = IS_CATALOG && button.closest("#package_detail");
+      const pkg = popup ? catalogPackage(popup, code) : await fetchPackage(code);
       const total = pkg.items.length;
       debug("package", pkg.title, total, debugUrl(pkg.items[0] && pkg.items[0].url), activation());
       button.textContent = "ZIP 0/" + total;
@@ -607,9 +606,18 @@ const setImmediate = (fn, ...args) => setTimeout(() => fn(...args), 0);
     return row;
   }
 
-  /** Adds one button per catalog popup or one per gallery dccon. */
+  /** Adds one button per catalog result, popup, or gallery dccon. */
   function ensureButtons() {
     if (IS_CATALOG) {
+      for (const card of document.querySelectorAll(".dccon_shop_list > .div_package[package_idx]")) {
+        const id = card.getAttribute("package_idx");
+        if (!id || card.querySelector("." + BUTTON_CLASS)) continue;
+        // Leave room below the link's fixed frame, which extends 10px past the link.
+        card.style.height = "auto";
+        const button = createButton(getOwnerId(card), id);
+        button.style.cssText += "display:block;margin:16px auto 0;";
+        card.appendChild(button);
+      }
       const heading = document.querySelector("#package_detail .pop_head h3");
       if (heading && !heading.querySelector("." + BUTTON_CLASS)) {
         const button = createButton("catalog", location.hash.slice(1));
