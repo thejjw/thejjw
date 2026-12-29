@@ -7384,7 +7384,7 @@ function Write-Av1Summary {
 
     $summary = "Candidates: $Candidates; planned: $Planned; converted: $Converted; failed: $Failed"
     if ($OriginalBytes) {
-        $summary += '; {0} -> {1} bytes ({2:P1} saved)' -f $OriginalBytes, $OutputBytes, (1 - $OutputBytes / $OriginalBytes)
+        $summary += '; {0:N0} -> {1:N0} bytes ({2:P1} saved)' -f $OriginalBytes, $OutputBytes, (1 - $OutputBytes / $OriginalBytes)
     }
     Write-Av1Log -Message $summary -LogPath $LogPath -StartTime $StartTime
 }
@@ -7704,7 +7704,7 @@ function Convert-VideoToAv1 {
         if (-not $PSCmdlet.ShouldProcess($item.Source, $action)) { continue }
         $workspace = $null
         try {
-            Write-Av1Log @log -Message "[$index/$($plan.Count)] $($item.Source): $($item.Codec), $($item.TargetKbps) kbps, estimated $($item.EstimatedBytes) bytes"
+            Write-Av1Log @log -Message ('[{0}/{1}] {2}: {3}, {4} kbps, estimated {5:N0} bytes' -f $index, $plan.Count, $item.Source, $item.Codec, $item.TargetKbps, $item.EstimatedBytes)
             Assert-Av1Source $item.File
             $workspace = New-Av1Workspace
             $encoded = Invoke-Av1Encode -Item $item -Workspace $workspace -Log $log -Filter:$Filter -TryCrfFirst:$TryCrfFirst
@@ -7735,14 +7735,14 @@ function Convert-VideoToAv1 {
             $converted++
             $originalBytes += $item.File.Length
             $outputBytes += $encoded.Length
-            Write-Av1Log @log -Message "Published: $destination (saved $($item.File.Length - $encoded.Length) bytes)"
+            Write-Av1Log @log -Message ('Published: {0} (saved {1:N0} bytes)' -f $destination, ($item.File.Length - $encoded.Length))
         }
         finally {
             if ($workspace) { Remove-Item -LiteralPath $workspace -Recurse -Force -Confirm:$false -ErrorAction Stop }
         }
     }
     Write-Av1Summary @log -Candidates $files.Count -Planned $plan.Count -Converted $converted -Failed $failed -OriginalBytes $originalBytes -OutputBytes $outputBytes
-    Write-Av1Log @log -Message "Bytes saved across published encodes: $($originalBytes - $outputBytes)"
+    Write-Av1Log @log -Message ('Bytes saved across published encodes: {0:N0}' -f ($originalBytes - $outputBytes))
     foreach ($detail in $low) { Write-Av1Log @log -Message "Low VMAF (<93): $detail" }
     foreach ($detail in $bad) { Write-Av1Log @log -Message "Bad VMAF (avg <70 or min <55): $detail" }
 }
@@ -7869,7 +7869,7 @@ function Convert-VideoToAv1AbAv1 {
                 Publish-Av1Output -Source $file -TempFile $tempFile -Destination $destination -DeleteOriginal:$DeleteOriginal
                 $originalBytes += $file.Length
                 $outputBytes += $encoded.Length
-                Write-Av1Log @log -Message "Published: $destination ($($file.Length) -> $($encoded.Length) bytes)"
+                Write-Av1Log @log -Message ('Published: {0} ({1:N0} -> {2:N0} bytes)' -f $destination, $file.Length, $encoded.Length)
                 break
             }
         }
