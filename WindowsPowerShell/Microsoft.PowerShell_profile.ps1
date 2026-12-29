@@ -8074,6 +8074,173 @@ Last Edit: Aug 2025
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Install-iPhoneUsbTethering {
+    <#
+.SYNOPSIS
+    Sets up USB Personal Hotspot for an Apple iPhone on x64 Windows.
+.DESCRIPTION
+    Run elevated. Leaves other network connections and routing preferences alone.
+    Connected requires an active Apple adapter, a preferred DHCP address and a default
+    gateway. Internet tests TCP reachability to www.apple.com:443 over that adapter,
+    not HTTP availability. RebootRequired reports installer and device restart requests.
+.PARAMETER ConnectTimeoutSec
+    Seconds to wait for pairing and DHCP after driver setup.
+.PARAMETER KeepFiles
+    Retain the verified installer and extracted drivers for troubleshooting.
+.EXAMPLE
+    Install-iPhoneUsbTethering -ConnectTimeoutSec 120
+#>
+    [CmdletBinding()]
+    param(
+        [ValidateRange(1, 86400)][int]$ConnectTimeoutSec = 180,
+        [switch]$KeepFiles
+    )
+
+    $ErrorActionPreference = 'Stop'
+    if (-not (Test-IsAdministrator)) { throw 'Run Install-iPhoneUsbTethering as administrator.' }
+    if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or $env:PROCESSOR_ARCHITEW6432) {
+        throw 'The Apple drivers require native x64 Windows and a 64-bit PowerShell session.'
+    }
+
+    # Keep the MSI and hash paired: this payload contains both required INF files.
+    $url = 'https://swcdn.apple.com/content/downloads/20/49/047-76422/qcw2a7028lr8yp4rdkrfyzkvlhi9q1gg2g/AppleMobileDeviceSupport64.msi'
+    $sha256 = 'b60533fb54e7bd81ffc52d99678a9cce04e58cb54a76281bd7b1309f20d360e9'
+    $serviceName = 'Apple Mobile Device Service'
+    $result = [pscustomobject]@{
+        Connected = $false
+        Adapter = $null
+        IPv4 = $null
+        Gateway = $null
+        Internet = $false
+        RebootRequired = $false
+    }
+
+    function Invoke-iPhoneSetup([string]$Tool, [string]$Arguments) {
+        $exe = Join-Path ([Environment]::SystemDirectory) $Tool
+        $process = Start-Process $exe -ArgumentList $Arguments -NoNewWindow -Wait -PassThru
+        switch ($process.ExitCode) {
+            0 { return }
+            3010 {
+                $result.RebootRequired = $true
+                Write-Warning "$Tool requested a reboot. Restart Windows if tethering is unavailable."
+                return
+            }
+            259 {
+                if ($Arguments -like '/add-driver *') {
+                    Write-Verbose 'No matching device or a better driver is already selected. Checking the live adapter.'
+                    return
+                }
+            }
+        }
+        throw "$Tool $Arguments failed (exit $($process.ExitCode))."
+    }
+
+    function Get-iPhoneUsbLink {
+        # A previously paired phone can leave a hidden or numbered adapter behind.
+        foreach ($nic in (Get-NetAdapter | Where-Object {
+            $_.Status -eq 'Up' -and $_.InterfaceDescription -match '^Apple Mobile Device Ethernet( #\d+)?$'
+        })) {
+            $address = Get-NetIPAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Where-Object { $_.PrefixOrigin -eq 'Dhcp' -and $_.AddressState -eq 'Preferred' -and $_.IPAddress -notlike '169.254.*' } |
+                Select-Object -First 1
+            if (-not $address) { continue }
+            $route = Get-NetRoute -InterfaceIndex $nic.ifIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+                Where-Object NextHop -ne '0.0.0.0' | Sort-Object RouteMetric | Select-Object -First 1
+            if ($route) {
+                $result.Adapter = $nic.Name
+                $result.IPv4 = $address.IPAddress
+                $result.Gateway = $route.NextHop
+                return $nic.ifIndex
+            }
+        }
+    }
+
+    function Test-iPhoneUsbInternet([int]$InterfaceIndex) {
+        $client = [Net.Sockets.TcpClient]::new([Net.Sockets.AddressFamily]::InterNetwork)
+        try {
+            # Windows IP_UNICAST_IF (31) takes the interface index in network byte order.
+            $client.Client.SetSocketOption([Net.Sockets.SocketOptionLevel]::IP,
+                [Net.Sockets.SocketOptionName]31, [Net.IPAddress]::HostToNetworkOrder($InterfaceIndex))
+            $client.Client.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Parse($result.IPv4), 0))
+            return $client.ConnectAsync('www.apple.com', 443).Wait(10000)
+        }
+        catch {
+            Write-Verbose "USB Internet probe failed: $_"
+            return $false
+        }
+        finally { $client.Dispose() }
+    }
+
+    # Create with restricted permissions, including SYSTEM for Windows Installer.
+    $workDir = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "iPhoneTethering-$([guid]::NewGuid())"
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)')
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        [void][IO.Directory]::CreateDirectory($workDir, $acl)
+    }
+    else {
+        [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($workDir), $acl)
+    }
+    try {
+        $msi = Join-Path $workDir 'AppleMobileDeviceSupport64.msi'
+        $extract = Join-Path $workDir 'extracted'
+        Write-Host 'Downloading Apple Mobile Device Support...'
+        Invoke-WebRequest -Uri $url -OutFile $msi -UseBasicParsing
+        if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $sha256) {
+            throw 'Apple Mobile Device Support MSI SHA256 mismatch. Installation stopped.'
+        }
+        if (-not (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+            Invoke-iPhoneSetup msiexec.exe "/i `"$msi`" /qn /norestart"
+        }
+        Invoke-iPhoneSetup msiexec.exe "/a `"$msi`" /qn /norestart TARGETDIR=`"$extract`""
+        $base = Join-Path $extract 'Common Files\Apple\Mobile Device Support'
+        foreach ($relative in 'Drivers\usbaapl64.inf', 'NetDrivers\netaapl64.inf') {
+            $inf = Join-Path $base $relative
+            if (-not (Test-Path -LiteralPath $inf -PathType Leaf)) { throw "Missing Apple driver: $inf" }
+            Invoke-iPhoneSetup pnputil.exe "/add-driver `"$inf`" /install"
+        }
+        Restart-Service -Name $serviceName -Force
+        (Get-Service -Name $serviceName).WaitForStatus('Running', [timespan]::FromSeconds(30))
+        Invoke-iPhoneSetup pnputil.exe '/scan-devices'
+    }
+    finally {
+        if ($KeepFiles) { Write-Host "Setup files: $workDir" }
+        else { Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction Continue }
+    }
+
+    Write-Host "Connect and unlock the iPhone, tap Trust if prompted, and enable Personal Hotspot > Allow Others to Join."
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $restarted = @{}
+    do {
+        $index = Get-iPhoneUsbLink
+        if ($index) {
+            $result.Connected = $true
+            $result.Internet = Test-iPhoneUsbInternet $index
+            return $result
+        }
+        # Allow initial enumeration, then retry only the iPhone parent or Ethernet node once.
+        if ($timer.Elapsed.TotalSeconds -ge 3) {
+            foreach ($device in (Get-PnpDevice -PresentOnly -Status ERROR -ErrorAction SilentlyContinue)) {
+                $id = $device.InstanceId
+                if ($id -match '^USB\\VID_05AC&PID_12A8(&MI_02)?\\' -and
+                    [int]$device.ConfigManagerErrorCode -eq 43 -and -not $restarted[$id]) {
+                    $restarted[$id] = $true
+                    Invoke-iPhoneSetup pnputil.exe "/restart-device `"$id`""
+                    break # Re-enumerate before touching a child of a restarted parent.
+                }
+            }
+        }
+        $remaining = $ConnectTimeoutSec * 1000 - $timer.ElapsedMilliseconds
+        if ($remaining -gt 0) { Start-Sleep -Milliseconds ([math]::Min(2000L, $remaining)) }
+    } while ($timer.Elapsed.TotalSeconds -lt $ConnectTimeoutSec)
+
+    $ethernet = Get-PnpDevice -PresentOnly -Class Net -ErrorAction SilentlyContinue |
+        Where-Object { $_.InstanceId -match '^USB\\VID_05AC&PID_12A8&MI_02\\' -and $_.Status -eq 'OK' }
+    if (-not $ethernet) { Write-Warning 'No healthy iPhone Ethernet device detected. Check USB pairing and driver binding.' }
+    Write-Warning "No Apple USB DHCP lease and gateway after $ConnectTimeoutSec seconds. Reconnect the cable and confirm Trust and Personal Hotspot."
+    return $result
+}
+
 function Get-DeviceIdentity {
     <#
 .SYNOPSIS
