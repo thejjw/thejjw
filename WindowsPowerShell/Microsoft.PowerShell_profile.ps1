@@ -3305,6 +3305,71 @@ function Invoke-WebRequest2 {
     Invoke-WebRequest @invokeParams
 }
 
+# Decode Base64 because gh api can unescape control characters in raw JSON output.
+function Save-GitHubApiFile {
+    param([string]$Repository, [string]$Endpoint, [string]$Destination)
+
+    $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $gh) { throw 'GitHub CLI is unavailable.' }
+    & $gh.Source auth status --hostname github.com --active --no-refresh *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'No verified active gh account for github.com.' }
+
+    $json = & $gh.Source api --hostname github.com --method GET -H 'Accept: application/vnd.github.object+json' $Endpoint 2>$null
+    if ($LASTEXITCODE) { throw "gh api failed for $Endpoint (exit $LASTEXITCODE)." }
+    $item = $json | ConvertFrom-Json -ErrorAction Stop
+    if ($item.type -ne 'file') { throw 'Expected a GitHub file.' }
+    # The Contents API omits data above 1 MB. Fetch the same revision by blob ID.
+    if ($item.encoding -eq 'none' -and $item.sha -match '^[0-9a-f]{40}$') {
+        $json = & $gh.Source api --hostname github.com "repos/$Repository/git/blobs/$($item.sha)" 2>$null
+        if ($LASTEXITCODE) { throw "gh api failed for blob $($item.sha) (exit $LASTEXITCODE)." }
+        $item = $json | ConvertFrom-Json -ErrorAction Stop
+    }
+    if ($item.encoding -ne 'base64' -or $null -eq $item.content) { throw 'Missing GitHub file content.' }
+    $bytes = [Convert]::FromBase64String($item.content)
+    if ($bytes.Length -ne $item.size) { throw 'Incomplete GitHub file content.' }
+    [IO.File]::WriteAllBytes($Destination, $bytes)
+}
+
+# Fetch a repository file as UTF-8 text or save its exact bytes to an existing directory.
+function Get-GitHubFile {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$')][string]$Repository,
+        [Parameter(Mandatory)][string]$Ref,
+        [Parameter(Mandatory)][string]$Path,
+        [string]$OutFile,
+        [ValidateRange(1, 2147483)][int]$TimeoutSec = 15
+    )
+
+    if (($Path -split '/') -match '^\.{0,2}$' -or ($Ref -split '/') -match '^\.{0,2}$' -or
+        $Repository -match '/\.{1,2}$') { throw 'Invalid repository, ref or file path.' }
+    $encodedPath = (($Path -split '/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
+    $encodedRef = [uri]::EscapeDataString($Ref)
+    $url = "https://raw.githubusercontent.com/$Repository/$encodedRef/$encodedPath"
+    $endpoint = "repos/$Repository/contents/${encodedPath}?ref=$encodedRef"
+    if ($OutFile) {
+        $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile)
+        $tmp = Join-Path ([IO.Path]::GetDirectoryName($target)) ([IO.Path]::GetRandomFileName())
+    } else {
+        $tmp = [IO.Path]::GetTempFileName()
+    }
+    try {
+        try {
+            Invoke-WebRequest2 -Uri $url -UseBasicParsing -TimeoutSec $TimeoutSec -OutFile $tmp -ErrorAction Stop
+        } catch {
+            $reason = $_.Exception.Message
+            Write-Verbose "Raw download failed ($reason). Trying authenticated gh."
+            try { Save-GitHubApiFile -Repository $Repository -Endpoint $endpoint -Destination $tmp }
+            catch { throw "Raw download failed: $reason. GitHub fallback failed: $($_.Exception.Message)" }
+        }
+        if (-not $OutFile) { return [IO.File]::ReadAllText($tmp, [Text.UTF8Encoding]::new($false, $true)) }
+        if ([IO.File]::Exists($target)) { [IO.File]::Replace($tmp, $target, [NullString]::Value) }
+        else { [IO.File]::Move($tmp, $target) }
+    } finally {
+        [IO.File]::Delete($tmp)
+    }
+}
+
 function New-RandomPassword {
     <#
 .SYNOPSIS
