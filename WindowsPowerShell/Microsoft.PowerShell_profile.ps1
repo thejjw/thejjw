@@ -3330,23 +3330,52 @@ function Save-GitHubApiFile {
     [IO.File]::WriteAllBytes($Destination, $bytes)
 }
 
-# Fetch a repository file as UTF-8 text or save its exact bytes to an existing directory.
 function Get-GitHubFile {
-    [CmdletBinding()]
+    <#
+    .SYNOPSIS
+    Fetch a repository file as UTF-8 text or save its original bytes.
+    .DESCRIPTION
+    Accepts repository coordinates or a configured URL. Only HTTPS raw.githubusercontent.com
+    URLs get an authenticated github.com fallback. For refs containing slashes use
+    -Repository, -Ref and -Path to specify the exact boundary.
+    -Fresh bypasses the raw content cache. -Chunked uses Save-WebFile for large files.
+    -PassThru with -OutFile reports the source and available HTTP headers.
+    -TimeoutSec applies to the primary download. gh manages its own network timeouts.
+    #>
+    [CmdletBinding(DefaultParameterSetName='Repository')]
     param(
-        [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$')][string]$Repository,
-        [Parameter(Mandatory)][string]$Ref,
-        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory,ParameterSetName='Repository')][ValidatePattern('^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$')][string]$Repository,
+        [Parameter(Mandatory,ParameterSetName='Repository')][string]$Ref,
+        [Parameter(Mandatory,ParameterSetName='Repository')][string]$Path,
+        [Parameter(Mandatory,ParameterSetName='Uri')][uri]$Uri,
+        [switch]$Fresh,
+        [switch]$PassThru,
+        [switch]$Chunked,
         [string]$OutFile,
         [ValidateRange(1, 2147483)][int]$TimeoutSec = 15
     )
 
-    if (($Path -split '/') -match '^\.{0,2}$' -or ($Ref -split '/') -match '^\.{0,2}$' -or
-        $Repository -match '/\.{1,2}$') { throw 'Invalid repository, ref or file path.' }
-    $encodedPath = (($Path -split '/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
-    $encodedRef = [uri]::EscapeDataString($Ref)
-    $url = "https://raw.githubusercontent.com/$Repository/$encodedRef/$encodedPath"
-    $endpoint = "repos/$Repository/contents/${encodedPath}?ref=$encodedRef"
+    if ($PSCmdlet.ParameterSetName -eq 'Uri') {
+        if ($Uri.Scheme -notin 'http','https') { throw 'Expected an HTTP or HTTPS URL.' }
+        $url = $Uri.GetLeftPart([UriPartial]::Query)
+        # Keep custom mirrors on their own host and never forward their query strings to gh.
+        if ($Uri.GetLeftPart([UriPartial]::Authority) -eq 'https://raw.githubusercontent.com' -and
+            $Uri.AbsolutePath -cmatch '^/([a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+)/((?:refs/(?:heads|tags)/)?[^/]+)/(.+)$') {
+            $Repository = $Matches[1]
+            $encodedRef = [uri]::EscapeDataString([uri]::UnescapeDataString($Matches[2]))
+            $encodedPath = $Matches[3]
+        }
+    } else {
+        if (($Path -split '/') -match '^\.{0,2}$' -or ($Ref -split '/') -match '^\.{0,2}$' -or
+            $Repository -match '/\.{1,2}$') { throw 'Invalid repository, ref or file path.' }
+        $encodedPath = (($Path -split '/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
+        $encodedRef = [uri]::EscapeDataString($Ref)
+        $url = "https://raw.githubusercontent.com/$Repository/$encodedRef/$encodedPath"
+    }
+    if ($Fresh) {
+        $separator = if ($url.Contains('?')) { '&' } else { '?' }
+        $url += $separator + 'cb=' + [guid]::NewGuid().ToString('N')
+    }
     if ($OutFile) {
         $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile)
         $tmp = Join-Path ([IO.Path]::GetDirectoryName($target)) ([IO.Path]::GetRandomFileName())
@@ -3355,16 +3384,27 @@ function Get-GitHubFile {
     }
     try {
         try {
-            Invoke-WebRequest2 -Uri $url -UseBasicParsing -TimeoutSec $TimeoutSec -OutFile $tmp -ErrorAction Stop
+            $source = 'HTTP'
+            $headers = @{}
+            if ($Chunked) {
+                Save-WebFile -Uri $url -OutFile $tmp -Force -TimeoutSec $TimeoutSec -ErrorAction Stop | Out-Null
+            } else {
+                $response = Invoke-WebRequest2 -Uri $url -UseBasicParsing -TimeoutSec $TimeoutSec -OutFile $tmp -PassThru:$PassThru -ErrorAction Stop
+                if ($PassThru) { $headers = $response.Headers }
+            }
         } catch {
+            if (-not $Repository) { throw }
             $reason = $_.Exception.Message
             Write-Verbose "Raw download failed ($reason). Trying authenticated gh."
+            $source = 'gh api'
+            $endpoint = "repos/$Repository/contents/${encodedPath}?ref=$encodedRef"
             try { Save-GitHubApiFile -Repository $Repository -Endpoint $endpoint -Destination $tmp }
             catch { throw "Raw download failed: $reason. GitHub fallback failed: $($_.Exception.Message)" }
         }
         if (-not $OutFile) { return [IO.File]::ReadAllText($tmp, [Text.UTF8Encoding]::new($false, $true)) }
         if ([IO.File]::Exists($target)) { [IO.File]::Replace($tmp, $target, [NullString]::Value) }
         else { [IO.File]::Move($tmp, $target) }
+        if ($PassThru) { [pscustomobject]@{ Source = $source; Headers = $headers } }
     } finally {
         [IO.File]::Delete($tmp)
     }
