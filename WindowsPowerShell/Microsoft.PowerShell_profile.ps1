@@ -18450,8 +18450,9 @@ function Install-HerdrApp {
 .DESCRIPTION
     Runs Herdr's own per-user installer, adds the app and core folders to the
     current session's PATH, and writes settings.json with telemetry off when no
-    settings file exists. Calling it again is a no-op once herdr-app resolves;
-    updates stay with the app's own updater.
+    settings file exists. Adds Ctrl+Alt+Shift+Up/Down for agent navigation.
+    Already installed copies are skipped. Run Set-HerdrKeyBindings separately
+    to apply the shortcuts to an existing installation.
 .EXAMPLE
     PS C:\> Install-HerdrApp
 .NOTES
@@ -18481,9 +18482,7 @@ function Install-HerdrApp {
     }
 
     # Default telemetry off; opt in explicitly in Settings > Privacy.
-    $herdrHome = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME }
-                 elseif ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'herdr-app' }
-                 else { Join-Path $HOME '.config\herdr-app' }
+    $herdrHome = Get-HerdrAppHome
     $herdrSettings = Join-Path $herdrHome 'settings.json'
     if (-not (Test-Path -LiteralPath $herdrSettings)) {
         New-Item -ItemType Directory -Force -Path $herdrHome | Out-Null
@@ -18491,6 +18490,8 @@ function Install-HerdrApp {
         [IO.File]::WriteAllText($herdrSettings, '{ "telemetry": false }')
     }
     Write-Host "herdr-app installed. Telemetry is off by default; enable it in Settings > Privacy." -ForegroundColor DarkGray
+    try { Set-HerdrKeyBindings }
+    catch { Write-Warning "Herdr shortcut setup failed: $($_.Exception.Message) Retry with Set-HerdrKeyBindings." }
 }
 
 function Install-GrokCli {

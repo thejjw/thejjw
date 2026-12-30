@@ -1,23 +1,7 @@
 Describe 'Install-HerdrApp' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Install-HerdrApp'
-        }, $true)
-        if (-not $functionAst) { throw 'Could not load Install-HerdrApp from the profile.' }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
-
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name Install-HerdrApp,Get-HerdrAppHome)
+        function Set-HerdrKeyBindings {}
         # Persistent PATH writes are mocked in every test; this stub only gives Mock a target.
         function Add-UserPathEntry { param([string]$Path) }
         # tests/AGENTS.md: the persistent User PATH must be unchanged after these tests.
@@ -38,6 +22,9 @@ Describe 'Install-HerdrApp' {
     BeforeEach {
         $script:_AiToolsInternal = @{ Urls = @{ HerdrApp = 'https://example.invalid/install.ps1' } }
 
+        $null = [IO.Directory]::CreateDirectory($env:HERDR_APP_HOME)
+        Mock Set-HerdrKeyBindings {}
+        Mock Write-Warning {}
         Mock Write-Host {}
         Mock Get-Command { return $null }
         Mock Add-UserPathEntry { return $true }
@@ -50,6 +37,7 @@ Describe 'Install-HerdrApp' {
         Mock powershell { $global:LASTEXITCODE = 1 }
 
         Install-HerdrApp
+        Should -Invoke Set-HerdrKeyBindings -Times 0 -Exactly
 
         Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'Failed to install herdr-app (exit 1).' }
         Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like 'herdr-app installed*' }
@@ -59,7 +47,25 @@ Describe 'Install-HerdrApp' {
         Mock Get-Command { return [pscustomobject]@{ Name = 'herdr-app' } }
 
         Install-HerdrApp
+        Should -Invoke Set-HerdrKeyBindings -Times 0 -Exactly
 
         Should -Invoke powershell -Times 0 -Exactly
+    }
+
+    It 'initializes settings before applying shortcuts' {
+        Mock Set-HerdrKeyBindings {
+            $settings = [IO.File]::ReadAllText("$env:HERDR_APP_HOME\settings.json") | ConvertFrom-Json
+            $settings.telemetry | Should -BeFalse
+        }
+        Install-HerdrApp
+        Should -Invoke Set-HerdrKeyBindings -Times 1 -Exactly
+        Should -Invoke Write-Warning -Times 0 -Exactly
+    }
+
+    It 'keeps installation successful when shortcut setup fails' {
+        Mock Set-HerdrKeyBindings { throw 'offline' }
+        Install-HerdrApp
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*offline*Set-HerdrKeyBindings*' }
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like 'herdr-app installed*' }
     }
 }
