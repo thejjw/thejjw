@@ -9,27 +9,13 @@ Describe 'Set-OmpJudgeLocalLemonade' {
             param(
                 [Parameter(Mandatory = $true, Position = 0)][uri]$Uri,
                 [string]$OutFile,
+                [switch]$PassThru,
+                [int]$TimeoutSec,
                 [switch]$UseBasicParsing
             )
         }
 
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Set-OmpJudgeLocalLemonade'
-        }, $true)
-        if (-not $functionAst) { throw 'Could not load Set-OmpJudgeLocalLemonade from the profile.' }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name Get-GitHubFile,Set-OmpJudgeLocalLemonade)
     }
 
     BeforeEach {

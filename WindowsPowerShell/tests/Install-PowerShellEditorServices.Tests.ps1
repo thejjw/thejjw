@@ -173,6 +173,21 @@ if (-not $SessionDetailsPath) { exit 42 }
         }
     }
 
+    It 'installs the validated tps extension through the repository downloader' {
+        function omp { $global:LASTEXITCODE = 0 }
+        function Sync-OmpQwenCloudPaygRoster { param($OmpDir) }
+        function Get-GitHubFile { param($Uri,$OutFile) }
+        $_AiToolsInternal = @{ Urls = @{ OmpTps = 'https://example.invalid/tps.ts' } }
+        Mock Install-PowerShellEditorServices {}
+        Mock Get-CimInstance { [pscustomobject]@{ TotalPhysicalMemory = 32GB } }
+        Mock Get-GitHubFile { [IO.File]::WriteAllText($OutFile, 'export default function tpsExtension() {}') }
+        $previousExit = $global:LASTEXITCODE
+        try { Install-OmpSettings -OmpDir $dir -NoPrompt -SkipDownload }
+        finally { $global:LASTEXITCODE = $previousExit }
+        Should -Invoke Get-GitHubFile -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://example.invalid/tps.ts' }
+        [IO.File]::ReadAllText("$dir\.tps-extension.hash") | Should -Be (Get-FileHash "$dir\extensions\tps.ts").Hash
+    }
+
     It 'upgrades a previously configured agent without running model setup' {
         [IO.File]::WriteAllText((Join-Path $dir '.config_setup_done'), '')
         Mock Install-PowerShellEditorServices { throw 'offline' }

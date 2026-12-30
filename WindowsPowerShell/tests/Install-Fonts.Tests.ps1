@@ -26,6 +26,22 @@ Describe 'Install-Fonts archive handling and catalog' {
 
         . ([scriptblock]::Create($helpersAst.Extent.Text))
         . ([scriptblock]::Create($configAst.Extent.Text))
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Ast $ast -Name Install-Fonts,Get-GitHubFile)
+    }
+
+    It 'keeps parallel downloads and retries for repository-hosted JuliaMono' {
+        $pack = $_FontInstallInternal.Packs | Where-Object Name -eq 'JuliaMono'
+        $_FontInstallInternal = @{ Packs = @($pack); UserFontsDir = $TestDrive; UserRegPath = $TestDrive }
+        function Save-WebFile { throw 'Unexpected direct download' }
+        Mock Read-Host { 'y' }
+        Mock Write-Host {}
+        Mock Write-Warning {}
+        Mock Start-Sleep {}
+        Mock Get-GitHubFile { throw 'Connection timed out' }
+        Install-Fonts -Name JuliaMono -Retries 1
+        Should -Invoke Get-GitHubFile -Times 2 -Exactly -ParameterFilter {
+            $Chunked -and $TimeoutSec -eq 1800 -and $Uri.AbsoluteUri -eq $pack.Url
+        }
     }
 
     It 'extracts only matching files through the 7z helper' -Skip:(-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) {

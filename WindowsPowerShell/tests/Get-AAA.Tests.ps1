@@ -1,30 +1,6 @@
 Describe 'Get-AAA' {
     BeforeAll {
-        function Invoke-WebRequest2 {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory = $true, Position = 0)][uri]$Uri,
-                [switch]$UseBasicParsing
-            )
-        }
-
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Get-AAA'
-        }, $true)
-        if (-not $functionAst) { throw 'Could not load Get-AAA from the profile.' }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name Get-GitHubFile,Get-AAA)
     }
 
     BeforeEach {
@@ -37,9 +13,10 @@ Describe 'Get-AAA' {
             animals    = "otter`r`nlynx`r`n`r`n"
             adjectives = "brave`r`ncalm`r`n"
         }
-        Mock Invoke-WebRequest2 {
-            $list = ([string]$Uri).Split('/')[-1]
-            [pscustomobject]@{ Content = $script:words[$list] }
+        Mock Get-GitHubFile {
+            $Repository | Should -Be 'thejjw/thejjw'
+            $Ref | Should -Be 'main'
+            $script:words[$Path]
         }
     }
 
@@ -64,7 +41,7 @@ Describe 'Get-AAA' {
         $null = Get-AAA
         $null = Get-AAA -Repeat 3
 
-        Should -Invoke Invoke-WebRequest2 -Times 2 -Exactly
+        Should -Invoke Get-GitHubFile -Times 2 -Exactly
     }
 
     It 'reports incomplete word lists instead of looping and does not cache them' {
@@ -78,7 +55,7 @@ Describe 'Get-AAA' {
     }
 
     It 'reports a failed download' {
-        Mock Invoke-WebRequest2 { throw 'offline' }
+        Mock Get-GitHubFile { throw 'offline' }
 
         $result = Get-AAA -ErrorVariable aaaErrors -ErrorAction SilentlyContinue
 

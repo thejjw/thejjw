@@ -1,22 +1,6 @@
 Describe 'Install-ClaudeGlobalSettings' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Install-ClaudeGlobalSettings'
-        }, $true)
-        if (-not $functionAst) { throw 'Could not load Install-ClaudeGlobalSettings from the profile.' }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name Get-GitHubFile,Install-ClaudeGlobalSettings)
     }
 
     BeforeEach {
@@ -32,7 +16,7 @@ Describe 'Install-ClaudeGlobalSettings' {
             }
             return [IO.Path]::Combine($Path, $ChildPath)
         }
-        Mock Invoke-RestMethod {
+        Mock Get-GitHubFile {
             [IO.File]::WriteAllText($OutFile, '#!/bin/sh', [Text.Encoding]::ASCII)
         }
         Mock Write-Host {}
@@ -97,13 +81,13 @@ Describe 'Install-ClaudeGlobalSettings' {
         Install-ClaudeGlobalSettings
 
         [IO.File]::ReadAllText($script:settingsJson) | Should -BeExactly $before
-        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+        Should -Invoke Get-GitHubFile -Times 0 -Exactly
     }
 
     It 'respects WhatIf without downloading or writing files' {
         Install-ClaudeGlobalSettings -WhatIf
 
-        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+        Should -Invoke Get-GitHubFile -Times 0 -Exactly
         Test-Path -LiteralPath $script:settingsJson | Should -BeFalse
         Test-Path -LiteralPath $script:sentinel | Should -BeFalse
     }

@@ -1,22 +1,6 @@
 Describe 'Install-AgySettings' {
     BeforeAll {
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Install-AgySettings'
-        }, $true)
-        if (-not $functionAst) { throw 'Could not load Install-AgySettings from the profile.' }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name Get-GitHubFile,Install-AgySettings)
     }
 
     BeforeEach {
@@ -32,7 +16,7 @@ Describe 'Install-AgySettings' {
             }
             return [IO.Path]::Combine($Path, $ChildPath)
         }
-        Mock Invoke-RestMethod {
+        Mock Get-GitHubFile {
             [IO.File]::WriteAllText($OutFile, '# status line', [Text.Encoding]::ASCII)
         }
         Mock Write-Host {}
@@ -109,7 +93,7 @@ Describe 'Install-AgySettings' {
         Install-AgySettings
 
         (Get-Content -LiteralPath $script:settingsJson -Raw) | Should -BeExactly $before
-        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+        Should -Invoke Get-GitHubFile -Times 0 -Exactly
     }
 
     It 'does not replace a malformed permissions value' {

@@ -5,6 +5,7 @@ Describe 'Update-Profile' {
             param(
                 [Parameter(Mandatory = $true, Position = 0)][uri]$Uri,
                 [string]$OutFile,
+                [int]$TimeoutSec,
                 [switch]$UseBasicParsing,
                 [switch]$PassThru
             )
@@ -15,23 +16,7 @@ Describe 'Update-Profile' {
         # way, that the real profile cannot be reached before calling it.
         function Get-ProfileProbe { $PROFILE }
 
-        $profilePath = Join-Path $PSScriptRoot '..\Microsoft.PowerShell_profile.ps1'
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
-            $profilePath,
-            [ref]$tokens,
-            [ref]$errors
-        )
-        if ($errors) { throw "Profile contains parse errors: $($errors -join '; ')" }
-
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Update-Profile'
-        }, $true)
-        if (-not $functionAst) { throw 'Could not load Update-Profile from the profile.' }
-        . ([scriptblock]::Create($functionAst.Extent.Text))
+        . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name Get-GitHubFile,Update-Profile)
         Set-Alias -Name updp -Value Update-Profile
     }
 

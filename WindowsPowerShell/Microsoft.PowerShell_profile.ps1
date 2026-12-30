@@ -3718,7 +3718,7 @@ function Get-AAA {
     function that outputs string of adjective-adjective-animal format
 .DESCRIPTION
     function that outputs string of adjective-adjective-animal format.
-    Depends on availability of https://raw.githubusercontent.com resources.
+    Downloads word lists from GitHub on first use.
     Tested under Windows Powershell
     Caution: NOT FOR PRODUCTION USE.
     In case of error running its host script, try: 
@@ -3755,8 +3755,7 @@ function Get-AAA {
             # Split on CRLF or LF and drop blanks so no word carries a stray "`r".
             $words = @{}
             foreach ($list in @('animals', 'adjectives')) {
-                $content = Invoke-WebRequest2 "https://raw.githubusercontent.com/thejjw/thejjw/main/$list" -UseBasicParsing -ErrorAction Stop |
-                    Select-Object -ExpandProperty Content
+                $content = Get-GitHubFile -Repository 'thejjw/thejjw' -Ref main -Path $list -ErrorAction Stop
                 $words[$list] = @(([string]$content -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) |
                     Select-Object -Unique)
             }
@@ -10457,7 +10456,7 @@ function Install-ClaudeGlobalSettings {
     $targetStatusLine = Join-Path $claudeBinDir 'cc_statusline.sh'
 
     try {
-        Invoke-RestMethod -Uri $_AiToolsInternal.Urls.CcStatusline -OutFile $targetStatusLine -ErrorAction Stop
+        Get-GitHubFile -Uri $_AiToolsInternal.Urls.CcStatusline -OutFile $targetStatusLine -ErrorAction Stop
     } catch {
         Write-Warning "claude: download failure caused setup to stop ($($_)). Please check internet availability and run the command again."
         return
@@ -10560,7 +10559,7 @@ function Install-AgySettings {
     $targetStatusLine = Join-Path $agyBinDir 'agy_statusline.ps1'
 
     try {
-        Invoke-RestMethod -Uri $_AiToolsInternal.Urls.AgyStatusline -OutFile $targetStatusLine
+        Get-GitHubFile -Uri $_AiToolsInternal.Urls.AgyStatusline -OutFile $targetStatusLine -ErrorAction Stop
     } catch {
         if (-not (Test-Path -LiteralPath $targetStatusLine)) {
             Write-Warning "agy: download failure caused setup to stop ($($_)). Please check internet availability and run the command again."
@@ -11763,7 +11762,7 @@ function Install-OmpSettings {
     $fetchedOk  = $false
     $fetchError = ''
     try {
-        Invoke-RestMethod -Uri $_AiToolsInternal.Urls.OmpTps -OutFile $fetched -ErrorAction Stop
+        Get-GitHubFile -Uri $_AiToolsInternal.Urls.OmpTps -OutFile $fetched -ErrorAction Stop
         # Sanity gate: a 404 or captive-portal body must never land in extensions/.
         if ([IO.File]::ReadAllText($fetched) -match 'export default function tpsExtension') {
             $fetchedOk = $true
@@ -12353,12 +12352,7 @@ function Set-OmpJudgeLocalLemonade {
         Write-Host "Fetching Set-OmpJudgeLocalLemonade.ps1 from $remoteUrl..." -ForegroundColor Cyan
         $tempFile = [System.IO.Path]::GetTempFileName()
         try {
-            $cacheBuster = '?cb={0}' -f [guid]::NewGuid().ToString('N')
-            if (Get-Command 'Invoke-WebRequest2' -ErrorAction SilentlyContinue) {
-                Invoke-WebRequest2 -Uri ($remoteUrl + $cacheBuster) -OutFile $tempFile -UseBasicParsing | Out-Null
-            } else {
-                Invoke-RestMethod -Uri ($remoteUrl + $cacheBuster) -OutFile $tempFile
-            }
+            Get-GitHubFile -Uri $remoteUrl -Fresh -OutFile $tempFile -ErrorAction Stop
 
             # Validate downloaded script before installing
             $fileItem = Get-Item -LiteralPath $tempFile -ErrorAction Stop
@@ -12543,12 +12537,7 @@ function Set-OmpJudgeLocalLlamaCpp {
         Write-Host "Fetching Set-OmpJudgeLocalLlamaCpp.ps1 from $remoteUrl..." -ForegroundColor Cyan
         $tempFile = [System.IO.Path]::GetTempFileName()
         try {
-            $cacheBuster = '?cb={0}' -f [guid]::NewGuid().ToString('N')
-            if (Get-Command 'Invoke-WebRequest2' -ErrorAction SilentlyContinue) {
-                Invoke-WebRequest2 -Uri ($remoteUrl + $cacheBuster) -OutFile $tempFile -UseBasicParsing | Out-Null
-            } else {
-                Invoke-RestMethod -Uri ($remoteUrl + $cacheBuster) -OutFile $tempFile
-            }
+            Get-GitHubFile -Uri $remoteUrl -Fresh -OutFile $tempFile -ErrorAction Stop
 
             # Validate downloaded script before installing
             $fileItem = Get-Item -LiteralPath $tempFile -ErrorAction Stop
@@ -15047,13 +15036,14 @@ function Update-Profile {
             # The raw content endpoint is cached at the CDN for several minutes, so
             # a profile pushed moments ago can be served stale. A unique query
             # string forces a fresh fetch from the origin.
-            $cacheBuster = '?cb={0}' -f [guid]::NewGuid().ToString('N')
-            $downloadResponse = Invoke-WebRequest2 -Uri ($_ProfileUpdateUrl + $cacheBuster) -OutFile $tempFile -UseBasicParsing -PassThru
+            $downloadResponse = Get-GitHubFile -Uri $_ProfileUpdateUrl -Fresh -OutFile $tempFile -PassThru -ErrorAction Stop
             $contentEncoding = $downloadResponse.Headers['Content-Encoding']
             if (-not $contentEncoding) { $contentEncoding = 'identity' }
             $wireBytes = $downloadResponse.Headers['Content-Length']
             $decodedBytes = (Get-Item -LiteralPath $tempFile).Length
-            if ($wireBytes) {
+            if ($downloadResponse.Source -eq 'gh api') {
+                Write-Host "Downloaded profile using gh api ($decodedBytes bytes)." -ForegroundColor DarkGray
+            } elseif ($wireBytes) {
                 Write-Host ("Downloaded {0} bytes over the wire using {1} ({2} bytes after decoding)." -f $wireBytes, $contentEncoding, $decodedBytes) -ForegroundColor DarkGray
             } else {
                 Write-Host ("Downloaded profile using {0} ({1} bytes after decoding)." -f $contentEncoding, $decodedBytes) -ForegroundColor DarkGray
@@ -24289,7 +24279,11 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint M
                     # connection on GitHub's throttled CDN for the larger packs, with
                     # a transparent single-stream fallback. -ErrorAction Stop routes
                     # any failure into the catch below.
-                    Save-WebFile -Uri $p.Url -OutFile $dl -Force -TimeoutSec 1800 -ErrorAction Stop | Out-Null
+                    if ($p.Url -match '^https://raw\.githubusercontent\.com/') {
+                        Get-GitHubFile -Uri $p.Url -OutFile $dl -Chunked -TimeoutSec 1800 -ErrorAction Stop
+                    } else {
+                        Save-WebFile -Uri $p.Url -OutFile $dl -Force -TimeoutSec 1800 -ErrorAction Stop | Out-Null
+                    }
 
                     if ($p.Kind -eq 'File') {
                         # URL is itself a font file: install it directly.
