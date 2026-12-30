@@ -17658,6 +17658,90 @@ function Exit-DeferredNoteScope {
     $state.Items.Clear()
 }
 
+# Follow the desktop app's configuration directory precedence.
+function Get-HerdrAppHome {
+    if ($env:HERDR_APP_HOME) { return $env:HERDR_APP_HOME }
+    if ($env:XDG_CONFIG_HOME) { return Join-Path $env:XDG_CONFIG_HOME 'herdr-app' }
+    Join-Path $HOME '.config\herdr-app'
+}
+
+function Set-HerdrKeyBindings {
+    <#
+    .SYNOPSIS
+    Adds alternate agent navigation keys, keeping the original keymap as a backup.
+    .DESCRIPTION
+    Seeds a missing keymap from the installed release. Herdr preserves customized
+    keymaps on upgrades, so future default shortcuts must be added manually.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $ErrorActionPreference = 'Stop'
+    $dir = Get-HerdrAppHome
+    $path = Join-Path $dir 'keys.json'
+    $exists = [IO.File]::Exists($path)
+    $utf8 = [Text.UTF8Encoding]::new($false, $true)
+    if ($exists) {
+        $text = [IO.File]::ReadAllText($path, $utf8)
+    } else {
+        $version = (herdr-app --version | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $version -cnotmatch '^herdr-app (\d+\.\d+\.\d+(?:-[\w.-]+)?)$') {
+            throw "Cannot determine Herdr version from '$version'."
+        }
+        $text = Get-GitHubFile -Repository 'herdrdev/herdr-app' -Ref "v$($Matches[1])" -Path 'defaults/keys.json'
+    }
+
+    $doc = ConvertFrom-Json -InputObject $text
+    if ($text.TrimStart()[0] -ne '{' -or $doc.global -isnot [pscustomobject]) {
+        throw "Missing global keymap in $path."
+    }
+    if (-not $exists -and ($doc.global.'alt-up' -cne 'agent.prev' -or $doc.global.'alt-down' -cne 'agent.next')) {
+        throw 'Unexpected Herdr default keymap.'
+    }
+    $wanted = [ordered]@{ 'ctrl-alt-shift-up' = 'agent.prev'; 'ctrl-alt-shift-down' = 'agent.next' }
+    $lines = foreach ($key in $wanted.Keys) {
+        $prop = $doc.global.PSObject.Properties[$key]
+        if ($null -eq $prop) {
+            '"{0}": "{1}"' -f $key, $wanted[$key]
+        } elseif ($prop.Value -isnot [string] -or $prop.Value -cne $wanted[$key]) {
+            throw "Conflicting binding for $key in $path."
+        }
+    }
+    if ($exists -and -not $lines) { return }
+
+    # Insert only the new entries, preserving escaped actions and unrelated formatting.
+    if ($lines) {
+        $section = [regex]::Matches($text, '([ \t]*)"global"\s*:\s*\{')
+        if ($section.Count -ne 1) { throw "Ambiguous global section in $path." }
+        $offset = $section[0].Index + $section[0].Length
+        $indent = $section[0].Groups[1].Value
+        $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $prefix = $nl + $indent + '  '
+        $suffix = if ($text.Substring($offset).TrimStart().StartsWith('}')) { $nl + $indent } else { ',' }
+        $text = $text.Insert($offset, $prefix + ($lines -join (',' + $prefix)) + $suffix)
+        $check = ConvertFrom-Json -InputObject $text
+        foreach ($key in $wanted.Keys) {
+            if ($check.global.$key -cne $wanted[$key]) { throw "Failed to validate $key." }
+        }
+    }
+
+    $null = [IO.Directory]::CreateDirectory($dir)
+    $tmp = Join-Path $dir ([IO.Path]::GetRandomFileName())
+    try {
+        [IO.File]::WriteAllText($tmp, $text, $utf8)
+        if ($exists) {
+            $backup = "$path.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss-fffffff')"
+            [IO.File]::Replace($tmp, $path, $backup)
+            Write-Host "Herdr keymap backup: $backup"
+        } else {
+            [IO.File]::Move($tmp, $path)
+        }
+    } finally {
+        [IO.File]::Delete($tmp)
+    }
+    Write-Host "Added Herdr agent navigation shortcuts to $path."
+}
+
 function Set-HerdrTelemetry {
     <#
 .SYNOPSIS
@@ -17680,9 +17764,7 @@ function Set-HerdrTelemetry {
         [bool] $Enabled
     )
 
-    $homeDir = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME }
-               elseif ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'herdr-app' }
-               else { Join-Path $HOME '.config\herdr-app' }
+    $homeDir = Get-HerdrAppHome
     $path = Join-Path $homeDir 'settings.json'
 
     New-Item -ItemType Directory -Force -Path $homeDir | Out-Null
