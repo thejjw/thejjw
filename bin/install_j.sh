@@ -1378,6 +1378,9 @@ nrd() {
   `git rev-parse --show-toplevel`, then stage and commit only within that
   repository; do not stage or commit in any containing parent repository unless
   explicitly directed.
+* If `user.name` or `user.email` is missing, use `git config --local` to
+  fill in missing values from this repository's commit history. If the user's
+  identity is unclear, ask before making changes.
 * Commit every logical change as its own commit with a descriptive commit
   message -- self-contained and independently revertable -- so one multi-part
   request (e.g. backend, frontend, test, ...) lands as several commits; never
