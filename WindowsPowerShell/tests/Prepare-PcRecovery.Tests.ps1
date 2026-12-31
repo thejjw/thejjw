@@ -1745,7 +1745,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://github\.com/ip7z/7zip/releases/download/26\.06/'
+                $row.Url | Should -Match '^https://github\.com/ip7z/7zip/releases/download/26\.07/'
                 $row.SidecarName | Should -BeNullOrEmpty
             }
             $rows.FileName | Should -Contain $script:FileSevenZipInstaller
@@ -1755,7 +1755,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $installer[0].AlternateUrl | Should -Be ('https://www.7-zip.org/a/' + $script:FileSevenZipInstaller)
             $bootstrap = @($rows | Where-Object { $_.FileName -eq $script:FileSevenZipBootstrap })
             $bootstrap[0].Url.Split('/')[-1] | Should -Be '7zr.exe'
-            $bootstrap[0].FileName | Should -Match '^7zr-2606\.exe$'
+            $bootstrap[0].FileName | Should -Match '^7zr-2607\.exe$'
             $bootstrap[0].Check.Contains($script:FileSevenZipBootstrap) | Should -BeTrue
             @($rows | Where-Object { $_.FileName -ne $script:FileSevenZipInstaller } | Where-Object { $_.AlternateUrl }) | Should -HaveCount 0
         }
@@ -2926,7 +2926,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'readme'
             $hbcdDir = Join-Path (Join-Path $root 'content') '02-Rescue'
             New-Item -ItemType Directory -Path $hbcdDir -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path $hbcdDir 'HBCD_PE_x64_v2.0.2.iso') -Value 'bytes' -NoNewline
+            Set-Content -LiteralPath (Join-Path $hbcdDir 'HBCD_PE_x64_v2.0.3.iso') -Value 'bytes' -NoNewline
             Mock Invoke-WebText { 'ab' * 32 + '  b.zip' }
             Mock Install-Ventoy { return $true }
             Mock Save-RufusTools { return $true }
@@ -2953,7 +2953,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 return $true
             }
             Mock Save-CatalogContent {
-                $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'content') '02-Rescue') 'HBCD_PE_x64_v2.0.2.iso')] = ('ab' * 32)
+                $script:VerifiedHashes[(Join-Path (Join-Path (Join-Path $root 'content') '02-Rescue') 'HBCD_PE_x64_v2.0.3.iso')] = ('ab' * 32)
                 $script:SignedFiles[(Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') $script:DirVcRedist) $script:FileVcRedistX64)] = [pscustomobject]@{ Name = $script:FileVcRedistX64; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation'; Issuer = 'CN=Microsoft Code Signing PCA 2024, O=Microsoft Corporation'; FileVersion = '14.52.37029.0'; SignedBy = $true }
                 $fontDir = Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'fonts'
                 New-Item -ItemType Directory -Path $fontDir -Force | Out-Null
@@ -3356,7 +3356,7 @@ Describe 'Prepare-PcRecovery.ps1' {
                 $contentText.Contains('04-etc\vcredist\' + $vcrRow.FileName) | Should -BeTrue
                 $contentText.Contains('04-etc\libarchive\ included') | Should -BeTrue
             }
-            $contentText | Should -Match 'HBCD_PE_x64_v2\.0\.2\.iso'
+            $contentText | Should -Match 'HBCD_PE_x64_v2\.0\.3\.iso'
             $contentText | Should -Match 'Windows PE rescue environment'
             $contentText | Should -Match 'Versioned URL'
             $contentText | Should -Match 'SHA-256 \(verified this run\)'
@@ -3386,9 +3386,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText | Should -Match '04-etc\\tigervnc\\tigervnc-1\.16\.2\.x86_64\.tar\.gz'
             $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1834\.zip'
             $contentText | Should -Match '04-etc\\ultravnc\\UltraVNC_1834_x64_Setup\.exe'
-            $contentText | Should -Match '04-etc\\7zip\\7z2606-x64\.exe'
-            $contentText | Should -Match '04-etc\\7zip\\7z2606-extra\.7z'
-            $contentText | Should -Match '04-etc\\7zip\\7zr-2606\.exe'
+            $contentText | Should -Match '04-etc\\7zip\\7z2607-x64\.exe'
+            $contentText | Should -Match '04-etc\\7zip\\7z2607-extra\.7z'
+            $contentText | Should -Match '04-etc\\7zip\\7zr-2607\.exe'
             $contentText | Should -Match '04-etc\\putty\\putty-0\.85\.zip'
             $contentText | Should -Match '04-etc\\winscp\\WinSCP-6\.7\.2-Portable\.zip'
             $rootText | Should -Match 'llamafile'
@@ -3653,10 +3653,10 @@ Describe 'Prepare-PcRecovery.ps1' {
             $root = Join-Path $TestDrive 'fmt'
             $dir = Join-Path (Join-Path $root 'content') '02-Rescue'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
-            $file = Join-Path $dir 'HBCD_PE_x64_v2.0.2.iso'
+            $file = Join-Path $dir 'HBCD_PE_x64_v2.0.3.iso'
             Set-Content -LiteralPath $file -Value 'bytes' -NoNewline
             $sha = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.2.iso' } | Select-Object -First 1
+            $row = Get-RecoveryCatalog | Where-Object { $_.FileName -eq 'HBCD_PE_x64_v2.0.3.iso' } | Select-Object -First 1
             $script:VerifiedHashes[$file] = $sha
             $block = Format-IsoReadmeEntry -Row $row -Root $root
             $block | Should -Match 'Windows PE rescue environment'
@@ -4316,23 +4316,23 @@ Describe 'Prepare-PcRecovery.ps1' {
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.SidecarUrl | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.11.0/SHA256SUMS'
-                $row.SidecarName | Should -Be 'SHA256SUMS-pi-1.11.0.txt'
+                $row.SidecarUrl | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.12.0/SHA256SUMS'
+                $row.SidecarName | Should -Be 'SHA256SUMS-pi-1.12.0.txt'
                 $row.Check.Contains('content\04-etc\pi\' + $row.FileName + ' by hand') | Should -BeTrue
                 $row.Check | Should -Match 'GitHub asset digest'
             }
-            $win = $rows | Where-Object { $_.FileName -eq 'pi-1.11.0-windows-x64.zip' }
-            $win.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-windows-x64.zip'
-            $win.Hash | Should -Be '551ef784e8cb1e9ad72fe0ba266302072517794e695db2463c1b6f5a39115811'
-            $linux = $rows | Where-Object { $_.FileName -eq 'pi-1.11.0-linux-x64.tar.gz' }
-            $linux.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-linux-x64.tar.gz'
-            $linux.Hash | Should -Be '347e2f9f2a33eca08b60587e227ea9262772bf1f344708a9b7fc31f7d2bcb6ba'
+            $win = $rows | Where-Object { $_.FileName -eq 'pi-1.12.0-windows-x64.zip' }
+            $win.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-windows-x64.zip'
+            $win.Hash | Should -Be 'e5a6085dabaeb534bf3893efab2976c56513dc14b61434e8e70c62af624950ee'
+            $linux = $rows | Where-Object { $_.FileName -eq 'pi-1.12.0-linux-x64.tar.gz' }
+            $linux.Url | Should -Be 'https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-linux-x64.tar.gz'
+            $linux.Hash | Should -Be '993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966'
         }
 
         It 'labels the pi trust anchor as an unsigned release checksum file' {
             $meta = Get-TopicReadmeMeta -Topic 'pi'
-            $meta.Version | Should -Be '1.11.0'
-            $meta.Source | Should -Be 'https://github.com/earendil-works/pi/releases/tag/v1.11.0'
+            $meta.Version | Should -Be '1.12.0'
+            $meta.Source | Should -Be 'https://github.com/earendil-works/pi/releases/tag/v1.12.0'
             $meta.Trust | Should -Match 'unsigned'
             $meta.Trust | Should -Not -Match 'publisher-signed'
         }
