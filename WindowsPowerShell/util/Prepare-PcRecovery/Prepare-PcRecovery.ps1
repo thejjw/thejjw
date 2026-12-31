@@ -306,6 +306,7 @@ $script:DirPutty = 'putty'
 $script:DirWinScp = 'winscp'
 $script:DirCyberduck = 'cyberduck'
 $script:DirTabby = 'tabby'
+$script:DirMotty = 'motty'
 $script:PyVersion = '3.15.3'
 $script:PyUrlBase = 'https://www.python.org/ftp/python/' + $script:PyVersion + '/'
 $script:FilePythonInstaller = 'python-' + $script:PyVersion + '-amd64.exe'
@@ -334,6 +335,11 @@ $script:TabbyUrlBase = 'https://github.com/Eugeny/tabby/releases/download/v' + $
 $script:FileTabbyZip = 'tabby-' + $script:TabbyVersion + '-portable-x64.zip'
 $script:FileTabbyDeb = 'tabby-' + $script:TabbyVersion + '-linux-x64.deb'
 $script:FileTabbyRpm = 'tabby-' + $script:TabbyVersion + '-linux-x64.rpm'
+$script:MottyVersion = '0.5.21'
+$script:MottyUrlBase = 'https://github.com/t8y2/motty/releases/download/v' + $script:MottyVersion + '/'
+$script:FileMottyZip = 'motty-' + $script:MottyVersion + '-windows-amd64.zip'
+$script:FileMottyDeb = 'motty_' + $script:MottyVersion + '_amd64.deb'
+$script:FileMottyRpm = 'motty-' + $script:MottyVersion + '-1.x86_64.rpm'
 # Go and Node.js LTS: portable x64 toolchains for Windows and Linux. Linux
 # artifacts are .tar.gz (Node also publishes .tar.xz) so extraction needs only
 # tar/gzip, not xz.
@@ -876,6 +882,11 @@ function Get-TopicReadmeMeta([string]$Topic) {
             if (-not $released) { $released = 'see catalog' }
             [pscustomobject]@{ Package = 'Tabby'; Version = $script:TabbyVersion; Released = $released; Source = ('https://github.com/Eugeny/tabby/releases/tag/v' + $script:TabbyVersion); Trust = 'GitHub asset SHA-256; see INTEGRITY'; Note = '' }
         }
+        'motty' {
+            $released = Find-CatalogReleasedDate '04-etc\motty'
+            if (-not $released) { $released = 'see catalog' }
+            [pscustomobject]@{ Package = 'Motty'; Version = $script:MottyVersion; Released = $released; Source = ('https://github.com/t8y2/motty/releases/tag/v' + $script:MottyVersion); Trust = 'GitHub asset SHA-256; see INTEGRITY'; Note = '' }
+        }
         'golang' {
             [pscustomobject]@{ Package = 'Go'; Version = $script:GoVersion; Released = $script:GoReleased; Source = $script:GoUrlBase; Trust = 'pinned SHA-256 from go.dev/dl; see INTEGRITY'; Note = '' }
         }
@@ -1090,7 +1101,7 @@ STRUCTURE
                         cyberduck\ (cloud/SFTP GUI and duck CLI),
                         python\ (Windows x64), golang\ (Go), nodejs\
                         (Node.js LTS), tigervnc\ (VNC), ultravnc\ (VNC),
-                        7zip\ (extractor), putty\, tabby\,
+                        7zip\ (extractor), putty\, tabby\, motty\,
                         winscp\ (terminals and transfer clients),
                         llamafile\ (offline local LLM: Bonsai-8B default,
                         LFM3-VL-2B small vision,
@@ -1366,7 +1377,7 @@ FOLDERS
   04-etc\        Post-boot utilities by topic: copyparty\, cyberduck\,
                  firefox\, fonts\, golang\, imgburn\, llamafile\, nodejs\,
                  pi\, python\, tigervnc\, ultravnc\, 7zip\, putty\, tabby\,
-                 winscp\, sysinternals\, libarchive\, vcredist\, curl\, busybox\,
+                 motty\, winscp\, sysinternals\, libarchive\, vcredist\, curl\, busybox\,
                  edit\, tmux\, btop\, eza\, ripgrep\, bat\, aria2\, aria2-next\, jq\,
                  shellcheck\, lynx\, cmatrix\, bwrap\, zstd\, mtr\, nmap\,
                  testssl\.
@@ -1909,6 +1920,83 @@ NOTES
 
 '@
     return Add-TopicReadmeHeader -Text $text.Replace('TABBYZIP', $script:FileTabbyZip).Replace('TABBYDEB', $script:FileTabbyDeb).Replace('TABBYRPM', $script:FileTabbyRpm) -Meta (Get-TopicReadmeMeta -Topic 'tabby') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
+}
+
+# Offline Motty sheet for content\04-etc\motty\. Windows portable zip plus Linux
+# deb/rpm packages; the portable vault key sits beside the vault, so say so.
+function Get-MottyReadmeText {
+    param([string]$RunStartedUtc, [string]$WrittenUtc)
+    $text = @'
+MOTTY SSH CLIENT (offline)
+==========================
+{HEADER}
+
+FILES
+  MOTTYZIP   Windows x64 portable zip, about 31 MB; extracts to about 83 MB.
+  MOTTYDEB   Debian/Ubuntu x64 package, about 30 MB.
+  MOTTYRPM   Fedora/RHEL/Rocky x64 package, about 30 MB.
+
+WINDOWS PORTABLE
+  Extract into .\bin:
+    PowerShell:  Expand-Archive .\MOTTYZIP -DestinationPath .\bin
+    Explorer:    right-click MOTTYZIP, choose Extract All, target .\bin
+  Then start:
+    .\bin\motty.exe
+  Keep motty.exe, conpty, and motty-data together. The motty-data folder
+  ships in the zip and is what makes this copy portable: hosts, settings,
+  known hosts, and saved passwords stay in it. Without it, Motty uses
+  %APPDATA%\motty.
+  The key to saved passwords is motty-data\vault.key, right beside them, so
+  anyone who can copy the folder can read the passwords. Do not save
+  passwords on shared media, and delete motty-data\ contents before handing
+  the stick over (keep the empty folder so the copy stays portable).
+  Needs Windows 8 / Server 2012 or later; local shells need Windows 10 1809
+  or later. If the window fails to draw, skip the graphics driver:
+    $env:VIVA_SOFTWARE_RENDERING = '1'; .\bin\motty.exe
+
+LINUX
+  Debian/Ubuntu:
+    sudo apt install ./MOTTYDEB
+  Fedora/Rocky (repos off so a local install works offline):
+    sudo dnf install --disablerepo='*' ./MOTTYRPM
+  Then start:
+    motty
+  Both need GTK3, Pango, Cairo, Fontconfig, and libxcb; a desktop install
+  normally has them, a minimal live system may need them from distro media.
+  Settings live in ~/.config/motty, not on the stick.
+
+SCOPE
+  SSH with tabs and split panes, an SFTP panel, port forwarding, and VNC and
+  RDP viewers in one window. Imports hosts from OpenSSH config, PuTTY,
+  WinSCP, and Tabby. The AI assistant is optional and needs a provider you
+  configure. Young project with frequent releases: keep ..\putty\ and
+  ..\tabby\ as the fallback.
+
+INTEGRITY
+  SHA-256 values come from the GitHub release asset digests and are also
+  recorded in content\README.txt. Check on Windows:
+    Get-FileHash .\MOTTYZIP -Algorithm SHA256
+    Get-AuthenticodeSignature .\bin\motty.exe
+  and on Linux:
+    sha256sum MOTTYDEB MOTTYRPM
+  The zip itself is unsigned; motty.exe inside is Authenticode-valid. The
+  signer is a small studio in Wuhan, China, shown in Chinese; the certificate
+  is issued by GlobalSign, thumbprint
+    9BDEBC3639F18B123C62F2AD24266486B3334508
+  The Linux packages are unsigned.
+
+NOTES
+  - Apache-2.0 licensed. Needs a desktop session, not WinPE or a text-only
+    console.
+  - Motty checks dl.motty.page for updates by default, and a portable copy
+    can update itself. To stay on the pinned version, turn off Check
+    automatically under Settings > About.
+  - The setup .exe, ARM64, macOS, .tar.gz, and AppImage builds are not stored
+    here.
+  - Use -Prune to remove obsolete tracked Motty downloads.
+
+'@
+    return Add-TopicReadmeHeader -Text $text.Replace('MOTTYZIP', $script:FileMottyZip).Replace('MOTTYDEB', $script:FileMottyDeb).Replace('MOTTYRPM', $script:FileMottyRpm) -Meta (Get-TopicReadmeMeta -Topic 'motty') -RunStartedUtc $RunStartedUtc -WrittenUtc $WrittenUtc
 }
 
 # Offline Go sheet for content\04-etc\golang\. Windows and Linux x64 archives;
@@ -5896,6 +5984,9 @@ function Get-RecoveryCatalog {
         [pscustomobject]@{ Name = 'Tabby 1.0.238 Windows portable'; Category = '04-etc\tabby'; FileName = $script:FileTabbyZip; Url = ($script:TabbyUrlBase + $script:FileTabbyZip); AlternateUrl = ''; Hash = '56de045fbb5a74d586903367d3f7227276d538281b0068d8132de3318cdd5019'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Electron terminal with built-in SSH, telnet, serial, and local shells, an SSH SFTP panel, and Zmodem transfers; portable-mode zip that keeps configuration and host lists in a data folder beside Tabby.exe.'; Released = 'Version 1.0.238, October 2026 (185,884,613 bytes; Tabby.exe signed by Eugen Pankov Softwareentwicklung).'; SizeNote = 'About 177 MB (extracts to about 481 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the zip is unsigned, and Tabby.exe inside is Authenticode-valid with Eugen Pankov Softwareentwicklung as signer. Download ' + $script:TabbyUrlBase + $script:FileTabbyZip + ' into content\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
         [pscustomobject]@{ Name = 'Tabby 1.0.238 Linux x64 deb'; Category = '04-etc\tabby'; FileName = $script:FileTabbyDeb; Url = ($script:TabbyUrlBase + $script:FileTabbyDeb); AlternateUrl = ''; Hash = '5ea2b9aa84f2b5cdcb98cb7e94bd3d92de48c96254a98b52bf2d1f30a52d1d1c'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Debian/Ubuntu x64 package for the same terminal; installs /opt/Tabby and a /usr/bin/tabby wrapper that adds --no-sandbox.'; Released = 'Version 1.0.238, October 2026 (130,349,456 bytes; unsigned; needs gnome-keyring and GUI libraries).'; SizeNote = 'About 124 MB (installs to about 431 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the package is unsigned. Download ' + $script:TabbyUrlBase + $script:FileTabbyDeb + ' into content\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
         [pscustomobject]@{ Name = 'Tabby 1.0.238 Linux x64 rpm'; Category = '04-etc\tabby'; FileName = $script:FileTabbyRpm; Url = ($script:TabbyUrlBase + $script:FileTabbyRpm); AlternateUrl = ''; Hash = 'd5027a5f905edf40aaf1fd42ef5015abfaffbd96f5825b3622ef352dfc3136b3'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Fedora/RHEL/Rocky x64 package for the same terminal; requires gnome-keyring and links /usr/bin/tabby to /opt/Tabby/tabby.'; Released = 'Version 1.0.238, October 2026 (113,337,069 bytes; unsigned; requires gnome-keyring).'; SizeNote = 'About 108 MB (installs to about 431 MB).'; Check = 'SHA-256 matches the GitHub release asset digest; the package is unsigned. Download ' + $script:TabbyUrlBase + $script:FileTabbyRpm + ' into content\04-etc\tabby\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'Motty 0.5.21 Windows portable'; Category = '04-etc\motty'; FileName = $script:FileMottyZip; Url = ($script:MottyUrlBase + $script:FileMottyZip); AlternateUrl = ''; Hash = '904e92e7b5599b52b921216acc76aeee7b38269dcc8ae8ed0b5bb3a192ce3b1b'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Native (no Electron or webview) SSH client with an SFTP panel, port forwarding, VNC and RDP; portable zip that keeps hosts, settings, and saved passwords in motty-data beside motty.exe.'; Released = 'Version 0.5.21, December 2026 (32,465,582 bytes; motty.exe Authenticode-valid, GlobalSign-issued certificate).'; SizeNote = 'About 31 MB (extracts to about 83 MB).'; Check = 'SHA-256 matches the GitHub release asset digest and the release SHA256SUMS; the zip is unsigned, and motty.exe inside is Authenticode-valid. Download ' + $script:MottyUrlBase + $script:FileMottyZip + ' into content\04-etc\motty\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'Motty 0.5.21 Linux x64 deb'; Category = '04-etc\motty'; FileName = $script:FileMottyDeb; Url = ($script:MottyUrlBase + $script:FileMottyDeb); AlternateUrl = ''; Hash = '1519c7f0cbc26c05bd7f29618d0dd2230e2b92082196ad715f22d133a894364f'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Debian/Ubuntu x64 package for the same client; installs a single /usr/bin/motty binary.'; Released = 'Version 0.5.21, December 2026 (30,983,736 bytes; unsigned; needs GTK3 and X11 libraries).'; SizeNote = 'About 30 MB (installs to about 80 MB).'; Check = 'SHA-256 matches the GitHub release asset digest and the release SHA256SUMS; the package is unsigned. Download ' + $script:MottyUrlBase + $script:FileMottyDeb + ' into content\04-etc\motty\ by hand; the next run verifies it against the pinned hash and skips it.' }
+        [pscustomobject]@{ Name = 'Motty 0.5.21 Linux x64 rpm'; Category = '04-etc\motty'; FileName = $script:FileMottyRpm; Url = ($script:MottyUrlBase + $script:FileMottyRpm); AlternateUrl = ''; Hash = '74f0fad9fbd0510e804687ffe199ca67643eebe32e887e710d3cc8dda0cd03b3'; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Fedora/RHEL/Rocky x64 package for the same client; installs a single /usr/bin/motty binary.'; Released = 'Version 0.5.21, December 2026 (30,985,247 bytes; unsigned; needs GTK3 and X11 libraries).'; SizeNote = 'About 30 MB (installs to about 80 MB).'; Check = 'SHA-256 matches the GitHub release asset digest and the release SHA256SUMS; the package is unsigned. Download ' + $script:MottyUrlBase + $script:FileMottyRpm + ' into content\04-etc\motty\ by hand; the next run verifies it against the pinned hash and skips it.' }
         [pscustomobject]@{ Name = 'TigerVNC 1.16.2 Windows viewer'; Category = '04-etc\tigervnc'; FileName = $script:FileTigerVncWindows; Url = ($script:TigerVncUrlBase + $script:FileTigerVncWindows + '/download'); AlternateUrl = ''; Hash = $script:TigerVncViewerSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Standalone TigerVNC viewer for Windows x64; no installer or service, and TLS/VeNCrypt support when the server offers it.'; Released = ('Version ' + $script:TigerVncVersion + ', ' + $script:TigerVncReleased + ' (TigerVNC release page; 24,072,224 bytes; Authenticode-valid, signer Brian Hinz).'); SizeNote = 'About 23 MB.'; Check = ('TigerVNC publishes no checksum for this EXE; the SHA-256 is a first-download pin; the EXE is also Authenticode-valid, signer Brian Hinz. If it still mismatches on later runs with no proxy, captive portal, or SourceForge interstitial page involved, upstream re-uploaded or the file was tampered with; do not use it until the pin is re-checked independently (Authenticode signer, release-page size, or a second source; a second mirror of the same upload is not enough). Download ' + $script:TigerVncUrlBase + $script:FileTigerVncWindows + '/download into content\04-etc\tigervnc\ by hand; the next run verifies it and skips.') }
         [pscustomobject]@{ Name = 'TigerVNC 1.16.2 Linux x64'; Category = '04-etc\tigervnc'; FileName = $script:FileTigerVncLinux; Url = ($script:TigerVncUrlBase + $script:FileTigerVncLinux + '/download'); AlternateUrl = ''; Hash = $script:TigerVncLinuxSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Generic Linux x86_64 TigerVNC archive: vncviewer, Xvnc, x0vncserver, vncpasswd, and the X11 server pieces; no w0vncserver.'; Released = ('Version ' + $script:TigerVncVersion + ', ' + $script:TigerVncReleased + ' (TigerVNC release page; 15,042,988 bytes; no publisher checksum).'); SizeNote = 'About 14 MB.'; Check = ('TigerVNC publishes no checksum for this generic archive, so the first-download SHA-256 is pinned. If it still mismatches on later runs with no proxy, captive portal, or SourceForge interstitial page involved, upstream re-uploaded or the file was tampered with; do not use it until the pin is re-checked independently (release-page size or a second source; a second mirror of the same upload is not enough). Download ' + $script:TigerVncUrlBase + $script:FileTigerVncLinux + '/download into content\04-etc\tigervnc\ by hand; the next run verifies it and skips.') }
         [pscustomobject]@{ Name = 'UltraVNC 1.8.3.4 Windows portable'; Category = '04-etc\ultravnc'; FileName = $script:FileUltraVncZip; Url = ($script:UltraVncUrlBase + $script:FileUltraVncZip); AlternateUrl = ''; Hash = $script:UltraVncZipSha256; SidecarUrl = ''; SidecarName = ''; HashKind = 'Pinned'; ChecksumUrl = ''; NetbootVariant = ''; MintHwe = ''; About = 'Portable x86/x64 UltraVNC ZIP with server, viewer, SecureVNC DSM plugin, and virtual display driver; the WinPE-friendly path.'; Released = ('Version ' + $script:UltraVncVersion + ', ' + $script:UltraVncReleased + ' (uvnc.eu directory listing; GitHub tag 1.8.3.4, security fixes; 17,295,267 bytes).'); SizeNote = 'About 16 MB.'; Check = ('First-download pin (2026-12-06): uvnc.com publishes no SHA-256 for 1.8.3.4 (its release pages stop at 1.8.3.2), so the hash is of the bytes served by uvnc.eu; the installer and the x86/x64 vncviewer, winvnc, and repeater inside the ZIP are Authenticode-valid, signer Open Source Developer Rudi De Vos (Certum Code Signing 2021 CA); the installer, vncviewer, and winvnc report file version 1.8.3.4 (repeater stays 1.6.0.0). Re-check against an official 1.8.3.4 page when one appears. If it still mismatches on later runs with no proxy, captive portal, or interstitial page involved, upstream re-uploaded or the file was tampered with; do not use it until the pin is re-checked independently (Authenticode signer, file size, or a second source; a second mirror of the same upload is not enough). Download ' + $script:UltraVncUrlBase + $script:FileUltraVncZip + ' into content\04-etc\ultravnc\ by hand; the next run verifies it and skips.') }
@@ -8201,6 +8292,7 @@ function Invoke-PreparePcRecovery {
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirWinScp)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCyberduck)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTabby)
+        Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirMotty)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirGolang)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirNodeJs)
         Initialize-Directory -Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTigerVnc)
@@ -8283,6 +8375,7 @@ function Invoke-PreparePcRecovery {
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirWinScp) $script:FileReadme) -Text (Get-WinScpReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCyberduck) $script:FileReadme) -Text (Get-CyberduckReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirTabby) $script:FileReadme) -Text (Get-TabbyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
+        Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirMotty) $script:FileReadme) -Text (Get-MottyReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirGolang) $script:FileReadme) -Text (Get-GoReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirNodeJs) $script:FileReadme) -Text (Get-NodeReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)
         Write-ReadmeFile -Path (Join-Path (Join-Path (Join-Path (Join-Path $Root $script:DirContent) '04-etc') $script:DirCurl) $script:FileReadme) -Text (Get-CurlReadmeText -RunStartedUtc $runStartedUtc -WrittenUtc $writtenUtc)

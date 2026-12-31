@@ -12,7 +12,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         # Script-level state the helpers read; every path points into TestDrive.
         # Evaluate the script's own shared-name constant assignments (not stubs):
         # a mangled constant (e.g. self-assignment to $null) surfaces here.
-        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2|Jq|ShellCheck|Lynx|CMatrix|Bwrap|Zstd|Pi)' }, $false)
+        $constAssignments = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -match '^\$script:(Dir|File|MsDownload|ThirdParty|WinIso|MakerHint|Tiny11BuilderReleasesUrl|VentoyReleasesUrl|Tiny11AnswerUrl|Tiny11MakerUrl|OscdimgUrl|Copyparty|Py|SevenZip|Putty|WinScp|Cyberduck|Tabby|Motty|ImgBurn|Firefox|Font|Go|Node|TigerVnc|UltraVnc|LlamaFile|Libarchive|VcRedist|StaticCurl|Busybox|Edit|Tmux|Btop|Eza|Ripgrep|Bat|Aria2|Jq|ShellCheck|Lynx|CMatrix|Bwrap|Zstd|Pi)' }, $false)
         if (-not $constAssignments) { throw 'No shared-name constants found in script.' }
         foreach ($assignment in $constAssignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
         $script:CurlExe = Join-Path $TestDrive 'curl.exe'
@@ -118,6 +118,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $names | Should -Contain '04-etc\ultravnc'
             $names | Should -Contain '04-etc\cyberduck'
             $names | Should -Contain '04-etc\tabby'
+            $names | Should -Contain '04-etc\motty'
             $names | Should -Contain '04-etc\fonts'
             $names | Should -Contain '04-etc\llamafile'
             $names | Should -Contain '04-etc\pi'
@@ -1959,6 +1960,37 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
     }
 
+    Context 'motty tools' {
+        It 'pins the portable zip and both Linux packages' {
+            $rows = @(Get-RecoveryCatalog | Where-Object { $_.Category -eq '04-etc\motty' })
+            $rows.Count | Should -Be 3
+            $pins = @{
+                'motty-0.5.21-windows-amd64.zip' = '904e92e7b5599b52b921216acc76aeee7b38269dcc8ae8ed0b5bb3a192ce3b1b'
+                'motty_0.5.21_amd64.deb' = '1519c7f0cbc26c05bd7f29618d0dd2230e2b92082196ad715f22d133a894364f'
+                'motty-0.5.21-1.x86_64.rpm' = '74f0fad9fbd0510e804687ffe199ca67643eebe32e887e710d3cc8dda0cd03b3'
+            }
+            foreach ($row in $rows) {
+                $row.HashKind | Should -Be 'Pinned'
+                $row.Hash | Should -Be $pins[$row.FileName]
+                $row.Url | Should -Be ('https://github.com/t8y2/motty/releases/download/v0.5.21/' + $row.FileName)
+                $row.Check | Should -Match 'GitHub release asset digest'
+            }
+        }
+
+        It 'builds the topic readme with portable, vault key, and Linux steps' {
+            $text = Get-MottyReadmeText -RunStartedUtc '2026-12-31 00:00 UTC' -WrittenUtc '2026-12-31 00:00 UTC'
+            $text.Contains('Expand-Archive .\' + $script:FileMottyZip) | Should -BeTrue
+            $text.Contains('sudo apt install ./' + $script:FileMottyDeb) | Should -BeTrue
+            $text.Contains('sudo dnf install --disablerepo=''*'' ./' + $script:FileMottyRpm) | Should -BeTrue
+            $text | Should -Match 'motty-data\\vault\.key'
+            $text | Should -Match 'Do not save\s+passwords on shared media'
+            $text | Should -Match 'dl\.motty\.page'
+            $text | Should -Match 'Linux packages are unsigned'
+            $text | Should -MatchExactly 'Apache-2\.0 licensed'
+            $text | Should -Not -Match 'MOTTY(ZIP|DEB|RPM)'
+        }
+    }
+
     Context 'imgburn portable' {
         BeforeAll {
             # Builds a payload fixture whose real hashes stand in for the vendor
@@ -2563,7 +2595,7 @@ Describe 'Prepare-PcRecovery.ps1' {
         }
 
         It 'resolves pinned metadata for every 04-etc topic' {
-            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'aria2-next', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap', 'zstd', 'pi')) {
+            foreach ($topic in @('python', '7zip', 'putty', 'winscp', 'cyberduck', 'tabby', 'motty', 'golang', 'nodejs', 'tigervnc', 'ultravnc', 'imgburn', 'fonts', 'curl', 'busybox', 'edit', 'tmux', 'btop', 'eza', 'ripgrep', 'bat', 'aria2', 'aria2-next', 'jq', 'shellcheck', 'lynx', 'cmatrix', 'bwrap', 'zstd', 'pi')) {
                 $m = Get-TopicReadmeMeta -Topic $topic
                 $m.Package | Should -Not -BeNullOrEmpty
                 $m.Version | Should -Not -BeNullOrEmpty
@@ -3172,6 +3204,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $tabbyText.Contains($script:FileTabbyRpm) | Should -BeTrue
             $tabbyText | Should -Match 'New-Item \.\\bin\\data -ItemType Directory'
             $tabbyText | Should -Match '--no-sandbox'
+            $rootText | Should -Match 'motty'
+            $mottyText = [IO.File]::ReadAllText((Join-Path $root 'content\04-etc\motty\README.txt'))
+            foreach ($name in $script:FileMottyZip, $script:FileMottyDeb, $script:FileMottyRpm) { $mottyText.Contains($name) | Should -BeTrue }
             $rootText | Should -Match 'golang'
             $rootText | Should -Match 'nodejs'
             $rootText | Should -Match 'PROGRAMMING ENVIRONMENTS'
@@ -3396,7 +3431,7 @@ Describe 'Prepare-PcRecovery.ps1' {
             $rootText | Should -Match '40 GB of RAM or RAM \+ VRAM'
             $rootText | Should -Match 'Ternary Bonsai 2\.5'
             $rootText | Should -Match 'LFM3-VL-2B'
-            foreach ($topic in 'python','7zip','putty','winscp','cyberduck','tabby','golang','nodejs','tigervnc','ultravnc','busybox','curl','firefox','llamafile','pi') {
+            foreach ($topic in 'python','7zip','putty','winscp','cyberduck','tabby','motty','golang','nodejs','tigervnc','ultravnc','busybox','curl','firefox','llamafile','pi') {
                 [IO.File]::ReadAllText((Join-Path $root "content\04-etc\$topic\README.txt")) | Should -Match '-Prune'
             }
             $contentText | Should -Match 'llamafile'
@@ -3438,6 +3473,9 @@ Describe 'Prepare-PcRecovery.ps1' {
             $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-portable-x64\.zip'
             $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-linux-x64\.deb'
             $contentText | Should -Match '04-etc\\tabby\\tabby-1\.0\.238-linux-x64\.rpm'
+            $contentText | Should -Match '04-etc\\motty\\motty-0\.5\.21-windows-amd64\.zip'
+            $contentText | Should -Match '04-etc\\motty\\motty_0\.5\.21_amd64\.deb'
+            $contentText | Should -Match '04-etc\\motty\\motty-0\.5\.21-1\.x86_64\.rpm'
             $contentText | Should -Match 'v1\.20\.26'
             $contentText | Should -Match 'copyparty \(copyparty-sfx\.py, not verified this run\)'
             $contentText | Should -Match 'SHA-256 \(on disk at write time\)'
