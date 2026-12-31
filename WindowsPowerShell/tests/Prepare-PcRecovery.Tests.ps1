@@ -207,12 +207,12 @@ Describe 'Prepare-PcRecovery.ps1' {
         It 'ships both MTR x64 CLI archives with release pins' {
             $rows = @(Get-RecoveryCatalog | Where-Object Category -eq '04-etc\mtr')
             $rows | Should -HaveCount 2
-            $rows.FileName | Should -Contain 'mtr-0.96-x86_64-linux-musl.tar.gz'
-            $rows.FileName | Should -Contain 'mtr-0.96-windows-x64.zip'
+            $rows.FileName | Should -Contain 'mtr-0.97-x86_64-linux-musl.tar.gz'
+            $rows.FileName | Should -Contain 'mtr-0.97-windows-x64.zip'
             foreach ($row in $rows) {
                 $row.HashKind | Should -Be 'Pinned'
                 $row.Hash | Should -Match '^[0-9a-f]{64}$'
-                $row.Url | Should -Match '^https://github\.com/thejjw/mtr-static/releases/download/v0\.96-1'
+                $row.Url | Should -Match '^https://github\.com/thejjw/mtr-static/releases/download/v0\.97-1'
             }
         }
 
@@ -3226,8 +3226,8 @@ Describe 'Prepare-PcRecovery.ps1' {
             $winScpText | Should -Match 'winscp\.net or \.\.\\\.\.\\README\.txt'
             $mtrText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'mtr') 'README.txt'))
             $mtrText | Should -Match 'INTEGRITY'
-            $mtrText | Should -Match 'Get-FileHash \.\\mtr-0\.96-windows-x64\.zip'
-            $mtrText | Should -Match 'sha256sum \./mtr-0\.96-x86_64-linux-musl\.tar\.gz'
+            $mtrText | Should -Match 'Get-FileHash \.\\mtr-0\.97-windows-x64\.zip'
+            $mtrText | Should -Match 'sha256sum \./mtr-0\.97-x86_64-linux-musl\.tar\.gz'
             $mtrText.Contains('..\..\README.txt') | Should -BeTrue
             $testsslText = [IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $root 'content') '04-etc') 'testssl') 'README.txt'))
             $testsslText | Should -Match 'INTEGRITY'
