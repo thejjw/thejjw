@@ -8292,7 +8292,9 @@ function Invoke-MediaBatch {
     moves up one directory and appends .cvt to the processed folder name once.
     On a sharing violation, retries the rename after waits of 1, 2 and 3 seconds.
     In parallel, checks for possible holders with PowerToys File Locksmith,
-    then local Sysinternals Handle or Sysinternals Live if PowerToys is absent.
+    then local Sysinternals Handle or Sysinternals Live. If these fail, find no
+    candidates or take too long, checks native directory and descendant handles.
+    Never closes handles or stops processes.
     Handle accepts its EULA automatically and may prompt for elevation through Windows sudo.
     Check the logs for individual file failures.
 .EXAMPLE
@@ -8338,38 +8340,49 @@ function Invoke-MediaBatch {
             $ErrorActionPreference = 'Stop'
             $tool = Get-Command PowerToys.FileLocksmith.CLI.exe -CommandType Application -ErrorAction Ignore
             if ($tool) {
-                $report = & $tool.Source $path
+                try {
+                    $report = & $tool.Source $path
+                    if ($LASTEXITCODE -eq 0 -and $report -match '^\s*\d+\s') {
+                        return "Possible holders of ${path}:`n$($report -join "`n")"
+                    }
+                }
+                catch { Write-Verbose "File Locksmith: $_" }
+            }
+            $handle = Get-Command handle64.exe, handle.exe -CommandType Application -ErrorAction Ignore |
+                Select-Object -First 1 -ExpandProperty Source
+            if (-not $handle) {
+                $handle = '\\live.sysinternals.com\tools\handle.exe'
+                if (-not (Test-Path -LiteralPath $handle -PathType Leaf)) { return }
+            }
+            # Never elevate an unverified executable found on PATH or the network.
+            $signature = Get-AuthenticodeSignature -LiteralPath $handle
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+                throw "Cannot verify Microsoft signature on $handle."
+            }
+            if ($isAdmin) {
+                $report = & $handle -accepteula $path
             }
             else {
-                $handle = Get-Command handle64.exe, handle.exe -CommandType Application -ErrorAction Ignore |
-                    Select-Object -First 1 -ExpandProperty Source
-                if (-not $handle) {
-                    $handle = '\\live.sysinternals.com\tools\handle.exe'
-                    if (-not (Test-Path -LiteralPath $handle -PathType Leaf)) {
-                        throw 'Neither local Handle nor Sysinternals Live is available.'
-                    }
-                }
-                # Never elevate an unverified executable found on PATH or the network.
-                $signature = Get-AuthenticodeSignature -LiteralPath $handle
-                if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
-                    throw "Cannot verify Microsoft signature on $handle."
-                }
-                if ($isAdmin) {
-                    $report = & $handle -accepteula $path
-                }
-                else {
-                    $sudo = Join-Path $env:SystemRoot 'System32\sudo.exe'
-                    if (-not (Test-Path -LiteralPath $sudo -PathType Leaf)) {
-                        throw 'Handle requires administrator rights and Windows sudo is unavailable.'
-                    }
-                    $report = & $sudo $handle -accepteula $path
-                }
+                $sudo = Join-Path $env:SystemRoot 'System32\sudo.exe'
+                if (-not (Test-Path -LiteralPath $sudo -PathType Leaf)) { return }
+                $report = & $sudo $handle -accepteula $path
             }
-            if ($LASTEXITCODE) { throw "Handle lookup exited with code $LASTEXITCODE. $report" }
-            if ($report) { "Possible holders of ${path}:`n$($report -join "`n")" }
+            if ($LASTEXITCODE -eq 0 -and $report -match '\bpid:\s*\d+') {
+                "Possible holders of ${path}:`n$($report -join "`n")"
+            }
         }
 
-        $job = $null
+        # Start-Job has no profile. Inject only the read-only command and its initializer.
+        $nativeLookup = {
+            param($path, $initialize, $query)
+            $ErrorActionPreference = 'Stop'
+            ${function:Initialize-FileLockNative} = [scriptblock]::Create($initialize)
+            ${function:Get-FileLockHandle} = [scriptblock]::Create($query)
+            $holders = Get-FileLockHandle -LiteralPath $path -Recurse |
+                Sort-Object ProcessId -Unique | ForEach-Object { "$($_.ProcessName) (PID $($_.ProcessId)): $($_.Path)" }
+            if ($holders) { "Possible holders of ${path}:`n$($holders -join "`n")" }
+        }
+        $job = $nativeJob = $null
         $clock = [Diagnostics.Stopwatch]::StartNew()
         try {
             try {
@@ -8389,21 +8402,33 @@ function Invoke-MediaBatch {
                 catch {
                     if ($delay -eq 3 -or $_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
                     $clock.Restart()
+                    # Reserve the final wait for native inspection if the external
+                    # search failed, returned no matches or is stuck on the network.
+                    if (-not $nativeJob -and ($delay -eq 2 -or -not $job -or $job.State -ne 'Running') -and
+                        -not ($job -and $job.ChildJobs[0].Output.Count)) {
+                        try {
+                            $nativeJob = Start-Job -ScriptBlock $nativeLookup -ErrorAction Stop -ArgumentList $folder.FullName,
+                                ${function:Initialize-FileLockNative}.ToString(), ${function:Get-FileLockHandle}.ToString()
+                        }
+                        catch { Write-Warning "Could not start native folder lookup: $_" }
+                    }
                 }
             }
         }
         finally {
-            if ($job) {
+            $reported = $false
+            foreach ($scan in $job, $nativeJob) {
+                if (-not $scan) { continue }
                 try {
-                    if ($job.State -eq 'Running' -and $global:LASTEXITCODE) {
-                        $null = Wait-Job -Job $job -Timeout 2
-                        if ($job.State -eq 'Running') { Write-Warning 'Folder lookup timed out.' }
-                    }
-                    Receive-Job -Job $job -ErrorAction Stop | ForEach-Object { Write-Warning $_ }
+                    if ($reported) { continue }
+                    if ($scan -eq $nativeJob -and $global:LASTEXITCODE) { $null = Wait-Job -Job $scan -Timeout 2 }
+                    $report = Receive-Job -Job $scan -ErrorAction Stop
+                    if ($report) { Write-Warning $report; $reported = $true }
                 }
                 catch { Write-Warning "Could not check folder handles: $_" }
-                finally { Remove-Job -Job $job -Force -Confirm:$false -ErrorAction Ignore }
+                finally { Remove-Job -Job $scan -Force -Confirm:$false -ErrorAction Ignore }
             }
+            if (-not $reported -and $global:LASTEXITCODE) { Write-Warning 'No folder holder identified within the lookup window.' }
         }
     }
 }
