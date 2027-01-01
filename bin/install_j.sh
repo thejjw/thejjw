@@ -1901,12 +1901,12 @@ fi
 # claudeds / claudeds2 - DeepSeek Claude Code aliases
 # ---------------------------------------------------------------------------
 CLAUDEDS_MARKER="# >>> claudeds >>>"
-CLAUDEDS_VERSION_MARKER="# claudeds credential loader version 3"
+CLAUDEDS_VERSION_MARKER="# claudeds credential loader version 4"
 
 if $FORCE_REINSTALL; then
   remove_profile_section "$PROFILE" "# >>> claudeds >>>" "# <<< claudeds <<<"
 elif grep -qF "$CLAUDEDS_MARKER" "$PROFILE" 2>/dev/null && ! grep -qF "$CLAUDEDS_VERSION_MARKER" "$PROFILE" 2>/dev/null; then
-  echo "claudeds: upgrading encrypted vault support"
+  echo "claudeds: upgrading DeepSeek launchers"
   remove_profile_section "$PROFILE" "# >>> claudeds >>>" "# <<< claudeds <<<"
 fi
 
@@ -1916,7 +1916,7 @@ else
   cat >> "$PROFILE" << 'EOF'
 
 # >>> claudeds >>>
-# claudeds credential loader version 3
+# claudeds credential loader version 4
 # Custom Claude Code functions with DeepSeek endpoint
 # claudeds - Launch the maximum-effort DeepSeek profile.
 claudeds() {
@@ -1941,7 +1941,7 @@ claudeds() {
 claudedsd() {
   claudeds --dangerously-skip-permissions "$@"
 }
-# claudeds2 - Launch the high-effort DeepSeek Flash profile.
+# claudeds2 - Launch the maximum-effort DeepSeek Flash profile.
 claudeds2() {
   local key
   _jjw_prepare_secret "${DEEPSEEK_API_KEY:-}" || return 1
@@ -1954,7 +1954,7 @@ claudeds2() {
   ANTHROPIC_DEFAULT_SONNET_MODEL="deepseek-flash[1m]" \
   ANTHROPIC_DEFAULT_OPUS_MODEL="deepseek-v4-pro[1m]" \
   CLAUDE_CODE_SUBAGENT_MODEL="deepseek-flash" \
-  CLAUDE_CODE_EFFORT_LEVEL="high" \
+  CLAUDE_CODE_EFFORT_LEVEL="max" \
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1" \
   ENABLE_PROMPT_CACHING_1H="1" \
   CLAUDE_CODE_AUTO_COMPACT_WINDOW="786432" \
@@ -1972,7 +1972,9 @@ fi
 
 # >>> claudecb profile installer >>>
 CLAUDECB_MARKER="# >>> claudecb >>>"
-if $FORCE_REINSTALL; then
+CLAUDECB_VERSION_MARKER="# claudecb version 2"
+if $FORCE_REINSTALL || { grep -qxF "$CLAUDECB_MARKER" "$PROFILE" 2>/dev/null &&
+    ! grep -qxF "$CLAUDECB_VERSION_MARKER" "$PROFILE"; }; then
   remove_profile_section "$PROFILE" "$CLAUDECB_MARKER" "# <<< claudecb <<<"
 fi
 
@@ -1982,6 +1984,7 @@ else
   cat >> "$PROFILE" << 'CLAUDECB_EOF'
 
 # >>> claudecb >>>
+# claudecb version 2
 # CoralBricks subscription only (one request at a time). Use cloakj to store
 # CORAL_SUBSCRIPTION_KEY, or --custom-key (-CustomKey) for a hidden one-time prompt.
 # Scope tracing, unlocked credentials and model overrides to this launch.
@@ -2018,6 +2021,7 @@ _jjw_claudecb() (
   export ANTHROPIC_DEFAULT_FABLE_MODEL="$model" ANTHROPIC_DEFAULT_OPUS_MODEL="$model"
   export ANTHROPIC_DEFAULT_SONNET_MODEL="$model" ANTHROPIC_DEFAULT_HAIKU_MODEL="$model"
   export CLAUDE_CODE_SUBAGENT_MODEL="$model" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+  export CLAUDE_CODE_EFFORT_LEVEL=max
   export CLAUDE_CODE_MAX_CONTEXT_TOKENS=1048576 CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432
   claude "$@"
 )

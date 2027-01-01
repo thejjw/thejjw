@@ -453,6 +453,7 @@ test_coralbricks() {
   # shellcheck source=/dev/null
   source "$PROFILE"
   export ANTHROPIC_API_KEY=other ANTHROPIC_AUTH_TOKEN=original ANTHROPIC_MODEL=previous
+  export CLAUDE_CODE_EFFORT_LEVEL=low
   # Called by the generated launchers, never by the test directly.
   # shellcheck disable=SC2329
   claude() {
@@ -461,6 +462,7 @@ test_coralbricks() {
     [[ $ANTHROPIC_DEFAULT_FABLE_MODEL == "$ANTHROPIC_MODEL" && $ANTHROPIC_DEFAULT_OPUS_MODEL == "$ANTHROPIC_MODEL" ]] || return 4
     [[ $ANTHROPIC_DEFAULT_SONNET_MODEL == "$ANTHROPIC_MODEL" && $ANTHROPIC_DEFAULT_HAIKU_MODEL == "$ANTHROPIC_MODEL" ]] || return 5
     [[ $CLAUDE_CODE_MAX_CONTEXT_TOKENS == 1048576 && $CLAUDE_CODE_AUTO_COMPACT_WINDOW == 786432 ]] || return 6
+    [[ $CLAUDE_CODE_EFFORT_LEVEL == max ]] || return 7
     printf '%s\n' "$ANTHROPIC_MODEL" "$ANTHROPIC_AUTH_TOKEN" "$@" > "$CASE_ROOT/launch"
     return "${CLAUDE_RC:-0}"
   }
@@ -482,6 +484,7 @@ test_coralbricks() {
   unset PROMPT_CORAL
   assert_fails claudecb --custom-key
   assert_eq session "$CORAL_SUBSCRIPTION_KEY" 'session credential'
+  assert_eq low "$CLAUDE_CODE_EFFORT_LEVEL" 'caller effort'
   assert_eq 'other original previous' "$ANTHROPIC_API_KEY $ANTHROPIC_AUTH_TOKEN $ANTHROPIC_MODEL" 'caller environment'
   uncloakj > "$CASE_ROOT/reload"
   assert_eq stored "$CORAL_SUBSCRIPTION_KEY" 'vault credential'

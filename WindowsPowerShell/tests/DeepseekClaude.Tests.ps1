@@ -45,7 +45,7 @@ Describe 'DeepSeek Claude Code profiles' {
         $script:functionTexts['claudeds2'] | Should -Match 'ANTHROPIC_DEFAULT_SONNET_MODEL = "deepseek-flash\[1m\]"'
         $script:functionTexts['claudeds2'] | Should -Match 'ANTHROPIC_DEFAULT_OPUS_MODEL = "deepseek-v4-pro\[1m\]"'
         $script:functionTexts['claudeds2'] | Should -Match 'CLAUDE_CODE_SUBAGENT_MODEL = "deepseek-flash"'
-        $script:functionTexts['claudeds2'] | Should -Match 'CLAUDE_CODE_EFFORT_LEVEL = "high"'
+        $script:functionTexts['claudeds2'] | Should -Match 'CLAUDE_CODE_EFFORT_LEVEL = "max"'
         $script:functionTexts['claudeds2'] | Should -Match 'CLAUDE_CODE_AUTO_COMPACT_WINDOW = "786432"'
     }
 

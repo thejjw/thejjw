@@ -14433,7 +14433,7 @@ function claudeds2 {
     $env:ANTHROPIC_DEFAULT_SONNET_MODEL = "deepseek-flash[1m]"
     $env:ANTHROPIC_DEFAULT_OPUS_MODEL = "deepseek-v4-pro[1m]"
     $env:CLAUDE_CODE_SUBAGENT_MODEL = "deepseek-flash"
-    $env:CLAUDE_CODE_EFFORT_LEVEL = "high"
+    $env:CLAUDE_CODE_EFFORT_LEVEL = "max"
     $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
     # Request 1-hour prompt-cache TTL (API-key backends default to 5m; opt in explicitly)
     $env:ENABLE_PROMPT_CACHING_1H = "1"
