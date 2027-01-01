@@ -541,7 +541,9 @@ $_AiToolsInternal = @{
         @{ Label = 'codex';    Cmd = 'codex';    Args = @('update'); VersionArgs = @('--version') },
         @{ Label = 'opencode'; Cmd = 'opencode'; Args = @('upgrade') },
         @{ Label = 'grok';     Cmd = 'grok';     Args = @('update') },
-        @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') }
+        @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') },
+        # 'vibe update' is interactive and only prints this command on Windows.
+        @{ Label = 'vibe';     Cmd = 'uv';       Args = @('tool', 'upgrade', 'mistral-vibe'); Probe = 'vibe'; VersionArgs = @('--version') }
     )
 
     # npm packages that aiu updates only when already installed, wrapped in hook
@@ -12328,6 +12330,55 @@ function Install-GrokSettings {
     Write-Host "grok: config setup complete" -ForegroundColor Green
 }
 
+function Install-VibeSettings {
+    <#
+.SYNOPSIS
+    Disables Mistral Vibe CLI telemetry in the user config.toml.
+.DESCRIPTION
+    Sets enable_telemetry = false in ~/.vibe/config.toml (or under VIBE_HOME),
+    keeping all other settings. Project configs and agent profiles cannot turn
+    telemetry back on. After a successful update, creates a sentinel so later
+    calls skip configuration.
+.PARAMETER Force
+    Bypass the sentinel check and reapply the setting.
+.NOTES
+    Settings reference: https://docs.mistral.ai/vibe/code/cli/configuration-reference
+
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
+    [CmdletBinding()]
+    param(
+        [switch]$Force
+    )
+
+    $vibeDir = if ($env:VIBE_HOME) { $env:VIBE_HOME } else { Join-Path $HOME '.vibe' }
+    $sentinel = Join-Path $vibeDir '.config_setup_done'
+    if ((Test-Path -LiteralPath $sentinel) -and -not $Force) {
+        Write-Host "vibe: config setup already done -- skipping"
+        return
+    }
+
+    $null = New-Item -ItemType Directory -Path $vibeDir -Force -ErrorAction Stop
+    $configToml = Join-Path $vibeDir 'config.toml'
+    # Explicit UTF-8: bare Get-Content on 5.1 decodes the BOMless TOML as ANSI.
+    $content = if (Test-Path -LiteralPath $configToml) { [IO.File]::ReadAllText($configToml, [Text.Encoding]::UTF8) } else { '' }
+    $newline = if ($content -match "`r`n") { "`r`n" } else { "`n" }
+
+    # Only a key above the first table header is top-level; drop it there, then
+    # write the setting on the first line, which is always top-level.
+    $inTable = $false
+    $kept = @(foreach ($line in ($content -split "`r?`n")) {
+        if ($line -match '^\s*\[') { $inTable = $true }
+        if ($inTable -or $line -notmatch '^\s*(["'']?)enable_telemetry\1\s*=') { $line }
+    })
+    $text = (@('enable_telemetry = false') + $kept) -join $newline
+    [IO.File]::WriteAllText($configToml, ($text.TrimEnd() + $newline), [Text.UTF8Encoding]::new($false))
+
+    $null = New-Item -ItemType File -Path $sentinel -Force -ErrorAction Stop
+    Write-Host "vibe: telemetry disabled in $configToml" -ForegroundColor Green
+}
+
 function Install-OpenCodeSettings {
     <#
 .SYNOPSIS
@@ -20053,6 +20104,56 @@ function Install-GrokCli {
     }
 }
 
+function Install-VibeCli {
+    <#
+.SYNOPSIS
+    Installs the Mistral Vibe CLI with uv when it is missing and disables its telemetry.
+.DESCRIPTION
+    Uses 'uv tool install', Mistral's documented Windows method; the winget
+    package lags far behind PyPI. uv's tool bin directory is added to the user
+    PATH. Install-VibeSettings then runs for new and existing installs. Updates
+    go through 'uv tool upgrade' (registered in $_AiToolsInternal.UpgradeCommands
+    for aiu). Sign in with 'vibe --setup' afterwards.
+.EXAMPLE
+    PS C:\> Install-VibeCli
+.NOTES
+    Install reference: https://docs.mistral.ai/vibe/code/cli
+
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
+    [CmdletBinding()]
+    param()
+
+    if (-not (Get-Command vibe -ErrorAction SilentlyContinue)) {
+        if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+            Write-Warning 'uv not found; skipping the Mistral Vibe CLI. Open a new terminal and run Install-VibeCli.'
+            return
+        }
+
+        Write-Host "vibe CLI not found; installing via 'uv tool install mistral-vibe'..." -ForegroundColor Yellow
+        # uv reports progress on stderr, which can terminate a 5.1 caller using Stop.
+        $global:LASTEXITCODE = -1
+        & { $ErrorActionPreference = 'Continue'; & uv tool install --python 3.14 mistral-vibe }
+        if ($global:LASTEXITCODE -ne 0) {
+            Write-Warning "Failed to install mistral-vibe (uv exit code $global:LASTEXITCODE)."
+            return
+        }
+
+        $global:LASTEXITCODE = -1
+        $binLines = @(& { $ErrorActionPreference = 'Continue'; & uv tool dir --bin 2>$null })
+        $binDir = "$($binLines[0])".Trim()
+        if ($global:LASTEXITCODE -eq 0 -and $binDir) {
+            $null = Add-UserPathEntry -Path $binDir
+        }
+        else {
+            Write-Warning "Could not determine uv's tool directory; run 'uv tool update-shell' if vibe is not found."
+        }
+    }
+
+    Install-VibeSettings
+}
+
 function Invoke-PaseoCliJson {
     <#
 .SYNOPSIS
@@ -20864,7 +20965,7 @@ function Install-AiTools {
 
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
     [CmdletBinding()]
     param(
@@ -20984,6 +21085,7 @@ function Install-AiTools {
     Write-Host " - codex (Codex CLI)"
     Write-Host " - omp (oh-my-pi CLI)"
     Write-Host " - opencode (opencode CLI)"
+    Write-Host " - vibe (Mistral Vibe CLI via uv)"
     if ($MoreAi) {
         Write-Host " - kimi (Kimi Code CLI)"
         Write-Host " - grok (Grok CLI)"
@@ -21425,6 +21527,7 @@ function Install-AiTools {
         Write-Host " - codex (Codex CLI)"
         Write-Host " - omp (oh-my-pi CLI)"
         Write-Host " - opencode (opencode CLI)"
+        Write-Host " - vibe (Mistral Vibe CLI via uv)"
         if ($MoreAi) {
             Write-Host " - kimi (Kimi Code CLI)"
             Write-Host " - grok (Grok CLI)"
@@ -21512,6 +21615,14 @@ try { irm '__URL__' | iex } catch {
             catch {
                 Write-Warning "oc-advisor plugin installation failed: $($_.Exception.Message)"
             }
+        }
+
+        # Installs the Mistral Vibe CLI if missing and turns its telemetry off.
+        try {
+            Install-VibeCli
+        }
+        catch {
+            Write-Warning "Mistral Vibe CLI setup failed: $($_.Exception.Message)"
         }
 
         # Configure optional npm tools, then install and configure Grok separately.
@@ -22161,7 +22272,7 @@ function Invoke-AiUpgrade {
     Updates all AI CLI tools in one shot.
 .DESCRIPTION
     Runs the native update/upgrade command for each available CLI registered in
-    $_AiToolsInternal.UpgradeCommands (agy, Claude, Codex, OpenCode, Grok, and REA),
+    $_AiToolsInternal.UpgradeCommands (agy, Claude, Codex, OpenCode, Grok, REA, and Vibe),
     checks and updates configured PowerShell modules (e.g. Pester) from PSGallery,
     and updates every npm-installed managed package -- from
     $_AiToolsInternal.NpmPackages and MoreAiNpmPackages -- through one global
@@ -22189,7 +22300,7 @@ function Invoke-AiUpgrade {
     aiu -Winget -UserScope
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
     [CmdletBinding()]
     param(

@@ -8,6 +8,8 @@ BeforeAll {
 
     # Install-AiTools always installs the Paseo CLI; Describes mock this stub.
     function Install-PaseoCli {}
+    # Every run also sets up the Mistral Vibe CLI.
+    function Install-VibeCli {}
     function Install-AbAv1 {}
     function Install-ClaudeCode {}
     function Install-OpenCodeSettings {}
@@ -685,6 +687,21 @@ Describe 'Install-AiTools npm packages' {
         Install-AiTools -Auto
 
         Should -Invoke Write-Warning -ParameterFilter { $Message -eq 'Failed to install @opencode/cli with npm exit code 8.' }
+    }
+
+    It 'sets up the Vibe CLI on a standard run and survives its failure' {
+        Mock Install-VibeCli { throw 'vibe boom' }
+        Mock Install-PaseoCli {}
+        $script:inventoryResponses.Enqueue([pscustomobject]@{
+            ExitCode = 0
+            Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+        })
+
+        Install-AiTools -Auto
+
+        Should -Invoke Install-VibeCli -Times 1 -Exactly
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*vibe boom*' }
+        Should -Invoke Install-PaseoCli -Times 1 -Exactly
     }
 
     It 'installs ab-av1 automatically only for extended setup: <Extended>' -ForEach @(
