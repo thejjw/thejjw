@@ -8003,7 +8003,7 @@ function Invoke-MediaBatch {
     On a sharing violation, retries the rename after waits of 1, 2 and 3 seconds.
     In parallel, checks for possible holders with PowerToys File Locksmith,
     then local Sysinternals Handle or Sysinternals Live if PowerToys is absent.
-    Handle requires administrator rights and may prompt through Windows sudo.
+    Handle accepts its EULA automatically and may prompt for elevation through Windows sudo.
     Check the logs for individual file failures.
 .EXAMPLE
     mediabatch
@@ -8065,14 +8065,14 @@ function Invoke-MediaBatch {
                     throw "Cannot verify Microsoft signature on $handle."
                 }
                 if ($isAdmin) {
-                    $report = & $handle $path
+                    $report = & $handle -accepteula $path
                 }
                 else {
                     $sudo = Join-Path $env:SystemRoot 'System32\sudo.exe'
                     if (-not (Test-Path -LiteralPath $sudo -PathType Leaf)) {
                         throw 'Handle requires administrator rights and Windows sudo is unavailable.'
                     }
-                    $report = & $sudo $handle $path
+                    $report = & $sudo $handle -accepteula $path
                 }
             }
             if ($LASTEXITCODE) { throw "Handle lookup exited with code $LASTEXITCODE. $report" }
