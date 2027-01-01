@@ -1,7 +1,8 @@
 BeforeAll {
     . (& "$PSScriptRoot\Get-TestProfileFunctions.ps1" -Name @('Install-VibeSettings', 'Install-VibeCli'))
 
-    # Persistent PATH writes and uv are mocked in every test; the stubs only give Mock a target.
+    # Persistent environment writes and uv are mocked; the stubs only give Mock a target.
+    function Set-UserEnvironmentValue { param([string]$Name, [string]$Value) }
     function Add-UserPathEntry { param([string]$Path) }
     function uv { param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList) }
     $script:originalVibeHome = $env:VIBE_HOME
@@ -19,7 +20,19 @@ Describe 'Install-VibeSettings' {
         $script:config = Join-Path $env:VIBE_HOME 'config.toml'
         $script:sentinel = Join-Path $env:VIBE_HOME '.config_setup_done'
         $script:utf8 = [Text.UTF8Encoding]::new($false)
+        Mock Set-UserEnvironmentValue {}
         Mock Write-Host {}
+    }
+
+    It 'applies the SSH workaround even when telemetry was already configured' {
+        $null = New-Item -ItemType File -Path $script:sentinel -Force
+        Install-VibeSettings
+
+        Should -Invoke Set-UserEnvironmentValue -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'VIBE_TOKEN_STORE' -and $Value -eq 'file'
+        }
+        Should -Invoke Write-Host -ParameterFilter { $Object -like '*SSH*unencrypted*' }
+        Test-Path -LiteralPath $script:config | Should -BeFalse
     }
 
     It 'creates the config with telemetry off' {
