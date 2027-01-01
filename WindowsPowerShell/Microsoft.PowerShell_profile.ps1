@@ -8239,7 +8239,7 @@ namespace ProfileLocks {
                 if (!DuplicateHandle(process, value, GetCurrentProcess(), out copy, 0, false, 2))
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 using (copy) {
-                    if (ForeignPath(copy, new StringBuilder(32768)) != Path)
+                    if (String.IsNullOrEmpty(Path) || ForeignPath(copy, new StringBuilder(32768)) != Path)
                         throw new InvalidOperationException("Handle no longer matches the selected path.");
                     SafeFileHandle unused;
                     // DUPLICATE_CLOSE_SOURCE can take effect even on error. Never retry.
@@ -8260,7 +8260,11 @@ function Start-FileLockWorker([scriptblock]$ScriptBlock, [object[]]$ArgumentList
         $ErrorActionPreference = 'Stop'
         $ProgressPreference = 'SilentlyContinue'
         try {
-            $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
+            # Framework can prefix redirected stdin with a BOM on UTF-8 consoles.
+            # Detect it on the raw pipe without changing the parent's console encoding.
+            $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::UTF8, $true)
+            try { $line = $reader.ReadLine() } finally { $reader.Dispose() }
+            $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line))
             $request = [Management.Automation.PSSerializer]::Deserialize($xml)
             $parameters = $request.Arguments
             $result = @(& ([scriptblock]::Create($request.Code)) @parameters)
@@ -8276,6 +8280,7 @@ function Start-FileLockWorker([scriptblock]$ScriptBlock, [object[]]$ArgumentList
     $inputLine = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($xml))
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = Join-Path $PSHOME $(if ($PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
+    $info.WorkingDirectory = $PSHOME
     $info.Arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($bootstrap.ToString()))
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
@@ -8308,6 +8313,7 @@ function Receive-FileLockWorker($Scan, [int]$TimeoutMs) {
 function Stop-FileLockWorker([Diagnostics.Process]$Worker) {
     try { if (-not $Worker.HasExited) { $Worker.Kill() } }
     catch [InvalidOperationException] { } # Already exited.
+    catch [ComponentModel.Win32Exception] { Write-Warning "Could not stop lock scan: $_" }
     finally { $Worker.Dispose() }
 }
 

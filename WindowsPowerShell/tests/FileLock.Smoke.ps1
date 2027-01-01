@@ -14,6 +14,19 @@ $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitio
     . ([scriptblock]::Create($_.Extent.Text))
 }
 
+# Windows PowerShell can emit an input BOM before the worker request.
+$encoding = [Console]::InputEncoding
+try {
+    [Console]::InputEncoding = [Text.Encoding]::UTF8
+    $probe = Start-FileLockWorker { param($text) $text.ToUpperInvariant() } @('folder [a]')
+    try {
+        if ((Receive-FileLockWorker $probe 10000) -cne 'FOLDER [A]') { throw 'UTF-8 worker request failed.' }
+    }
+    finally { Stop-FileLockWorker $probe.Process }
+}
+finally { [Console]::InputEncoding = $encoding }
+'PASS: UTF-8 console worker request'
+
 $root = [IO.Directory]::CreateDirectory((Join-Path $env:TEMP ([guid]::NewGuid()))).FullName
 $folder = [IO.Directory]::CreateDirectory((Join-Path $root 'media (5)')).FullName
 $file = Join-Path $folder '[sample].txt'
