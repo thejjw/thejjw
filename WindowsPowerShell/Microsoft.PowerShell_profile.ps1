@@ -7991,6 +7991,296 @@ function Convert-VideoToAv1AbAv1 {
         -Failed ($crfFailed + $otherFailed) -OriginalBytes $originalBytes -OutputBytes $outputBytes
 }
 
+# Compile once, on first use. The diagnostic job receives this same definition.
+function Initialize-FileLockNative {
+    if ('ProfileLocks.Entry' -as [type]) { return }
+    if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess) {
+        throw 'File lock diagnostics require 64-bit PowerShell on Windows.'
+    }
+    Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace ProfileLocks {
+    public sealed class Entry {
+        public int ProcessId { get; private set; }
+        public string ProcessName { get; private set; }
+        public long ProcessStartTime { get; private set; }
+        public long HandleValue { get; private set; }
+        public string HandleHex { get { return "0x" + HandleValue.ToString("X"); } }
+        public string Path { get; private set; }
+        public uint GrantedAccess { get; private set; }
+        private Entry() {}
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct App {
+            public int Pid;
+            // FILETIME is aligned on a DWORD, not an Int64.
+            public System.Runtime.InteropServices.ComTypes.FILETIME Start;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst=256)] public string Name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst=64)] public string Service;
+            public uint Type, Status, Session, Restartable;
+        }
+        [DllImport("rstrtmgr.dll", CharSet=CharSet.Unicode)]
+        static extern int RmStartSession(out uint session, int flags, StringBuilder key);
+        [DllImport("rstrtmgr.dll", CharSet=CharSet.Unicode)]
+        static extern int RmRegisterResources(uint session, uint files, string[] paths,
+            uint apps, IntPtr processes, uint services, IntPtr names);
+        [DllImport("rstrtmgr.dll")]
+        static extern int RmGetList(uint session, out uint needed, ref uint count,
+            [Out] App[] apps, ref uint reasons);
+        [DllImport("rstrtmgr.dll")]
+        static extern int RmEndSession(uint session);
+
+        // Restart Manager accepts individual files, never directory paths.
+        static Dictionary<int,long> Owners(string path) {
+            uint session;
+            int rc = RmStartSession(out session, 0, new StringBuilder(33));
+            if (rc != 0) throw new Win32Exception(rc);
+            try {
+                rc = RmRegisterResources(session, 1, new string[] {path}, 0, IntPtr.Zero, 0, IntPtr.Zero);
+                if (rc != 0) throw new Win32Exception(rc);
+                uint count = 0, needed, reasons = 0;
+                App[] apps = null;
+                for (int i = 0; i < 5; i++) {
+                    rc = RmGetList(session, out needed, ref count, apps, ref reasons);
+                    if (rc == 234) { apps = new App[needed]; count = needed; continue; }
+                    if (rc != 0) throw new Win32Exception(rc);
+                    var owners = new Dictionary<int,long>();
+                    for (int j = 0; j < count; j++) {
+                        var t = apps[j].Start;
+                        owners[apps[j].Pid] = ((long)t.dwHighDateTime << 32) | (uint)t.dwLowDateTime;
+                    }
+                    return owners;
+                }
+                throw new Win32Exception(rc);
+            } finally { RmEndSession(session); }
+        }
+
+        [DllImport("ntdll.dll")]
+        static extern int NtQuerySystemInformation(int kind, IntPtr data, int size, out int required);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern SafeProcessHandle OpenProcess(uint rights, bool inherit, int pid);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetProcessTimes(SafeProcessHandle process, out long start,
+            out long exit, out long kernel, out long user);
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool DuplicateHandle(SafeProcessHandle process, IntPtr value, IntPtr target,
+            out SafeFileHandle copy, uint access, bool inherit, uint options);
+        [DllImport("kernel32.dll")]
+        static extern uint GetFileType(SafeFileHandle handle);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+        static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder name, uint size, uint flags);
+
+        static long Started(SafeProcessHandle process) {
+            long start, exit, kernel, user;
+            return GetProcessTimes(process, out start, out exit, out kernel, out user) ? start : 0;
+        }
+
+        static string DiskPath(SafeFileHandle file, StringBuilder buffer) {
+            if (GetFileType(file) != 1) return null;
+            uint length = GetFinalPathNameByHandle(file, buffer, (uint)buffer.Capacity, 0);
+            if (length == 0 || length >= buffer.Capacity) return null;
+            string name = buffer.ToString();
+            if (name.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + name.Substring(8);
+            return name.StartsWith(@"\\?\", StringComparison.Ordinal) ? name.Substring(4) : name;
+        }
+
+        // Snapshot the 64-bit SYSTEM_HANDLE_INFORMATION_EX layout. Resolve the
+        // File type index from our own known handle; it varies between boots.
+        static IntPtr Snapshot(out int count) {
+            int required, size = 1024 * 1024;
+            while (size <= 256 * 1024 * 1024) {
+                IntPtr data = Marshal.AllocHGlobal(size);
+                int status = NtQuerySystemInformation(64, data, size, out required);
+                if (status == 0) {
+                    long n = Marshal.ReadInt64(data);
+                    if (n >= 0 && n <= (size - 16) / 40) { count = (int)n; return data; }
+                    Marshal.FreeHGlobal(data);
+                    throw new InvalidDataException("Unexpected system handle table layout.");
+                }
+                Marshal.FreeHGlobal(data);
+                if (status != unchecked((int)0xC0000004))
+                    throw new InvalidOperationException("Handle query failed: NTSTATUS 0x" + status.ToString("X8"));
+                size = Math.Max(size * 2, required);
+            }
+            throw new InvalidDataException("System handle table exceeds 256 MiB.");
+        }
+
+        // Enumerate disk handles without retaining duplicates beyond inspection.
+        public static List<Entry> Find(string path, bool directory, bool recurse) {
+            var results = new List<Entry>();
+            var owners = directory ? null : Owners(path);
+            string prefix = path.TrimEnd('\\') + "\\";
+            var buffer = new StringBuilder(32768);
+            var watch = Stopwatch.StartNew();
+            using (var probe = File.OpenRead(typeof(object).Assembly.Location))
+            using (var self = Process.GetCurrentProcess()) {
+                long probeValue = probe.SafeFileHandle.DangerousGetHandle().ToInt64();
+                int count, current = self.Id, last = -1;
+                long start = 0;
+                SafeProcessHandle process = null;
+                IntPtr data = Snapshot(out count);
+                try {
+                    int fileType = -1;
+                    for (int i = 16; i < 16 + count * 40; i += 40) {
+                        if (Marshal.ReadInt64(data, i + 8) == current && Marshal.ReadInt64(data, i + 16) == probeValue) {
+                            fileType = Marshal.ReadInt16(data, i + 30);
+                            break;
+                        }
+                    }
+                    if (fileType < 0) throw new InvalidDataException("Cannot identify file handles.");
+                    for (int i = 16; i < 16 + count * 40; i += 40) {
+                        if (Marshal.ReadInt16(data, i + 30) != fileType) continue;
+                        int pid = Marshal.ReadInt32(data, i + 8);
+                        long value = Marshal.ReadInt64(data, i + 16);
+                        if (pid <= 4 || (pid == current && value == probeValue)) continue;
+                        // If Restart Manager has no candidates, fall back to an exact-path scan.
+                        long expected = 0;
+                        if (owners != null && owners.Count != 0 && !owners.TryGetValue(pid, out expected)) continue;
+                        if (watch.ElapsedMilliseconds > 10000) throw new TimeoutException("File handle scan timed out.");
+                        if (pid != last) {
+                            last = pid;
+                            if (process != null) process.Dispose();
+                            process = OpenProcess(0x1040, false, pid); // query limited information + duplicate
+                            start = process.IsInvalid ? 0 : Started(process);
+                        }
+                        if (start == 0 || (expected != 0 && expected != start)) continue;
+                        SafeFileHandle copy;
+                        if (!DuplicateHandle(process, new IntPtr(value), GetCurrentProcess(), out copy, 0, false, 2)) continue;
+                        using (copy) {
+                            string name = DiskPath(copy, buffer);
+                            if (name == null || !(name.Equals(path, StringComparison.Ordinal) ||
+                                (directory && recurse && name.StartsWith(prefix, StringComparison.Ordinal)))) continue;
+                            try {
+                                using (var p = Process.GetProcessById(pid)) {
+                                    results.Add(new Entry { ProcessId = pid, ProcessName = p.ProcessName,
+                                        ProcessStartTime = start, HandleValue = value, Path = name,
+                                        GrantedAccess = (uint)Marshal.ReadInt32(data, i + 24) });
+                                }
+                            } catch (ArgumentException) { } // Process exited during enumeration.
+                        }
+                    }
+                } finally {
+                    if (process != null) process.Dispose();
+                    Marshal.FreeHGlobal(data);
+                }
+            }
+            return results;
+        }
+
+        // Revalidate after confirmation on the same process handle. Windows
+        // has no atomic compare-and-close: a handle reuse race still exists.
+        public void Close() {
+            using (var self = Process.GetCurrentProcess())
+            using (var owner = Process.GetProcessById(ProcessId)) {
+                if (ProcessId <= 4 || ProcessId == self.Id || owner.SessionId == 0 || owner.SessionId != self.SessionId)
+                    throw new InvalidOperationException("Refusing current, system or other-session process.");
+            }
+            using (var process = OpenProcess(0x1040, false, ProcessId)) {
+                if (process.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (Started(process) != ProcessStartTime) throw new InvalidOperationException("Process identity changed.");
+                var value = new IntPtr(HandleValue);
+                SafeFileHandle copy;
+                if (!DuplicateHandle(process, value, GetCurrentProcess(), out copy, 0, false, 2))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                using (copy) {
+                    if (DiskPath(copy, new StringBuilder(32768)) != Path)
+                        throw new InvalidOperationException("Handle no longer matches the selected path.");
+                    SafeFileHandle unused;
+                    // DUPLICATE_CLOSE_SOURCE can take effect even on error. Never retry.
+                    if (!DuplicateHandle(process, value, IntPtr.Zero, out unused, 0, false, 1))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Source may already be closed. Do not retry.");
+                }
+            }
+        }
+    }
+}
+'@
+}
+
+function Get-FileLockHandle {
+    <#
+.SYNOPSIS
+    Lists accessible disk handles for a literal file or directory, optionally including descendants.
+.DESCRIPTION
+    Best effort on 64-bit Windows. Exact path spelling matters; aliases and inaccessible processes
+    may be missed. An open handle does not prove that it blocks a rename.
+.EXAMPLE
+    Get-FileLockHandle -LiteralPath 'D:\media' -Recurse
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position=0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('FullName','LiteralPath')][string[]]$Path,
+        [switch]$Recurse
+    )
+    begin { Initialize-FileLockNative }
+    process {
+        foreach ($target in $Path) {
+            try {
+                $item = Get-Item -LiteralPath $target -Force -ErrorAction Stop
+                if ($item -isnot [IO.FileSystemInfo]) { throw "Expected a filesystem path: $target" }
+                [ProfileLocks.Entry]::Find($item.FullName, $item.PSIsContainer, $Recurse.IsPresent)
+            }
+            catch { Write-Error -ErrorRecord $_ }
+        }
+    }
+}
+
+function Get-FileLockProcess {
+    <#
+.SYNOPSIS
+    Lists each process with a matching file or directory handle once per requested path.
+.EXAMPLE
+    Get-FileLockProcess 'D:\media' -Recurse
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position=0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('FullName','LiteralPath')][string[]]$Path,
+        [switch]$Recurse
+    )
+    process {
+        foreach ($target in $Path) {
+            Get-FileLockHandle -Path $target -Recurse:$Recurse |
+                Sort-Object ProcessId, ProcessStartTime -Unique |
+                Select-Object ProcessId, ProcessName, ProcessStartTime, @{n='Path';e={$target}}
+        }
+    }
+}
+
+function Close-FileLockHandle {
+    <#
+.SYNOPSIS
+    Forcibly closes one selected handle returned by Get-FileLockHandle.
+.DESCRIPTION
+    Can corrupt data or crash the owner. Re-query immediately before use. Even after
+    validation, a process may reuse the handle. Never retry automatically, even on error.
+    CloseRequested does not prove the file is unlocked.
+.EXAMPLE
+    $selectedHandle | Close-FileLockHandle -WhatIf
+#>
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact='High')]
+    param([Parameter(Mandatory, ValueFromPipeline)]$InputObject)
+    process {
+        if ($InputObject -isnot [ProfileLocks.Entry]) { throw 'Select a live result from Get-FileLockHandle.' }
+        $target = '{0} PID={1} Handle={2} Path={3}' -f $InputObject.ProcessName, $InputObject.ProcessId, $InputObject.HandleHex, $InputObject.Path
+        if ($PSCmdlet.ShouldProcess($target, 'Forcibly close handle (risk of data loss)')) {
+            $InputObject.Close()
+            [pscustomobject]@{ ProcessId=$InputObject.ProcessId; HandleHex=$InputObject.HandleHex; Path=$InputObject.Path; Status='CloseRequested' }
+        }
+    }
+}
+
 function Invoke-MediaBatch {
     <#
 .SYNOPSIS
