@@ -418,6 +418,37 @@ Describe 'Invoke-AiUpgrade managed packages' {
         }
     }
 
+    It 'upgrades vibe through uv from the registered entry, only when vibe is installed' {
+        $configAst = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left.Extent.Text -eq '$_AiToolsInternal'
+        }, $true)
+        $realConfig = & ([scriptblock]::Create($configAst.Extent.Text + '; $_AiToolsInternal'))
+        $_AiToolsInternal.UpgradeCommands = @($realConfig.UpgradeCommands | Where-Object { $_.Label -eq 'vibe' })
+        $_AiToolsInternal.UpgradeCommands.Count | Should -Be 1
+
+        $script:uvArgs = $null
+        $script:available = @('npm', 'uv')
+        Mock Get-Command { if ($Name -in $script:available) { [pscustomobject]@{ Name = $Name } } }
+        function vibe { 'vibe 1.2.3' }
+        function uv {
+            param([Parameter(ValueFromRemainingArguments = $true)][object[]]$ArgumentList)
+            # A function gets the argument array as one item; native uv gets them separately.
+            $script:uvArgs = @($ArgumentList | ForEach-Object { $_ })
+        }
+
+        Invoke-AiUpgrade
+        $script:uvArgs | Should -BeNullOrEmpty
+
+        $script:available += 'vibe'
+        Invoke-AiUpgrade
+        $script:uvArgs | Should -Be @('tool', 'upgrade', 'mistral-vibe')
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
+            $Object -eq '>>> vibe [vibe 1.2.3]: uv tool upgrade mistral-vibe'
+        }
+    }
+
     It 'rejects -UserScope without -Winget' {
         { Invoke-AiUpgrade -UserScope } | Should -Throw '*Cannot specify -UserScope without -Winget*'
     }

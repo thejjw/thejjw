@@ -8,6 +8,9 @@ BeforeAll {
 
     # Install-AiTools always installs the Paseo CLI; Describes mock this stub.
     function Install-PaseoCli {}
+    # Every run also sets up the Mistral Vibe CLI.
+    function Install-VibeCli {}
+    function Install-VibeDesktop {}
     function Install-AbAv1 {}
     function Install-ClaudeCode {}
     function Install-OpenCodeSettings {}
@@ -329,6 +332,7 @@ Describe 'Install-AiTools npm packages' {
         Mock Install-GrokSettings {}
         Mock Install-GrokCli {}
         Mock Install-AbAv1 {}
+        Mock Install-VibeDesktop {}
         Mock npm {
             param($ArgumentList)
             $callArgs = @($ArgumentList)
@@ -687,7 +691,22 @@ Describe 'Install-AiTools npm packages' {
         Should -Invoke Write-Warning -ParameterFilter { $Message -eq 'Failed to install @opencode/cli with npm exit code 8.' }
     }
 
-    It 'installs ab-av1 automatically only for extended setup: <Extended>' -ForEach @(
+    It 'sets up the Vibe CLI on a standard run and survives its failure' {
+        Mock Install-VibeCli { throw 'vibe boom' }
+        Mock Install-PaseoCli {}
+        $script:inventoryResponses.Enqueue([pscustomobject]@{
+            ExitCode = 0
+            Json = New-NpmInventoryJson $_AiToolsInternal.NpmPackages
+        })
+
+        Install-AiTools -Auto
+
+        Should -Invoke Install-VibeCli -Times 1 -Exactly
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*vibe boom*' }
+        Should -Invoke Install-PaseoCli -Times 1 -Exactly
+    }
+
+    It 'installs ab-av1 and Vibe Desktop automatically only for extended setup: <Extended>' -ForEach @(
         @{ Extended = $false; Calls = 0 }
         @{ Extended = $true; Calls = 1 }
     ) {
@@ -699,11 +718,13 @@ Describe 'Install-AiTools npm packages' {
         Install-AiTools -Auto -ExtendedSetup:$Extended
 
         Should -Invoke Install-AbAv1 -Times $Calls -Exactly
+        Should -Invoke Install-VibeDesktop -Times $Calls -Exactly
     }
 
-    It 'lets Customize omit ab-av1 while continuing extended setup' {
+    It 'lets Customize omit ab-av1 and vibe-desktop while continuing extended setup' {
         $script:pruneResponses = [System.Collections.Queue]::new()
         $script:pruneResponses.Enqueue('ab-av1')
+        $script:pruneResponses.Enqueue('vibe-desktop')
         $script:pruneResponses.Enqueue('')
         Mock Read-Host { return $script:pruneResponses.Dequeue() }
         Mock Install-PaseoCli {}
@@ -715,9 +736,10 @@ Describe 'Install-AiTools npm packages' {
         Install-AiTools -Auto -ExtendedSetup -Customize
 
         Should -Invoke Install-AbAv1 -Times 0 -Exactly
+        Should -Invoke Install-VibeDesktop -Times 0 -Exactly
         Should -Invoke Install-PaseoCli -Times 1 -Exactly
         Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter {
-            "$Object" -like '*ab-av1*was not found in any install list*'
+            "$Object" -like '*was not found in any install list*'
         }
     }
 

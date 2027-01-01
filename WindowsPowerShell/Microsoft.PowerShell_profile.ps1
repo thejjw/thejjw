@@ -541,7 +541,9 @@ $_AiToolsInternal = @{
         @{ Label = 'codex';    Cmd = 'codex';    Args = @('update'); VersionArgs = @('--version') },
         @{ Label = 'opencode'; Cmd = 'opencode'; Args = @('upgrade') },
         @{ Label = 'grok';     Cmd = 'grok';     Args = @('update') },
-        @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') }
+        @{ Label = 'rea';      Cmd = 'rea';      Args = @('update') },
+        # 'vibe update' is interactive and only prints this command on Windows.
+        @{ Label = 'vibe';     Cmd = 'uv';       Args = @('tool', 'upgrade', 'mistral-vibe'); Probe = 'vibe'; VersionArgs = @('--version') }
     )
 
     # npm packages that aiu updates only when already installed, wrapped in hook
@@ -569,6 +571,17 @@ $_AiToolsInternal = @{
         AppProductCode        = 'ca8eee31-e786-591a-8405-a3710823b93a'
         # Fallback match on the entry's DisplayName (NSIS: "Paseo <version>").
         AppDisplayNamePattern = '^Paseo(\s+v?\d[\w.+-]*)?$'
+    }
+
+    # Mistral Vibe Desktop. The documented download link rejects non-browser
+    # clients, and winget has no package yet (microsoft/winget-pkgs#492339), so
+    # use the app's own electron-updater feed, which publishes a SHA-512.
+    VibeDesktop            = @{
+        FeedRoot           = 'https://storage.googleapis.com/mistralai-ci-desktop-app'
+        SignerPattern      = '(^|,\s*)O=Mistral AI SAS(,|$)'
+        # Apps & Features entry: DisplayName "Vibe" or "Vibe <version>".
+        DisplayNamePattern = '^Vibe(\s+v?\d[\w.+-]*)?$'
+        Publisher          = 'Mistral AI'
     }
 }
 
@@ -12328,6 +12341,55 @@ function Install-GrokSettings {
     Write-Host "grok: config setup complete" -ForegroundColor Green
 }
 
+function Install-VibeSettings {
+    <#
+.SYNOPSIS
+    Disables Mistral Vibe CLI telemetry in the user config.toml.
+.DESCRIPTION
+    Sets enable_telemetry = false in ~/.vibe/config.toml (or under VIBE_HOME),
+    keeping all other settings. Project configs and agent profiles cannot turn
+    telemetry back on. After a successful update, creates a sentinel so later
+    calls skip configuration.
+.PARAMETER Force
+    Bypass the sentinel check and reapply the setting.
+.NOTES
+    Settings reference: https://docs.mistral.ai/vibe/code/cli/configuration-reference
+
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
+    [CmdletBinding()]
+    param(
+        [switch]$Force
+    )
+
+    $vibeDir = if ($env:VIBE_HOME) { $env:VIBE_HOME } else { Join-Path $HOME '.vibe' }
+    $sentinel = Join-Path $vibeDir '.config_setup_done'
+    if ((Test-Path -LiteralPath $sentinel) -and -not $Force) {
+        Write-Host "vibe: config setup already done -- skipping"
+        return
+    }
+
+    $null = New-Item -ItemType Directory -Path $vibeDir -Force -ErrorAction Stop
+    $configToml = Join-Path $vibeDir 'config.toml'
+    # Explicit UTF-8: bare Get-Content on 5.1 decodes the BOMless TOML as ANSI.
+    $content = if (Test-Path -LiteralPath $configToml) { [IO.File]::ReadAllText($configToml, [Text.Encoding]::UTF8) } else { '' }
+    $newline = if ($content -match "`r`n") { "`r`n" } else { "`n" }
+
+    # Only a key above the first table header is top-level; drop it there, then
+    # write the setting on the first line, which is always top-level.
+    $inTable = $false
+    $kept = @(foreach ($line in ($content -split "`r?`n")) {
+        if ($line -match '^\s*\[') { $inTable = $true }
+        if ($inTable -or $line -notmatch '^\s*(["'']?)enable_telemetry\1\s*=') { $line }
+    })
+    $text = (@('enable_telemetry = false') + $kept) -join $newline
+    [IO.File]::WriteAllText($configToml, ($text.TrimEnd() + $newline), [Text.UTF8Encoding]::new($false))
+
+    $null = New-Item -ItemType File -Path $sentinel -Force -ErrorAction Stop
+    Write-Host "vibe: telemetry disabled in $configToml" -ForegroundColor Green
+}
+
 function Install-OpenCodeSettings {
     <#
 .SYNOPSIS
@@ -20053,6 +20115,130 @@ function Install-GrokCli {
     }
 }
 
+function Install-VibeCli {
+    <#
+.SYNOPSIS
+    Installs the Mistral Vibe CLI with uv when it is missing and disables its telemetry.
+.DESCRIPTION
+    Uses 'uv tool install', Mistral's documented Windows method; the winget
+    package lags far behind PyPI. uv's tool bin directory is added to the user
+    PATH. Install-VibeSettings then runs for new and existing installs. Updates
+    go through 'uv tool upgrade' (registered in $_AiToolsInternal.UpgradeCommands
+    for aiu). Sign in with 'vibe --setup' afterwards.
+.EXAMPLE
+    PS C:\> Install-VibeCli
+.NOTES
+    Install reference: https://docs.mistral.ai/vibe/code/cli
+
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
+    [CmdletBinding()]
+    param()
+
+    if (-not (Get-Command vibe -ErrorAction SilentlyContinue)) {
+        if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+            Write-Warning 'uv not found; skipping the Mistral Vibe CLI. Install uv (winget install astral-sh.uv), then run Install-VibeCli again.'
+            return
+        }
+
+        Write-Host "vibe CLI not found; installing via 'uv tool install mistral-vibe'..." -ForegroundColor Yellow
+        # uv reports progress on stderr, which can terminate a 5.1 caller using Stop.
+        $global:LASTEXITCODE = -1
+        & { $ErrorActionPreference = 'Continue'; & uv tool install --python 3.14 mistral-vibe }
+        if ($global:LASTEXITCODE -ne 0) {
+            Write-Warning "Failed to install mistral-vibe (uv exit code $global:LASTEXITCODE)."
+            return
+        }
+
+        $global:LASTEXITCODE = -1
+        $binLines = @(& { $ErrorActionPreference = 'Continue'; & uv tool dir --bin 2>$null })
+        $binDir = "$($binLines[0])".Trim()
+        if ($global:LASTEXITCODE -eq 0 -and $binDir) {
+            $null = Add-UserPathEntry -Path $binDir
+        }
+        else {
+            Write-Warning "Could not determine uv's tool directory; run 'uv tool update-shell' if vibe is not found."
+        }
+    }
+
+    Install-VibeSettings
+}
+
+function Install-VibeDesktop {
+    <#
+.SYNOPSIS
+    Installs the Mistral Vibe desktop app for the current user when it is missing.
+.DESCRIPTION
+    Downloads the current installer (about 280 MB) named by Mistral's desktop
+    update feed, checks its SHA-512 and Authenticode signer, and runs it
+    silently. Throws when a check or the installer fails. Existing installs are
+    left alone; the app updates itself. The Vibe CLI is separate
+    (Install-VibeCli), and its telemetry setting is not applied to the app.
+.EXAMPLE
+    PS C:\> Install-VibeDesktop
+.NOTES
+    Product page: https://docs.mistral.ai/getting-started#install-vibe-desktop
+
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
+    [CmdletBinding()]
+    param()
+
+    $config = $_AiToolsInternal.VibeDesktop
+    $installed = foreach ($root in @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+    )) {
+        Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } |
+            Where-Object {
+                $_.PSObject.Properties['DisplayName'] -and $_.PSObject.Properties['Publisher'] -and
+                "$($_.DisplayName)" -match $config.DisplayNamePattern -and $_.Publisher -eq $config.Publisher
+            }
+    }
+    if ($installed) {
+        Write-Host 'Vibe Desktop is already installed.' -ForegroundColor Green
+        return
+    }
+
+    # Older Windows PowerShell hosts may otherwise negotiate only TLS 1.0.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $feed = [string](Invoke-RestMethod -Uri "$($config.FeedRoot)/latest.yml" -ErrorAction Stop)
+    # Accept only a plain versioned file name, never a path or another URL.
+    $file = [regex]::Match($feed, '(?m)^path:\s*(vibe-\d+(?:\.\d+)+-setup\.exe)\s*$').Groups[1].Value
+    $sha512 = [regex]::Match($feed, '(?m)^sha512:\s*([A-Za-z0-9+/]{86}==)\s*$').Groups[1].Value
+    if (-not $file -or -not $sha512) { throw 'Unexpected Vibe Desktop update feed format.' }
+
+    $staging = Join-Path ([IO.Path]::GetTempPath()) ('vibe-desktop-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $null = New-Item -ItemType Directory -Path $staging -ErrorAction Stop
+        $installer = Join-Path $staging $file
+        Write-Host "Downloading Vibe Desktop ($file, about 280 MB)..." -ForegroundColor Cyan
+        $null = Save-WebFile -Uri "$($config.FeedRoot)/$file" -OutFile $installer -Quiet -ErrorAction Stop
+
+        # The feed stores the hash as Base64; Get-FileHash returns hex.
+        $expected = [BitConverter]::ToString([Convert]::FromBase64String($sha512)) -replace '-'
+        if ((Get-FileHash -LiteralPath $installer -Algorithm SHA512 -ErrorAction Stop).Hash -ne $expected) {
+            throw "SHA-512 mismatch for $file."
+        }
+        $signature = Get-AuthenticodeSignature -LiteralPath $installer
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch $config.SignerPattern) {
+            throw "$file is not validly signed by Mistral AI (status: $($signature.Status))."
+        }
+
+        # NSIS per-user installer: /S is silent and needs no elevation.
+        $process = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru -ErrorAction Stop
+        if ($process.ExitCode -ne 0) { throw "The Vibe Desktop installer exited with code $($process.ExitCode)." }
+        Write-Host 'Vibe Desktop installed.' -ForegroundColor Green
+    }
+    finally {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-PaseoCliJson {
     <#
 .SYNOPSIS
@@ -20811,7 +20997,7 @@ function Install-AiTools {
 .PARAMETER Customize
     When supplied, offer an interactive pruning pass before the confirmation prompt where
     individual package ids can be removed one by one from the pending install lists
-    (PowerShell modules, winget packages, npm globals, ab-av1). Removed ids are skipped by the
+    (PowerShell modules, winget packages, npm globals, ab-av1, vibe-desktop). Removed ids are skipped by the
     checks and installs alike.
     Composes with -Auto: the pruning prompts still run; only the final Y/N
     confirmation is skipped.
@@ -20819,7 +21005,8 @@ function Install-AiTools {
 .PARAMETER ExtendedSetup
     When supplied, also installs the extended (non-minimal) package set: heavier tools such as
     FFmpeg, ImageMagick, security scanners, database CLIs, and similar large-scope packages.
-    Also installs or updates ab-av1 from GitHub for the current user (Customize id: ab-av1).
+    Also installs or updates ab-av1 from GitHub for the current user (Customize id: ab-av1),
+    and installs the Mistral Vibe desktop app if missing (Customize id: vibe-desktop).
 
 .PARAMETER Sdk
     When supplied, also installs language SDK runtimes.
@@ -20864,7 +21051,7 @@ function Install-AiTools {
 
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
     [CmdletBinding()]
     param(
@@ -20907,6 +21094,7 @@ function Install-AiTools {
     $powerShellModules = @($_AiToolsInternal.PowerShellModules)
     $wingetPackages = $_AiToolsInternal.WingetPackages
     $installAbAv1 = [bool]$ExtendedSetup
+    $installVibeDesktop = [bool]$ExtendedSetup
     if ($ExtendedSetup) {
         $wingetPackages += $_AiToolsInternal.ExtendedWingetPackages
     }
@@ -20984,11 +21172,13 @@ function Install-AiTools {
     Write-Host " - codex (Codex CLI)"
     Write-Host " - omp (oh-my-pi CLI)"
     Write-Host " - opencode (opencode CLI)"
+    Write-Host " - vibe (Mistral Vibe CLI via uv)"
     if ($MoreAi) {
         Write-Host " - kimi (Kimi Code CLI)"
         Write-Host " - grok (Grok CLI)"
         Write-Host " - herdr-app (Herdr desktop app)"
     }
+    if ($installVibeDesktop) { Write-Host " - vibe-desktop (Mistral Vibe desktop app, about 280 MB)" }
     Write-Host " - paseo (Paseo CLI daemon via npm, started at sign-in; skipped when the Paseo desktop app is installed)"
 
     if ($REA) {
@@ -21029,12 +21219,17 @@ function Install-AiTools {
                 $installAbAv1 = $false
                 Write-Host "Removed '$entry' from command-line tools." -ForegroundColor Yellow
             }
+            elseif ($installVibeDesktop -and $entry -ieq 'vibe-desktop') {
+                $installVibeDesktop = $false
+                Write-Host "Removed '$entry' from desktop apps." -ForegroundColor Yellow
+            }
             else {
                 Write-Host "Package id '$entry' was not found in any install list." -ForegroundColor Red
             }
         }
         Write-Host "Pending lists now: PowerShell modules $($powerShellModules.Count), winget $($wingetPackages.Count), npm $($npmPackages.Count)." -ForegroundColor Cyan
         if ($installAbAv1) { Write-Host 'Pending command-line tool: ab-av1.' -ForegroundColor Cyan }
+        if ($installVibeDesktop) { Write-Host 'Pending desktop app: vibe-desktop.' -ForegroundColor Cyan }
     }
 
     if (-not $Auto) {
@@ -21425,6 +21620,7 @@ function Install-AiTools {
         Write-Host " - codex (Codex CLI)"
         Write-Host " - omp (oh-my-pi CLI)"
         Write-Host " - opencode (opencode CLI)"
+        Write-Host " - vibe (Mistral Vibe CLI via uv)"
         if ($MoreAi) {
             Write-Host " - kimi (Kimi Code CLI)"
             Write-Host " - grok (Grok CLI)"
@@ -21514,6 +21710,14 @@ try { irm '__URL__' | iex } catch {
             }
         }
 
+        # Installs the Mistral Vibe CLI if missing and turns its telemetry off.
+        try {
+            Install-VibeCli
+        }
+        catch {
+            Write-Warning "Mistral Vibe CLI setup failed: $($_.Exception.Message)"
+        }
+
         # Configure optional npm tools, then install and configure Grok separately.
         if ($MoreAi) {
             if ($dshInstalled -and $npmPackages -contains '@deepseek-ai/dsh') {
@@ -21529,6 +21733,16 @@ try { irm '__URL__' | iex } catch {
         # own an updater that upstream may change (background update on next launch).
         if ($MoreAi) {
             Install-HerdrApp
+        }
+
+        if ($installVibeDesktop) {
+            Write-InstallStage 'Vibe Desktop'
+            try {
+                Install-VibeDesktop
+            }
+            catch {
+                Write-Warning "Vibe Desktop installation failed: $($_.Exception.Message)"
+            }
         }
 
         # Paseo defaults to the npm CLI daemon; Install-PaseoCli skips (with a
@@ -22161,7 +22375,7 @@ function Invoke-AiUpgrade {
     Updates all AI CLI tools in one shot.
 .DESCRIPTION
     Runs the native update/upgrade command for each available CLI registered in
-    $_AiToolsInternal.UpgradeCommands (agy, Claude, Codex, OpenCode, Grok, and REA),
+    $_AiToolsInternal.UpgradeCommands (agy, Claude, Codex, OpenCode, Grok, REA, and Vibe),
     checks and updates configured PowerShell modules (e.g. Pester) from PSGallery,
     and updates every npm-installed managed package -- from
     $_AiToolsInternal.NpmPackages and MoreAiNpmPackages -- through one global
@@ -22189,7 +22403,7 @@ function Invoke-AiUpgrade {
     aiu -Winget -UserScope
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
     [CmdletBinding()]
     param(
