@@ -827,6 +827,11 @@ $_CopilotInternal = @{
 $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Resolves Windows Update COM API result codes to human-readable labels.
     function ResolveWUResultCode {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([int]$Code)
         switch ($Code) {
             0 { 'NotStarted (0)' }
@@ -841,6 +846,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Resolves Windows Update HResult codes to human-readable error descriptions.
     function ResolveWUHResult {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([int]$H)
         $hex = '0x{0:X8}' -f $H
         $known = @{
@@ -858,6 +868,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Render a TimeSpan as a compact human-readable string.
     function FormatDuration {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([TimeSpan]$Value)
         if ($Value.TotalDays -ge 1)  { return ('{0:N1} d ({1:N0} h)' -f $Value.TotalDays,  $Value.TotalHours) }
         if ($Value.TotalHours -ge 1) { return ('{0:N1} h ({1:N0} m)'  -f $Value.TotalHours, $Value.TotalMinutes) }
@@ -866,6 +881,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Print a section banner.
     function WriteSection {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([string]$Title)
         Write-Host ''
         Write-Host ('== {0} ==' -f $Title) -ForegroundColor Cyan
@@ -873,18 +893,33 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Print the local start time for a usage-query command.
     function WriteUsageTimestamp {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([string]$CommandName)
         Write-Host ('[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz'), $CommandName) -ForegroundColor DarkGray
     }
 
     # Convert epoch milliseconds to a local DateTime.
     function FromEpochMs {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([long]$Value)
         return [DateTimeOffset]::FromUnixTimeMilliseconds($Value).LocalDateTime
     }
 
     # Format a token count as a compact human-readable string.
     function FormatTokens {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([double]$Value)
         if ($Value -le 0) { return '0' }
         if ($Value -ge 1e9) { return ('{0}B' -f (FormatInvariant ($Value / 1e9) 'N2')) }
@@ -895,6 +930,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Format a cost value as a compact decimal, stripping trailing zeros.
     function FormatPrice {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([double]$Value)
         $s = (FormatInvariant $Value 'N6').TrimEnd('0')
         if ($s.EndsWith('.')) { $s = $s.Substring(0, $s.Length - 1) }
@@ -903,6 +943,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Compute total/avg/peak for a numeric series aligned to xTime.
     function GetSeriesStats {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([object[]]$XTime, [object[]]$Series)
         if (-not $Series -or $Series.Count -eq 0) {
             return [pscustomobject]@{ Total = 0; Avg = 0; Peak = 0; PeakHour = $null }
@@ -920,6 +965,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Detect spikes: indexes where value > SpikeRatio * avg.
     function GetSpikes {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([object[]]$XTime, [object[]]$Series, [double]$Avg, [double]$SpikeRatio = 3.0)
         $out = @()
         if (-not $Series -or $Avg -le 0) { return $out }
@@ -936,6 +986,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Z.AI's quota endpoint wraps payload under .data; pull that out.
     function UnwrapZaiData {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([object]$Response)
         if ($null -eq $Response) { return $null }
 
@@ -956,6 +1011,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Invariant-culture number formatting so tables never render comma decimals
     # on hosts with a localized default culture.
     function FormatInvariant([double]$Value, [string]$Format) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         return $Value.ToString($Format, [Globalization.CultureInfo]::InvariantCulture)
     }
 
@@ -963,6 +1023,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # DateTime objects, epoch seconds or milliseconds, or ISO-8601 strings.
     # Parsing is invariant-culture so an offset is never silently dropped.
     function ConvertToResetTime([object]$Value) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         if ($null -eq $Value) { return $null }
         if ($Value -is [DateTimeOffset]) { return $Value.ToLocalTime() }
         if ($Value -is [DateTime]) { return ([DateTimeOffset]$Value).ToLocalTime() }
@@ -983,6 +1048,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Human label for a Z.AI quota window from its (unit, number) pair.
     # unit codes observed: 3=hours, 5=months, 6=weeks.
     function GetZaiWindowLabel {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([int]$Unit, [int]$Number)
         switch ($Unit) {
             3 { return ('{0}h' -f $Number) }
@@ -993,8 +1063,20 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     }
 
     # Big-endian readers for OpenType tables (all multi-byte fields are BE).
-    function _U16 { param([byte[]]$d, [int]$o) return ([int]$d[$o] -shl 8) -bor $d[$o + 1] }
+    function _U16 {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
+        param([byte[]]$d, [int]$o) return ([int]$d[$o] -shl 8) -bor $d[$o + 1]
+    }
     function _U32 {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([byte[]]$d, [int]$o)
         return ([long]([uint32]$d[$o] -shl 24) -bor ([uint32]$d[$o + 1] -shl 16) -bor ([uint32]$d[$o + 2] -shl 8) -bor $d[$o + 3])
     }
@@ -1002,6 +1084,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Read typographic family/subfamily from a font byte[]. Handles single fonts
     # and .ttc/.otc collections (reports the first face). Returns $null on failure.
     function _ReadFontNames {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([byte[]]$b)
         if ($b.Length -lt 16) { return $null }
         $base = 0
@@ -1045,6 +1132,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # every entry with its size and, for font files (.ttf/.otf/.ttc/.otc), the
     # registered family/subfamily read from the OpenType 'name' table.
     function ShowFontArchive {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param($Path, $Include, $NoNames)
 
         if ([string]::IsNullOrWhiteSpace($Path)) { Write-Error 'ShowFontArchive: -Path is required.'; return }
@@ -1116,6 +1208,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Extracts selected files from a 7z archive with Windows' inbox tar.exe.
     # Throws a terminating error when the environment or archive is unsupported.
     function Expand7ZipArchive {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)][string]$Path,
             [Parameter(Mandatory = $true)][string]$DestinationPath,
@@ -1174,6 +1271,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Resolve only the tools needed for this operation before making changes.
     function ResolveSshClientTools($Names) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $tools = @{}
         foreach ($name in $Names) {
             $folder = if ($name -eq 'fsutil') { 'System32' } else { 'System32\OpenSSH' }
@@ -1186,6 +1288,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Windows PowerShell 5.1 drops empty native arguments, including ssh-keygen -P "".
     function InvokeSshTool([string]$File, [string[]]$Arguments, [string]$InputText, [switch]$Interactive) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $proc = [Diagnostics.Process]::new()
         $si = $proc.StartInfo
         $si.FileName = $File
@@ -1222,6 +1329,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Capture exact text without normalizing line endings or silently replacing invalid bytes.
     function ReadSshText($Path) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         if (![IO.File]::Exists($Path)) { return '' }
         $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($Path))
         if ($text.Contains([char]0) -or ($text.Length -and $text[0] -eq [char]0xfeff)) {
@@ -1232,6 +1344,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # DACL auto-inherit flags (AI/AR) are inheritance provenance, not effective permissions.
     function GetSshNormalizedSddl($Sddl) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         if (!$Sddl) { return $Sddl }
         $dacl = $Sddl.IndexOf('D:')
         if ($dacl -lt 0) { return $Sddl }
@@ -1247,6 +1364,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Return a SHA256 digest of canonical metadata and directives to detect manual edits.
     function GetSshTextDigest([string]$Text) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $sha = [Security.Cryptography.SHA256]::Create()
         try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '') }
         finally { $sha.Dispose() }
@@ -1254,6 +1376,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Restrict paths to ordinary items, including when a broken link exists.
     function AssertSshPath($Path) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         # Windows PowerShell 5.1 Get-Item cannot see dangling links; GetAttributes does not follow them.
         try { $attributes = [IO.File]::GetAttributes($Path) }
         catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
@@ -1264,6 +1391,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Query the installed client instead of hardcoding version-dependent defaults.
     function GetSshDefaults($Tools) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $output = InvokeSshTool $Tools.ssh @('-T','-G','-F','none','check.invalid')
         foreach ($line in $output -split '\r?\n') {
             if ($line -match '^identityfile (.+)$') {
@@ -1276,6 +1408,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Keep user patterns case-sensitive. A literal '*' covers the entire dimension.
     function GetSshPatterns([string[]]$Values, [switch]$UserPattern) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $pattern = if ($UserPattern) { '\A[A-Za-z0-9._@*?-]+\z' } else { '\A[A-Za-z0-9._:*?-]+\z' }
         if (!$Values.Count) { throw 'At least one SSH pattern is required.' }
         $unique = @()
@@ -1289,6 +1426,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # A checksum covers the whole body, including filters and explicit default paths.
     function ConvertToSshIdentityBlock($Rule, $NL, [switch]$Defer, $Fallbacks) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $body = @(
             "# Name: $($Rule.Name)"
             "# KeyId: $($Rule.KeyId)"
@@ -1316,11 +1458,21 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Re-rendered blocks use one line ending. Mixed-EOL files must not be rewritten for that alone.
     function TestSshConfigChanged($Candidate, $Snapshot) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         !$Candidate.Replace("`r`n","`n").Equals($Snapshot.Replace("`r`n","`n"),[StringComparison]::Ordinal)
     }
 
     # Parse only the two generated grammars. Offsets refer to the unmodified original text.
     function ReadSshIdentityConfig($Root, $Text) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $lines = [regex]::Matches($Text, '(?m)^[^\r\n]+(?=\r?$)')
         $seen = @{}
         $owned = @{}
@@ -1442,6 +1594,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Inventory reads metadata only unless verification or OpenSSH resolution is explicitly requested.
     function GetSshInventory($Root, $Options) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $ErrorActionPreference='Stop'
         $config=Join-Path $Root 'config'
         if ($Options.Effective) {
@@ -1479,6 +1636,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Only generated files in the SSH directory may be reused or removed.
     function AssertSshCopy($Root, $KeyId, $Tools, [switch]$Deleting) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         if ($KeyId -cnotmatch '\A[A-F0-9]{64}\z') { throw 'Invalid SSH key ID.' }
         $path = Join-Path $Root "import-$KeyId.pem"
         AssertSshPath $path
@@ -1500,6 +1662,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Create with a private ACL before writing any secret bytes. Never overwrite an existing file.
     function InstallSshIdentityFile($Source, $Root, $KeyId, $Tools) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $path = Join-Path $Root "import-$KeyId.pem"
         $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
         $acl = [Security.AccessControl.FileSecurity]::new()
@@ -1521,6 +1688,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Derive the fingerprint from the actual private key, never an adjacent .pub file.
     function GetSshKeyDetails($Path, $Tools, $Interactive) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $keygen = $Tools['ssh-keygen']
         if ($Interactive) {
             if ([Console]::IsInputRedirected -or ![Environment]::UserInteractive) { throw 'Use an interactive terminal for passphrase entry.' }
@@ -1537,6 +1709,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Replace only the original snapshot. Callers distinguish pre-commit cleanup from post-commit errors.
     function WriteSshIdentityConfig($Context, $Candidate) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $file = $Context.Config
         $tmp = Join-Path $Context.Root ([guid]::NewGuid().ToString('N'))
         if ((ReadSshIdentityConfig $Context.Root $Candidate).Unsafe) { throw 'Invalid managed SSH block or dependent manual directives.' }
@@ -1614,6 +1791,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Exact set containment and universal coverage only, never infer relationships between globs.
     function TestSshIdentityCoverage($Outer, $Inner) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         foreach ($field in 'HostName','UserName') {
             if ($Outer.$field -contains '*') { continue }
             foreach ($pattern in $Inner.$field) {
@@ -1625,6 +1807,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Apply replacements back to front so offsets and all unrelated bytes remain intact.
     function UpdateSshBlocks($Context, $Replacements) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $candidate = $Context.Text
         foreach ($r in $Context.State.Rules | Sort-Object Offset -Descending) {
             if ($Replacements.ContainsKey($r.Offset)) {
@@ -1642,6 +1829,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Keep adjacent managed keys ahead of their defaults. Never cross a manual directive
     # or rewrite a legacy rule. Scoped fallbacks repeat the original Match exactly.
     function FormatSshIdentityOrder($Context, $Text) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $state=ReadSshIdentityConfig $Context.Root $Text
         if ($state.Unsafe) { throw 'Invalid managed SSH configuration.' }
         $rules=$state.Rules
@@ -1673,6 +1865,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Collect the snapshot and reject ambiguous ownership before ShouldProcess or any write.
     function NewSshChange($Root, $Action, $Options) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $ErrorActionPreference='Stop'
         $needs=@('ssh')
         if ($Action -eq 'Import') { $needs+='ssh-keygen' }
@@ -1779,17 +1976,32 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # A global rule matches every original host and remote user.
     function TestSshGlobalRule($Rule) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $Rule.HostName -contains '*' -and $Rule.UserName -contains '*'
     }
 
     # Ignore whitespace and full-line comments for adjacency without dropping their text.
     function TestSshRuleGap($Text, $Rule, $Right) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $end=$Rule.Offset+$Rule.Length
         $Text.Substring($end,$Right-$end) -notmatch '(?m)^[ \t]*[^# \t\r\n]'
     }
 
     # Consolidate at the same gap where a new rule would be inserted.
     function MergeSshImport($Context, $Details, $Defaults) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $rules=$Context.State.Rules
         $nl=$Context.NL
         $key=$Context.KeyId
@@ -1856,6 +2068,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Resolve cryptographic duplicates only after the private key has passed validation.
     function ImportSshCopy($Context) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $ErrorActionPreference='Stop'
         $root=$Context.Root
         $tools=$Context.Tools
@@ -1922,6 +2139,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Refuse deletion if even a literal unmanaged reference or an include might rely on this file.
     function AssertSshDeletion($Context, $Candidate) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $key=$Context.KeyId
         $system=ReadSshText (Join-Path $env:ProgramData 'ssh\ssh_config')
         if ($Context.Custom -or $system -cne $Context.System -or ($Candidate+"`n"+$system) -match [regex]::Escape("import-$key.pem")) {
@@ -1932,6 +2154,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Commit configuration first; a failed final unlink leaves a recoverable orphan.
     function EditSshRules($Context) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $ErrorActionPreference='Stop'
         $replace=@{}
         $options=$Context.Options
@@ -1970,6 +2197,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Removes a temporary SSH identity directory created by NewTemporarySshIdentity.
     function RemoveTemporarySshIdentity {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([Parameter(Mandatory = $true)]$Identity)
 
         $directory = [string]$Identity.Directory
@@ -1985,6 +2217,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Creates a temporary SSH identity protected for the current user.
     function NewTemporarySshIdentity {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([Parameter(Mandatory = $true)][string]$KeyFile)
 
         $source = Get-Item -LiteralPath (Resolve-Path -LiteralPath $KeyFile -ErrorAction Stop).Path -Force
@@ -2052,6 +2289,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Returns the normalized text plus flags describing what was removed, so the
     # caller can keep a backup when user comments would otherwise be lost.
     function GetJsoncText {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([string]$Text)
 
         if ([string]::IsNullOrEmpty($Text)) {
@@ -2146,6 +2388,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Returns the rule collection element of the given type (for example 'Exe'),
     # or $null when the document does not define one.
     function GetAppLockerRuleCollection {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)][xml]$Document,
             [Parameter(Mandatory = $true)][string]$Type
@@ -2165,6 +2412,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Returns the rule elements (FilePathRule, FilePublisherRule, FileHashRule)
     # defined in an AppLocker rule collection.
     function GetAppLockerRules {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)]$Collection
         )
@@ -2177,6 +2429,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Returns the path condition of an AppLocker FilePathRule, or $null when the
     # rule does not use a path condition.
     function GetAppLockerRulePath {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)]$Rule
         )
@@ -2188,6 +2445,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
 
     # Builds a FilePathRule element inside the given AppLocker policy document.
     function NewAppLockerFilePathRule {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)][xml]$Document,
             [Parameter(Mandatory = $true)][string]$Name,
@@ -2217,6 +2479,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # document. Used for the packaged-apps baseline that keeps Store apps
     # runnable while executable rules are enforced.
     function NewAppLockerFilePublisherRule {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)][xml]$Document,
             [Parameter(Mandatory = $true)][string]$Name,
@@ -2253,6 +2520,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Builds a rule collection element of the given type inside the given
     # AppLocker policy document.
     function NewAppLockerRuleCollection {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)][xml]$Document,
             [Parameter(Mandatory = $true)][string]$Type,
@@ -2271,6 +2543,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # algorithm belongs in the Type attribute and the Data attribute holds
     # only the hex value.
     function ConvertToAppLockerHashValue {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)][string]$Hash
         )
@@ -2285,6 +2562,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # Get-AppLockerFileInformation reports), not the flat file hash from
     # Get-FileHash; the flat hash never matches.
     function NewAppLockerFileHashRule {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)][xml]$Document,
             [Parameter(Mandatory = $true)][string]$Name,
@@ -2320,6 +2602,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # The returned object carries the mode that produced the rule plus the
     # fields that identify what the rule matches.
     function GetAppLockerRuleInfo {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)]$Rule
         )
@@ -2376,6 +2663,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # that has since been removed from the local policy can still be in the
     # snapshot. Those rules carry the managed marker, so they are left out.
     function GetAppLockerDomainRules {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)]$Rules,
             [string[]] $LocalRuleIds = @(),
@@ -2393,6 +2685,11 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     # rules. Folder rules (paths ending in a wildcard) are not filename blocks
     # and are left out.
     function GetAppLockerBlockReport {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [Parameter(Mandatory = $true)]$Rules,
             [string] $ManagedMarker = '',
@@ -2448,6 +2745,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         The deserialized JSON object to read from.
     .PARAMETER Name
         The property name to look up.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
     #>
         [CmdletBinding()]
         param(
@@ -2472,6 +2772,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         reports, never to make a trust decision.
     .PARAMETER Token
         The encoded JWT.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
     #>
         [CmdletBinding()]
         param([string]$Token)
@@ -2501,6 +2804,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
         functions use, for example '5 Hour Credits' or '7 Day Credits'.
     .PARAMETER Seconds
         The window length in seconds.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
     #>
         [CmdletBinding()]
         param([object]$Seconds)
@@ -2535,6 +2841,9 @@ $_ProfileHelpers = New-Module -AsCustomObject -ScriptBlock {
     .PARAMETER Strict
         Keeps the default certificate validation, so an untrusted certificate
         fails the request instead of being accepted.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
     #>
         [CmdletBinding()]
         param(
@@ -2595,6 +2904,9 @@ public class AiUsageTls {
         validation callback that was in place before the session was created.
     .PARAMETER Session
         The session object returned by NewAiUsageHttpSession.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
     #>
         [CmdletBinding()]
         param([object]$Session)
@@ -2607,6 +2919,11 @@ public class AiUsageTls {
 
     # Build display rows and ordered warnings. Qwen thresholds measure remaining quota.
     function GetAiUsageSummary {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param($Windows, $LowPercent, $CriticalPercent, $ResetWarnHours,
             [ValidateSet('Used', 'Remaining')][string]$ThresholdBasis)
 
@@ -2659,6 +2976,11 @@ public class AiUsageTls {
     }
 
     function ConvertToAiUsagePercent([object]$Value, [switch]$AllowFraction) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         if ($null -eq $Value) { return $null }
         $parsed = 0.0
         if (-not [double]::TryParse(
@@ -2676,6 +2998,11 @@ public class AiUsageTls {
     }
 
     function ConvertToAiUsageEpoch([object]$Value) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         if ($null -eq $Value) { return $null }
         $parsed = 0.0
         if (-not [double]::TryParse(
@@ -2714,6 +3041,9 @@ public class AiUsageTls {
         The deserialized body of a /backend-api/wham/usage response.
     .EXAMPLE
         ConvertFromCodexUsagePayload -Payload $response
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
     #>
         [CmdletBinding()]
         param(
@@ -2816,6 +3146,9 @@ public class AiUsageTls {
         The deserialized body of an /api/oauth/usage response.
     .EXAMPLE
         ConvertFromClaudeUsagePayload -Payload $response
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
     #>
         [CmdletBinding()]
         param(
@@ -2824,6 +3157,11 @@ public class AiUsageTls {
         )
 
         function ConvertTo-ResetTime([object]$Value) {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-10
+        #>
             if ($null -eq $Value) { return $null }
             if ($Value -is [DateTimeOffset]) { return $Value }
             if ($Value -is [datetime]) { return [DateTimeOffset]::new($Value) }
@@ -2931,6 +3269,9 @@ public class AiUsageTls {
         The window list follows the oh-my-pi implementation (packages/ai/src/usage/
         alibaba-token-plan.ts); the console reports only the buckets a given plan
         uses, so a plan without a five-hour or seven-day window is normal.
+
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
     #>
         [CmdletBinding()]
         param(
@@ -3046,6 +3387,9 @@ public class AiUsageTls {
 
     .PARAMETER Names
         The environment variable names to capture.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
     #>
         param([Parameter(Mandatory)][string[]]$Names)
 
@@ -3067,6 +3411,9 @@ public class AiUsageTls {
 
     .PARAMETER Saved
         The hashtable produced by SaveProcessEnvVars.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
     #>
         param([Parameter(Mandatory)][System.Collections.IDictionary]$Saved)
 
@@ -3099,8 +3446,8 @@ public class AiUsageTls {
     # Returns: example.com
 
     .NOTES
-    Author: jjw(@thejjw)
-    Last Edit: Aug 2025
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
     #>
         [CmdletBinding()]
         [OutputType([string])]
@@ -3137,8 +3484,8 @@ public class AiUsageTls {
     $certutilPath = GetCertutilPath
 
     .NOTES
-    Author: jjw(@thejjw)
-    Last Edit: Aug 2025
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
     #>
         [CmdletBinding()]
         [OutputType([string])]
@@ -3260,6 +3607,9 @@ function Invoke-WebRequest2 {
 .DESCRIPTION
     Wraps Invoke-WebRequest and adds an Accept-Encoding header that prefers gzip
     over deflate unless the caller already supplied Accept-Encoding.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-10
 #>
     [CmdletBinding()]
     param(
@@ -3310,6 +3660,11 @@ function Invoke-WebRequest2 {
 
 # Decode Base64 because gh api can unescape control characters in raw JSON output.
 function Save-GitHubApiFile {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Repository, [string]$Endpoint, [string]$Destination)
 
     $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue
@@ -3344,6 +3699,9 @@ function Get-GitHubFile {
     -Fresh bypasses the raw content cache. -Chunked uses Save-WebFile for large files.
     -PassThru with -OutFile reports the source and available HTTP headers.
     -TimeoutSec applies to the primary download. gh manages its own network timeouts.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
     #>
     [CmdletBinding(DefaultParameterSetName='Repository')]
     param(
@@ -3594,6 +3952,9 @@ function Get-ISOWeek {
     33
 .OUTPUTS
     System.Int32. A week number from 1 through 53.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-08
 #>
     param(
         [datetime]$Date = (Get-Date)
@@ -4130,6 +4491,11 @@ function Get-NewPassword {
 
     # Inner functions capture $rng and $randomBytes from the outer scope
     function Get-SecureIndex([int]$maxExclusive) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         # Reject draws from the incomplete top bucket so every index is equally likely.
         $range = [uint64]4294967296
         $limit = $range - ($range % $maxExclusive)
@@ -4141,6 +4507,11 @@ function Get-NewPassword {
     }
 
     function Get-RandomChar([string]$set) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         return $set[(Get-SecureIndex $set.Length)]
     }
 
@@ -4504,6 +4875,9 @@ function Save-Download {
         # Download Microsoft Edge
         $download = Invoke-WebRequest2 -Uri "https://go.microsoft.com/fwlink/?linkid=2109047&Channel=Stable&language=en&consent=1"
         $download | Save-Download 
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param (
@@ -4614,6 +4988,9 @@ Import-SshIdentity .\work.pem -HostName '*.example.com' -UserName alice,bob
 Import-SshIdentity .\work.pem -AllowCustomConfig
 .EXAMPLE
 Import-SshIdentity .\work.pem -WhatIf
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -4645,6 +5022,9 @@ commands or DNS lookups. It does not test remote login or enumerate agent keys.
 Get-SshIdentity -Verify
 .EXAMPLE
 Get-SshIdentity -Effective -HostName server1 -UserName alice
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(DefaultParameterSetName='Inventory')]
     param(
@@ -4674,6 +5054,9 @@ included files may run commands during validation.
 Set-SshIdentity -Name work -HostName server1 -UserName alice
 .EXAMPLE
 Set-SshIdentity -Name work -NewName office
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess,DefaultParameterSetName='ByName')]
     param(
@@ -4709,6 +5092,9 @@ It never bypasses key deletion checks.
 Get-SshIdentity -Name work | Remove-SshIdentity -WhatIf
 .EXAMPLE
 Remove-SshIdentity -Name office -DeleteKey -WhatIf
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess,ConfirmImpact='High',DefaultParameterSetName='ByName')]
     param(
@@ -4770,7 +5156,7 @@ function Send-SshKey {
 
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2025-06-17
+    Last Edit: 2025-06
 
     To make this function persist, add it to your $PROFILE:
         notepad $PROFILE
@@ -4880,8 +5266,8 @@ any file Install-SshInboundKey writes back.
 PS C:\> Assert-ValidUtf8File -LiteralPath 'C:\ProgramData\ssh\sshd_config'
 Throws when the file is not valid UTF-8 and has no UTF-8/16 BOM.
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-11
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding()]
     param(
@@ -4911,8 +5297,8 @@ Nested group membership is not resolved. Throws when enumeration fails
 PS C:\> Test-LocalAdminMember -UserSid 'S-1-5-21-1111-2222-3333-1001'
 Returns $true when that SID is a direct local Administrators member.
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-11
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -4954,8 +5340,8 @@ was the problem.
 PS C:\> Test-SshServerConfig
 Runs the audit and returns the per-check report.
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-11
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding()]
     [OutputType([pscustomobject[]])]
@@ -5302,8 +5688,8 @@ Installs a key, ensures sshd, allows only LAN + Tailscale sources, disables pass
 PS C:\> Install-SshInboundKey -PublicKeyText 'ssh-ed25519 AAAA...' -AllowPasswordAuth
 Installs a key while explicitly keeping password auth enabled.
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-11
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = 'Text')]
     param(
@@ -5930,8 +6316,8 @@ Lists local public keys and the hosts configured to use them.
 PS C:\> (Get-SshPublicKey | Where-Object { $_.File -eq 'id_rsa_p202611.pub' }).PublicKeyText
 Prints one key's full text for pasting into a remote Install-SshInboundKey call.
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-11
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding()]
     [OutputType([pscustomobject[]])]
@@ -6021,8 +6407,8 @@ membership cannot be determined, both files are listed with Effective = $null.
 PS C:\> Get-SshAuthorizedKey
 Lists keys allowed into this machine as the current user.
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-11
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding()]
     [OutputType([pscustomobject[]])]
@@ -6215,6 +6601,11 @@ function Get-WingetPackageExeDirectory {
 
 # Reading the reparse target alone does not prove Windows allows traversal.
 function Test-WingetJunctionTraversal {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Path)
 
     try {
@@ -6798,6 +7189,9 @@ function Invoke-ImageConversion {
     Forward encoder. The cjxl mode uses ImageMagick only for static WebP.
 .OUTPUTS
     A status object with the source path, byte counts and any error message.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -6966,6 +7360,9 @@ function Convert-JpgToJxl {
     Convert-JpgToJxl -Path D:\Photos -IncludeWebP -Log
 .EXAMPLE
     Convert-JpgToJxl -ThrottleLimit 1 -WhatIf
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -6999,6 +7396,9 @@ function Convert-JpgToJxlCjxl {
     Convert-JpgToJxlCjxl -Path '\\server\share\Photos' -IncludeWebP -Log
 .EXAMPLE
     Convert-JpgToJxlCjxl -ThrottleLimit 1 -WhatIf
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -7015,6 +7415,11 @@ function Convert-JpgToJxlCjxl {
 
 # Shared discovery, scheduling and reporting for both JPEG XL entry points.
 function Invoke-JxlBatchConversion {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)]
@@ -7028,6 +7433,11 @@ function Invoke-JxlBatchConversion {
     )
 
     function Format-ImageSize([long]$Bytes) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         if ([math]::Abs($Bytes) -ge 1GB) { return '{0:N2} GB' -f ($Bytes / 1GB) }
         if ([math]::Abs($Bytes) -ge 1MB) { return '{0:N2} MB' -f ($Bytes / 1MB) }
         if ([math]::Abs($Bytes) -ge 1KB) { return '{0:N2} KB' -f ($Bytes / 1KB) }
@@ -7036,6 +7446,11 @@ function Invoke-JxlBatchConversion {
 
     # Only the parent writes the log, even when several jobs finish together.
     function Write-ConversionMessage([string]$Message, [switch]$Warning) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $line = '[{0:HH:mm:ss}] [{1:hh\:mm\:ss}] {2}' -f (Get-Date), $timer.Elapsed, $Message
         if ($writer) { $writer.WriteLine($line) }
         if ($Warning) { Write-Warning $line } else { Write-Host $line }
@@ -7202,6 +7617,11 @@ function Convert-JxlToJpg {
 
 # Shared AV1 batch helpers. Keep discovery and bitrate rules in sync with bin/av1_transcode.sh.
 function Get-Av1Candidates {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Path)
 
     $extensions = '.mp4', '.m4v', '.mkv', '.mov', '.mpg', '.mpeg', '.avi', '.wmv', '.webm', '.ts',
@@ -7215,6 +7635,11 @@ function Get-Av1Candidates {
 }
 
 function Start-Av1Process {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory)
 
     # .NET Framework has no ArgumentList. Double backslashes before a closing
@@ -7254,6 +7679,11 @@ function Start-Av1Process {
 }
 
 function Stop-Av1Process {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param($Job)
 
     $process = $Job.Process
@@ -7286,6 +7716,11 @@ function Stop-Av1Process {
 }
 
 function Wait-Av1Process {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param($Job)
 
     try {
@@ -7304,6 +7739,11 @@ function Wait-Av1Process {
 }
 
 function Invoke-Av1Process {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory)
 
     $job = $null
@@ -7315,6 +7755,11 @@ function Invoke-Av1Process {
 }
 
 function Assert-Av1Tools {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([switch]$Auto, [switch]$Filter)
 
     $tools = @{ ffmpeg = '-version'; ffprobe = '-version' }
@@ -7342,6 +7787,11 @@ function Assert-Av1Tools {
 }
 
 function Get-Av1Media {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Path)
 
     # ffprobe omits unavailable fields rather than returning JSON null.
@@ -7384,6 +7834,11 @@ function Get-Av1Media {
 }
 
 function Test-Av1Media {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param($Source, $Output, [switch]$Remux)
 
     if (-not $Source -or -not $Output -or $Output.VideoCount -lt 1) { return $false }
@@ -7398,6 +7853,11 @@ function Test-Av1Media {
 }
 
 function New-Av1Workspace {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     $root = [IO.Path]::GetTempPath()
     if ($root.StartsWith('\\') -or [IO.DriveInfo]::new($root).DriveType -eq 'Network') {
         throw "AV1 encoding requires a local TEMP directory: $root"
@@ -7406,6 +7866,11 @@ function New-Av1Workspace {
 }
 
 function Invoke-Av1Remux {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Path, $Source, [string]$Workspace, [string]$LogPath)
 
     $file = [IO.Path]::Combine($Workspace, 'remux.mkv')
@@ -7424,6 +7889,11 @@ function Invoke-Av1Remux {
 }
 
 function Assert-Av1Source {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([IO.FileInfo]$Source)
 
     $current = [IO.FileInfo]::new($Source.FullName)
@@ -7433,6 +7903,11 @@ function Assert-Av1Source {
 }
 
 function Publish-Av1Output {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([IO.FileInfo]$Source, [string]$TempFile, [string]$Destination, [switch]$DeleteOriginal)
 
     Assert-Av1Source $Source
@@ -7473,6 +7948,11 @@ function Publish-Av1Output {
 }
 
 function Write-Av1Log {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Message, [string]$LogPath, [datetime]$StartTime)
 
     $now = Get-Date
@@ -7484,6 +7964,11 @@ function Write-Av1Log {
 }
 
 function Write-Av1Summary {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param(
         [int]$Candidates, [int]$Planned, [int]$Converted, [int]$Failed,
         [long]$OriginalBytes, [long]$OutputBytes, [datetime]$StartTime, [string]$LogPath
@@ -7497,6 +7982,11 @@ function Write-Av1Summary {
 }
 
 function Get-Av1Target {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param($Media, [long]$Bytes, [string]$Quality = 'Normal')
 
     $percent = if ($Media.Codec -in 'hevc', 'h265') { 80 } else { 70 }
@@ -7516,6 +8006,11 @@ function Get-Av1Target {
 }
 
 function Get-Av1Crf {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param($Media)
 
     if ($Media.Width -le 0 -or $Media.Height -le 0 -or $Media.Fps -le 0 -or $Media.BitRate -le 0) { return 30 }
@@ -7528,6 +8023,11 @@ function Get-Av1Crf {
 }
 
 function Get-Av1Decision {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([ValidateSet('None', 'DeleteOriginal', 'DeleteSafe', 'DeleteAlways')][string]$Mode, $Score)
 
     # Only called for verified, strictly smaller encodes.
@@ -7541,6 +8041,11 @@ function Get-Av1Decision {
 }
 
 function Get-Av1Destination {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([string]$Source, [string]$Timestamp, [string]$Average)
 
     $base = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Source), [IO.Path]::GetFileNameWithoutExtension($Source))
@@ -7557,6 +8062,11 @@ function Get-Av1Destination {
 }
 
 function Get-Av1Vmaf {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param(
         [string]$Distorted, [string]$Reference, [double]$Duration, [hashtable]$Log,
         [string]$Mode, [int]$Subsample, [int]$Jobs, [int]$Partitions, [int]$Samples,
@@ -7639,6 +8149,11 @@ function Get-Av1Vmaf {
 }
 
 function Invoke-Av1Encode {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param($Item, [string]$Workspace, [hashtable]$Log, [switch]$Filter, [switch]$TryCrfFirst)
 
     $common = @('-hide_banner', '-nostdin', '-n', '-xerror', '-loglevel', 'warning', '-stats', '-stats_period', '180')
@@ -7731,6 +8246,9 @@ function Convert-VideoToAv1 {
     Convert-VideoToAv1 -Quality 2GB -DryRun
 .NOTES
     Requires ffprobe, FFmpeg with libsvtav1 and libvmaf, and local TEMP space.
+
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = 'None')]
     param(
@@ -7876,6 +8394,9 @@ function Convert-VideoToAv1AbAv1 {
 .NOTES
     Requires ab-av1, ffprobe, FFmpeg with libsvtav1, libopus and libvmaf,
     and a local TEMP directory with room for the encode and possible remux.
+
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -7901,6 +8422,11 @@ function Convert-VideoToAv1AbAv1 {
     $direct = $repaired = $crfFailed = $otherFailed = $discarded = $planned = $index = 0
     $originalBytes = $outputBytes = 0L
     function Write-BatchStats([string]$Label) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         Write-Av1Log @log -Message "${Label}: Direct OK: $direct | Remux OK: $repaired | CRF failed: $crfFailed | Other failed: $otherFailed | Discarded: $discarded"
     }
 
@@ -7993,6 +8519,11 @@ function Convert-VideoToAv1AbAv1 {
 
 # Compile once, on first use. The diagnostic job receives this same definition.
 function Initialize-FileLockNative {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
     if ('ProfileLocks.Entry' -as [type]) { return }
     if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess) {
         throw 'File lock diagnostics require 64-bit PowerShell on Windows.'
@@ -8256,6 +8787,11 @@ namespace ProfileLocks {
 # Own the process directly. A blocked native call cannot be cancelled by
 # Stop-Job, and removing a forcibly terminated remoting job can itself hang.
 function Start-FileLockWorker([scriptblock]$ScriptBlock, [object[]]$ArgumentList) {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
     $bootstrap = {
         $ErrorActionPreference = 'Stop'
         $ProgressPreference = 'SilentlyContinue'
@@ -8300,6 +8836,11 @@ function Start-FileLockWorker([scriptblock]$ScriptBlock, [object[]]$ArgumentList
 
 # Return only completed results. A timed-out query never attempts closure.
 function Receive-FileLockWorker($Scan, [int]$TimeoutMs) {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
     if (-not $Scan.Process.WaitForExit($TimeoutMs)) { throw [TimeoutException]'File handle scan timed out.' }
     if ($Scan.Process.ExitCode) { throw $Scan.Errors.GetAwaiter().GetResult() }
     $text = $Scan.Output.GetAwaiter().GetResult()
@@ -8311,6 +8852,11 @@ function Receive-FileLockWorker($Scan, [int]$TimeoutMs) {
 
 # Use the original process handle, never a PID read from a job's output.
 function Stop-FileLockWorker([Diagnostics.Process]$Worker) {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
     try { if (-not $Worker.HasExited) { $Worker.Kill() } }
     catch [InvalidOperationException] { } # Already exited.
     catch [ComponentModel.Win32Exception] { Write-Warning "Could not stop lock scan: $_" }
@@ -8327,6 +8873,9 @@ function Get-FileLockHandle {
     process, stopped after 20 seconds. An open handle does not prove that it blocks a rename.
 .EXAMPLE
     Get-FileLockHandle -LiteralPath 'D:\media' -Recurse
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
 #>
     [CmdletBinding()]
     param(
@@ -8368,6 +8917,9 @@ function Get-FileLockProcess {
     Lists each process with a matching file or directory handle once per requested path.
 .EXAMPLE
     Get-FileLockProcess 'D:\media' -Recurse
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
 #>
     [CmdletBinding()]
     param(
@@ -8395,6 +8947,9 @@ function Close-FileLockHandle {
     CloseRequested does not prove the file is unlocked.
 .EXAMPLE
     $selectedHandle | Close-FileLockHandle -WhatIf
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
 #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact='High')]
     param([Parameter(Mandatory, ValueFromPipeline)]$InputObject)
@@ -8434,6 +8989,9 @@ function Invoke-MediaBatch {
     Check the logs for individual file failures.
 .EXAMPLE
     mediabatch
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
 #>
     [CmdletBinding()]
     param()
@@ -8721,8 +9279,8 @@ Returns $true if running as administrator, $false otherwise.
 if (Test-IsAdministrator) { Write-Host "Running as admin" }
 
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: Aug 2025
+    Author: jjw(@thejjw)
+    Last Edit: 2025-08
 #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -8747,6 +9305,9 @@ function Install-iPhoneUsbTethering {
     Retain the verified installer and extracted drivers for troubleshooting.
 .EXAMPLE
     Install-iPhoneUsbTethering -ConnectTimeoutSec 120
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -8774,6 +9335,11 @@ function Install-iPhoneUsbTethering {
     }
 
     function Invoke-iPhoneSetup([string]$Tool, [string]$Arguments) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $exe = Join-Path ([Environment]::SystemDirectory) $Tool
         $process = Start-Process $exe -ArgumentList $Arguments -NoNewWindow -Wait -PassThru
         switch ($process.ExitCode) {
@@ -8794,6 +9360,11 @@ function Install-iPhoneUsbTethering {
     }
 
     function Get-iPhoneUsbLink {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         # A previously paired phone can leave a hidden or numbered adapter behind.
         foreach ($nic in (Get-NetAdapter | Where-Object {
             $_.Status -eq 'Up' -and $_.InterfaceDescription -match '^Apple Mobile Device Ethernet( #\d+)?$'
@@ -8814,6 +9385,11 @@ function Install-iPhoneUsbTethering {
     }
 
     function Test-iPhoneUsbInternet([int]$InterfaceIndex) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         $client = [Net.Sockets.TcpClient]::new([Net.Sockets.AddressFamily]::InterNetwork)
         try {
             # Windows IP_UNICAST_IF (31) takes the interface index in network byte order.
@@ -8933,8 +9509,8 @@ Get-DeviceIdentity -AsString
 PSCustomObject (default) or String (with -AsString).
 
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: Jul 2026
+    Author: jjw(@thejjw)
+    Last Edit: 2026-07
 #>
     [CmdletBinding()]
     [OutputType([PSCustomObject], [string])]
@@ -9034,8 +9610,8 @@ Install-ServerCertificateTrust -Url https://dev.local -WhatToInstall All -Machin
 Install-ServerCertificateTrust -Url https://api.example.com -InstallMethod Certutil -WhatIfOnly
 
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: Aug 2025
+    Author: jjw(@thejjw)
+    Last Edit: 2025-08
 #>
     [CmdletBinding()]
     param(
@@ -9064,6 +9640,11 @@ Last Edit: Aug 2025
     # HashSet-based dedup by thumbprint; SslStream can return duplicate
     # chain elements depending on the server's chain configuration.
     function Get-UniqueByThumbprint {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
+    #>
         param([System.Collections.IEnumerable] $Certificates)
         $certList = @($Certificates)
         $seen = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -9073,11 +9654,21 @@ Last Edit: Aug 2025
     }
 
     function Test-SelfSignedCertificate {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
+    #>
         param([System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate)
         return ($Certificate.Subject -eq $Certificate.Issuer)
     }
 
     function Get-CertificateType {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
+    #>
         param(
             [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate,
             [bool] $IsFirstInChain = $false,
@@ -9106,6 +9697,11 @@ Last Edit: Aug 2025
     # for X509Store-based installation. Falls through to 'My' (Personal) for
     # end-entity certs that lack BasicConstraints.
     function Get-CertificateStoreName {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-05
+    #>
         param([System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate)
 
         if (Test-SelfSignedCertificate -Certificate $Certificate) { return 'Root' }
@@ -9122,6 +9718,11 @@ Last Edit: Aug 2025
     # 'CA'/'EndEntity' labels instead of 'Intermediate'/'Leaf' to align
     # with certutil's own store naming (Root, CA, My).
     function Resolve-CertificateKind {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate)
 
         $isSelfSigned = Test-SelfSignedCertificate -Certificate $Certificate
@@ -9139,6 +9740,11 @@ Last Edit: Aug 2025
     }
 
     function Save-CertificateAsFile {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param(
             [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate,
             [string] $Directory,
@@ -9172,6 +9778,11 @@ Last Edit: Aug 2025
     }
 
     function Format-CertutilArgument {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([string] $Argument)
         if ($Argument -match '\s') { return "`"$Argument`"" }
         return $Argument
@@ -9182,6 +9793,11 @@ Last Edit: Aug 2025
     # code -- certutil returns non-zero on failure but still writes to stderr
     # on partial success, so we need both streams.
     function Invoke-CertutilAddStore {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [string] $StoreName,
             [string] $CertificatePath,
@@ -9348,8 +9964,22 @@ Last Edit: Aug 2025
     # Chain is ordered leaf-first from the TLS handshake, so root is the
     # last element. Intermediates are everything between leaf and root.
     # --- Certificate selection helpers ---
-    function Get-RootCert { param($e) if ($e.Count -gt 0) { $e[-1] } }
-    function Get-Intermediates { param($e) if ($e.Count -gt 2) { $e[1..($e.Count - 2)] } else { @() } }
+    function Get-RootCert {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
+    #>
+        param($e) if ($e.Count -gt 0) { $e[-1] }
+    }
+    function Get-Intermediates {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-05
+    #>
+        param($e) if ($e.Count -gt 2) { $e[1..($e.Count - 2)] } else { @() }
+    }
 
     # --- Select certificates to work with ---
     $toInstall = switch ($WhatToInstall) {
@@ -9596,8 +10226,8 @@ Requires .NET Framework with System.Net.Security.SslStream support.
 Certificate validation is bypassed during retrieval to allow analysis of
 invalid or self-signed certificates.
 
-Author: jjw(@thejjw)
-Last Edit: Aug 2025
+    Author: jjw(@thejjw)
+    Last Edit: 2025-08
 
 .LINK
 https://docs.microsoft.com/en-us/dotnet/api/system.net.security.sslstream
@@ -9630,6 +10260,11 @@ https://docs.microsoft.com/en-us/dotnet/api/system.net.security.sslstream
     
     # --- Internal helper functions ---
     function Get-UniqueByThumbprint {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
+    #>
         param([System.Collections.IEnumerable] $Certificates)
         $certList = @($Certificates)
         $seen = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -9639,11 +10274,21 @@ https://docs.microsoft.com/en-us/dotnet/api/system.net.security.sslstream
     }
 
     function Test-SelfSignedCertificate {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
+    #>
         param([System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate)
         return ($Certificate.Subject -eq $Certificate.Issuer)
     }
 
     function Get-CertificateType {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
+    #>
         param(
             [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate,
             [bool] $IsFirstInChain = $false,
@@ -9715,8 +10360,22 @@ https://docs.microsoft.com/en-us/dotnet/api/system.net.security.sslstream
     }
 
     # --- Helper functions for certificate selection ---
-    function Get-RootCert { param($e) if ($e.Count -gt 0) { $e[-1] } }
-    function Get-Intermediates { param($e) if ($e.Count -gt 2) { $e[1..($e.Count - 2)] } else { @() } }
+    function Get-RootCert {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2025-08
+    #>
+        param($e) if ($e.Count -gt 0) { $e[-1] }
+    }
+    function Get-Intermediates {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-05
+    #>
+        param($e) if ($e.Count -gt 2) { $e[1..($e.Count - 2)] } else { @() }
+    }
 
     # --- Certificate selection and filtering ---
     $toExport = switch ($WhatToExport) {
@@ -9825,8 +10484,8 @@ Locks down the file Secret.txt so that no one has access.
 - You may need to run PowerShell as Administrator if the file is in a protected location.
 - To restore access, you must take ownership and reapply permissions manually
 
-Author: jjw(@thejjw)
-Last Edit: Sept 2025
+    Author: jjw(@thejjw)
+    Last Edit: 2025-09
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param (
@@ -9923,8 +10582,8 @@ Quality 8 for archival/high-quality use cases
 Quality 20 for balanced quality/speed
 Quality 32 for fast encoding with acceptable quality loss
 
-Author: jjw(@thejjw)
-Last Edit: Mar 2026
+    Author: jjw(@thejjw)
+    Last Edit: 2026-03
 #>
     param (
         [Parameter(Mandatory = $true)]
@@ -10039,8 +10698,8 @@ and prints verbose output.
 
 .NOTES
 Alias: nrd
-Author: jjw(@thejjw)
-Last Edit: 2026-10
+    Author: jjw(@thejjw)
+    Last Edit: 2026-10
 
 #>
     [CmdletBinding()]
@@ -10288,6 +10947,11 @@ function Invoke-LoginAudit {
     }
 
     function Get-Events($id) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-05
+    #>
         try {
             Get-WinEvent -FilterHashtable @{LogName = 'Security'; Id = $id; StartTime = $since } -ErrorAction Stop
         }
@@ -10297,6 +10961,11 @@ function Invoke-LoginAudit {
     }
 
     function Format-MdTable($rows, $columns) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         if (-not $rows) { return "_(none)_`n" }
         $sb = [System.Text.StringBuilder]::new()
         [void]$sb.AppendLine('| ' + ($columns -join ' | ') + ' |')
@@ -10589,6 +11258,11 @@ function Invoke-RebootAudit {
     }
 
     function Get-RebootEvents {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-06
+    #>
         param([int[]]$Ids)
         try {
             Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = $Ids; StartTime = $since } -ErrorAction Stop
@@ -10599,6 +11273,11 @@ function Invoke-RebootAudit {
     }
 
     function Get-EventDataMap {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([System.Diagnostics.Eventing.Reader.EventRecord]$EventRecord)
         $map = @{}
         try {
@@ -10616,6 +11295,11 @@ function Invoke-RebootAudit {
     }
 
     function Convert-BugcheckCode {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-06
+    #>
         param([object]$Value)
         if ($null -eq $Value -or [string]$Value -eq '') { return $null }
 
@@ -10644,6 +11328,11 @@ function Invoke-RebootAudit {
     }
 
     function Get-WerDetails {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([System.Diagnostics.Eventing.Reader.EventRecord]$EventRecord)
 
         $code = $null
@@ -10658,12 +11347,22 @@ function Invoke-RebootAudit {
     }
 
     function Format-SearchHint {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-06
+    #>
         param([string]$Query)
         if (-not $Query) { return $null }
         return "Search: $Query"
     }
 
     function Format-MdTable {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-06
+    #>
         param(
             [object[]]$Rows,
             [string[]]$Columns
@@ -11091,6 +11790,9 @@ function Install-AgySettings {
 
 .PARAMETER Force
     Bypass the sentinel check and reapply settings even if setup was previously completed.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -11206,6 +11908,9 @@ function Install-CodexSettings {
 
 .PARAMETER Force
     Bypass the sentinel check and reapply settings even if setup was previously completed.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -11331,6 +12036,9 @@ function Install-KimiSettings {
 .DESCRIPTION
     Disables anonymous telemetry persistently for the current user and immediately
     for the current PowerShell process.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-07
 #>
     [CmdletBinding()]
     param()
@@ -11356,6 +12064,9 @@ function Install-QwenSettings {
 .NOTES
     Settings reference (review when updating these defaults):
     https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/
+
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -11420,6 +12131,9 @@ function Install-DshSettings {
     Uses the global npm installation of DSH and its bundled YAML parser.
 .PARAMETER Force
     Reapply defaults even after a successful setup.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([switch]$Force)
@@ -11495,6 +12209,9 @@ function Install-GrokSettings {
 
 .PARAMETER Force
     Bypass the sentinel check and reapply settings even if setup was previously completed.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -11799,6 +12516,9 @@ function Install-PowerShellEditorServices {
     Agent configuration directory containing lsp.json.
 .PARAMETER InstallDirectory
     Parent directory for versioned Editor Services bundles.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -12071,6 +12791,9 @@ function Install-OmpSettings {
 .PARAMETER OmpDir
     Override the omp agent config directory (default ~/.omp/agent). The llama.cpp setup always
     targets the agent directory omp itself reports.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -12452,6 +13175,9 @@ function Sync-OmpQwenCloudPaygRoster {
 
     .EXAMPLE
         Sync-OmpQwenCloudPaygRoster -Verbose
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
     #>
     [CmdletBinding()]
     param(
@@ -12867,6 +13593,9 @@ function Set-OmpJudgeLocalLemonade {
     Set-OmpJudgeLocalLemonade -ContextWindow 65536
 .EXAMPLE
     Set-OmpJudgeLocalLemonade -UpdateScript
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -13037,6 +13766,9 @@ function Set-OmpJudgeLocalLlamaCpp {
     Set-OmpJudgeLocalLlamaCpp -Backend cpu -AutoStart
 .EXAMPLE
     Set-OmpJudgeLocalLlamaCpp -Status
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -13281,6 +14013,11 @@ function Install-ClaudezSetup {
 # Briefly warn when Z.AI's UTC+8 peak window is active.
 # Peak-hours and quota policy: https://docs.z.ai/devpack/overview
 function Show-ZaiPeakWarning {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-08
+#>
     param(
         [DateTime]$UtcNow = [DateTime]::UtcNow,
         [int]$DelaySeconds = 3
@@ -13505,6 +14242,11 @@ function claudezmd {
 # Briefly warn when DeepSeek's weekday peak windows (01:00-04:00, 06:00-10:00 UTC / 09:00-12:00, 14:00-18:00 UTC+8) are active.
 # Weekends (Beijing time) bill uniformly at off-peak rates. Pricing & peak-hours policy: https://api-docs.deepseek.com/quick_start/pricing
 function Show-DeepseekPeakWarning {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-08
+#>
     param(
         [DateTime]$UtcNow = [DateTime]::UtcNow,
         [int]$DelaySeconds = 3
@@ -13731,6 +14473,11 @@ function claudeds2d {
 }
 
 function Get-CoralBricksLaunchKey {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     # Consume only the full switch before -- so short app flags stay intact.
     param([System.Collections.Generic.List[object]]$LaunchArgs)
     $customKey = $false
@@ -13764,6 +14511,11 @@ function Get-CoralBricksLaunchKey {
 }
 
 function Invoke-CoralBricksDsh {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     # Apply a temporary provider and fresh-session default without editing DSH settings.
     param([string]$Model, [System.Collections.Generic.List[object]]$DshArgs)
 
@@ -13816,6 +14568,9 @@ function dshcb {
     Uses CORAL_SUBSCRIPTION_KEY from Set-AiApiKeysCS or prompts once with -CustomKey.
     .EXAMPLE
     dshcb -CustomKey headless "Review the changes"
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
     #>
     Invoke-CoralBricksDsh $_DshInternal.Providers.coralbricks.models[0].id $args
 }
@@ -13828,11 +14583,19 @@ function dshcba {
     Uses CORAL_SUBSCRIPTION_KEY from Set-AiApiKeysCS or prompts once with -CustomKey.
     .EXAMPLE
     dshcba -CustomKey --port 3081
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
     #>
     Invoke-CoralBricksDsh $_DshInternal.Providers.coralbricks.models[1].id $args
 }
 
 function Invoke-CoralBricksClaude {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     # Shared subscription-only launcher for Claude Code.
     param([string]$Model, [System.Collections.Generic.List[object]]$ClaudeArgs, [switch]$SkipPermissions)
 
@@ -13883,6 +14646,9 @@ function claudecb {
     enter a key for this run only. Subscriptions allow one request at a time.
 .EXAMPLE
     claudecb -CustomKey --resume
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     Invoke-CoralBricksClaude 'deepseek-v4.1-flash-value' $args
 }
@@ -13896,6 +14662,9 @@ function claudecbd {
     with -CustomKey. Subscriptions allow one request at a time.
 .EXAMPLE
     claudecbd -CustomKey "Review this repository"
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     Invoke-CoralBricksClaude 'deepseek-v4.1-flash-value' $args -SkipPermissions
 }
@@ -13909,6 +14678,9 @@ function claudecba {
     enter a key for this run only. Subscriptions allow one request at a time.
 .EXAMPLE
     claudecba -CustomKey --continue
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     Invoke-CoralBricksClaude 'deepseek-v4.1-flash-abliterated-value' $args
 }
@@ -13922,6 +14694,9 @@ function claudecbad {
     with -CustomKey. Subscriptions allow one request at a time.
 .EXAMPLE
     claudecbad -CustomKey --resume
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     Invoke-CoralBricksClaude 'deepseek-v4.1-flash-abliterated-value' $args -SkipPermissions
 }
@@ -14016,8 +14791,8 @@ Invoke-RemoteClaudeCodeBase -RemoteHost user@remote-host -ApiKey $env:ZAI_API_KE
     -Disable1M "0"
 
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-10
+    Author: jjw(@thejjw)
+    Last Edit: 2026-10
 #>
     [CmdletBinding()]
     param(
@@ -14075,6 +14850,11 @@ Last Edit: 2026-10
     # Bash has no backslash escape inside single quotes; the only way to embed a
     # literal quote is to end the quote, add an escaped quote, and reopen: 'foo'\''bar'
     function Format-BashSingleQuotedValue {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([string]$Value)
         if ($null -eq $Value) { return "''" }
         return "'" + ($Value -replace "'", "'`"'`"'") + "'"
@@ -14370,8 +15150,8 @@ Invoke-RemoteClaudeCodeZ remote-host -RemoteUser user
 Invoke-RemoteClaudeCodeZ -RemoteHost user@remote-host -ApiKey $env:ZAI_API_KEY
 
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-10
+    Author: jjw(@thejjw)
+    Last Edit: 2026-10
 #>
     [CmdletBinding()]
     param(
@@ -14743,8 +15523,8 @@ Invoke-RemoteClaudeCodeK remote-host -RemoteUser user
 Invoke-RemoteClaudeCodeK user@remote-host -KeyFile C:\Keys\remote.ppk
 
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-10
+    Author: jjw(@thejjw)
+    Last Edit: 2026-10
 #>
     [CmdletBinding()]
     param(
@@ -15345,8 +16125,8 @@ Invoke-RemoteClaudeCodeMM remote-host -RemoteUser user
 Invoke-RemoteClaudeCodeMM -RemoteHost user@remote-host -ApiKey $env:MINIMAX_CODE_API_KEY
 
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-10
+    Author: jjw(@thejjw)
+    Last Edit: 2026-10
 #>
     [CmdletBinding()]
     param(
@@ -15786,6 +16566,11 @@ function Install-AiSkills {
     }
 
     function Test-ChildPath {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-05
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$ParentPath,
@@ -15801,6 +16586,11 @@ function Install-AiSkills {
     # Reads an optional field from a hashtable or object source definition
     # without tripping Set-StrictMode on a missing key or property.
     function Get-SourceField {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [object]$Source,
@@ -15835,6 +16625,11 @@ function Install-AiSkills {
     # path segment after the colon.
     # The error message never echoes the URL.
     function Assert-SafeRepoUrl {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [AllowEmptyString()]
             [AllowNull()]
@@ -16032,6 +16827,11 @@ function Install-AiSkills {
     # cache marker and origin then agree, and a relative path keeps naming
     # the same cache even when the source directory is absent offline.
     function Resolve-RepoUrl {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [AllowEmptyString()]
             [AllowNull()]
@@ -16067,6 +16867,11 @@ function Install-AiSkills {
     # Retries transient Windows file/directory lock errors (e.g. Defender or
     # editor watchers holding a handle briefly during swap/cleanup).
     function Invoke-FileOpWithRetry {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [scriptblock]$Operation,
@@ -16108,6 +16913,11 @@ function Install-AiSkills {
     # afterwards, so they can never redirect cache operations to another repo.
     # core.symlinks=false makes every checkout write links as plain files.
     function Invoke-GitCommand {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string[]]$Arguments,
@@ -16166,6 +16976,11 @@ function Install-AiSkills {
     # remote is unreachable and throws when the remote answers but has no
     # such branch or tag.
     function Get-RemoteTipCommit {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$TargetRepoUrl,
@@ -16201,6 +17016,11 @@ function Install-AiSkills {
     # cached clone holds, plus the validated HEAD commit when known. A marker
     # without a commit still proves ownership but never serves offline.
     function Write-CacheMarker {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$RepoDir,
@@ -16218,6 +17038,11 @@ function Install-AiSkills {
 
     # A marker filename alone is insufficient authority to reset or clean.
     function Read-CacheMarker {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param([string]$RepoDir)
 
         if (-not (Test-Path -LiteralPath $RepoDir)) { return $null }
@@ -16245,6 +17070,11 @@ function Install-AiSkills {
 
     # Returns the lowercase HEAD commit SHA of a repository, or $null.
     function Get-RepoHeadCommit {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param([Parameter(Mandatory = $true)][string]$RepoDir)
 
         $head = Invoke-GitCommand -Arguments @('-C', $RepoDir, 'rev-parse', '--verify', 'HEAD')
@@ -16257,6 +17087,11 @@ function Install-AiSkills {
     # Normalizes sparse-checkout paths to sorted unique forward-slash entries.
     # Emits the entries through the pipeline; wrap calls in @() for an array.
     function Get-NormalizedSparsePaths {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [string[]]$Paths
         )
@@ -16274,6 +17109,11 @@ function Install-AiSkills {
     # Applies the desired sparse-checkout selection unless it already matches.
     # Returns $true on success.
     function Set-RepoSparsePaths {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$RepoDir,
@@ -16300,6 +17140,11 @@ function Install-AiSkills {
     # untracked, or ignored files) so it is safe to copy under its tree hash.
     # Uses only local operations. Returns $true when the tree is clean.
     function Repair-CachedWorkTree {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$RepoDir
@@ -16322,6 +17167,11 @@ function Install-AiSkills {
     # the marker must name that branch and the commit it validated, and HEAD
     # must still be that commit (an interrupted branch switch never matches).
     function Test-OfflineCacheUsable {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$RepoDir,
@@ -16348,6 +17198,11 @@ function Install-AiSkills {
     # the existing cache (with a warning). A directory lacking the ownership
     # marker is never deleted, reset, or cleaned.
     function Sync-GitSkillRepo {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$Name,
@@ -16547,6 +17402,11 @@ function Install-AiSkills {
 
     # Returns the Git tree hash for one skill directory at HEAD, or $null.
     function Get-SkillTreeHash {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$RepoDir,
@@ -16569,6 +17429,11 @@ function Install-AiSkills {
     # Reads the install receipt stored inside an installed skill directory,
     # or returns $null when it is missing or unreadable.
     function Read-SkillReceipt {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$SkillDir
@@ -16594,6 +17459,11 @@ function Install-AiSkills {
     # or any entry inside the skill tree is a symlink, junction, or other
     # reparse point. Links are detected by attribute and never followed.
     function Assert-NoLinkedSkillPath {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$SkillPath,
@@ -16628,6 +17498,11 @@ function Install-AiSkills {
     # replaced atomically with the content; an install without a tree hash
     # (e.g. -NoCache) leaves no receipt and forces the next cached run to copy.
     function Copy-SkillDirectory {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$SkillName,
@@ -16799,6 +17674,11 @@ function Install-AiSkills {
     # result: the root object or array counts as 1 (also when empty) and
     # scalars as 0.
     function Get-JsonObjectDepth {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [AllowNull()]
             [object]$Value
@@ -16826,6 +17706,11 @@ function Install-AiSkills {
     }
 
     function Set-OpenCodeSkillPermissions {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string[]]$SkillNames
@@ -16837,6 +17722,11 @@ function Install-AiSkills {
         # the remaining keys in insertion order. A rule keyed '123' therefore
         # runs before '*' no matter where the file places it.
         function Get-JsOrderedProperties {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-12
+        #>
             param([object]$Object)
             $indices = New-Object System.Collections.Generic.List[object]
             $others = New-Object System.Collections.Generic.List[object]
@@ -16863,6 +17753,11 @@ function Install-AiSkills {
         # and silently stringifies anything deeper. Such a config is refused
         # before any backup so the file stays untouched.
         function ConvertTo-OpenCodeJson {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-12
+        #>
             param([object]$Config)
             $maxJsonDepth = 101
             $configDepth = Get-JsonObjectDepth -Value $Config
@@ -16874,6 +17769,11 @@ function Install-AiSkills {
 
         # Writes the new config text, backing up the previous file first.
         function Save-OpenCodeConfig {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-12
+        #>
             param([string]$Text)
             # Back up the previous file before rewriting. ConvertTo-Json cannot
             # round-trip JSONC comments, so the backup is kept (with a warning) when
@@ -17267,6 +18167,11 @@ function Install-AiSkills {
     # Installs a list of skills from one source into one tool root without
     # letting a single failure stop the remaining skills or tools.
     function Install-SkillList {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         param(
             [Parameter(Mandatory = $true)]
             [string]$SourceName,
@@ -17644,6 +18549,9 @@ function Set-UserEnvironmentValue {
     Environment variable name.
 .PARAMETER Value
     Environment variable value. An empty value removes the variable.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-10
 #>
     [CmdletBinding()]
     param(
@@ -17668,6 +18576,9 @@ function Add-UserPathEntry {
     PowerShell process so newly available commands can be used immediately.
 .PARAMETER Path
     Directory to add to the user PATH.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-08
 #>
     [CmdletBinding()]
     param(
@@ -18244,6 +19155,11 @@ function Exit-DeferredNoteScope {
 
 # Follow the desktop app's configuration directory precedence.
 function Get-HerdrAppHome {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     if ($env:HERDR_APP_HOME) { return $env:HERDR_APP_HOME }
     if ($env:XDG_CONFIG_HOME) { return Join-Path $env:XDG_CONFIG_HOME 'herdr-app' }
     Join-Path $HOME '.config\herdr-app'
@@ -18256,6 +19172,9 @@ function Set-HerdrKeyBindings {
     .DESCRIPTION
     Seeds a missing keymap from the installed release. Herdr preserves customized
     keymaps on upgrades, so future default shortcuts must be added manually.
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
     #>
     [CmdletBinding()]
     param()
@@ -18373,6 +19292,9 @@ function Get-GlobalNpmInventory {
 .DESCRIPTION
     Reads npm's global package inventory as JSON and preserves healthy entries
     even when npm reports an unrelated invalid or missing package.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param()
@@ -18531,6 +19453,9 @@ function Invoke-WingetPackage {
     restoring any previous compatibility layer on completion.
     Unattended adds the same silent/agreement flags without changing scope.
     Interactive and Unattended cannot be combined.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding()]
     param(
@@ -18612,6 +19537,9 @@ function Test-WingetRunnable {
     Replaces the server-stopping repair; must return $true to retry. Used by tests.
 .OUTPUTS
     [bool] $true when winget starts and exits within the timeout.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -18780,6 +19708,11 @@ function Install-ReaToolchain {
     # Merges the machine and user registry PATH entries into the current process
     # so binaries installed during this run (the JDK) resolve without a new shell.
     function Update-ProcessPath {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         $current = @($env:PATH -split ';' | Where-Object { $_ })
         $registry = @(
             [Environment]::GetEnvironmentVariable('PATH', 'Machine'),
@@ -18793,6 +19726,11 @@ function Install-ReaToolchain {
 
     # REA requires Node.js 22.19+, 24.11+ or 26+.
     function Test-NodeVersionSupported {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-10
+    #>
         param([string]$VersionText)
 
         if ($VersionText -notmatch '^v?(?<major>\d+)\.(?<minor>\d+)') { return $false }
@@ -19659,6 +20597,9 @@ function Stop-PaseoDaemonForChange {
     Stops an npm daemon for an upgrade or desktop switch without interrupting work.
 .OUTPUTS
     Boolean. False defers the change and queues the reason for the caller.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -19738,6 +20679,11 @@ function Invoke-PaseoPostUpgrade {
 }
 
 function Get-AbAv1Version {
+    <#
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
+#>
     param([Parameter(Mandatory = $true)][string]$Path)
 
     $output = & $Path --version
@@ -19760,6 +20706,9 @@ function Install-AbAv1 {
     parameter leaves both the user and session PATH unchanged.
 .OUTPUTS
     The absolute path of the installed ab-av1.exe.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -20102,12 +21051,22 @@ function Install-AiTools {
 
     # Formats the run's elapsed time as hh:mm:ss (hours are not capped at 24).
     function Format-InstallElapsed {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         $elapsed = $runClock.Elapsed
         return ('{0:00}:{1:mm\:ss}' -f [math]::Floor($elapsed.TotalHours), $elapsed)
     }
 
     # Prints a stage marker with the local time and elapsed time since the start.
     function Write-InstallStage {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([string]$Title)
         Write-Host ('[{0} | +{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), (Format-InstallElapsed), $Title) -ForegroundColor DarkCyan
     }
@@ -20251,6 +21210,11 @@ function Install-AiTools {
         # restricted via --source winget, all rows originate from the winget catalog and
         # the Source column is omitted by winget across all locales.
         function Test-WingetInstalledPackage {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-11
+        #>
             param(
                 [string[]]$Rows,
                 [string]$PackageId
@@ -20373,6 +21337,11 @@ function Install-AiTools {
 
         # Keep npm defaults grouped here so additional setup can be added later.
         function Set-NpmConfiguration {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-12
+        #>
             # On 5.1 redirected npm warnings must not abort the remaining installers.
             $ErrorActionPreference = 'Continue'
             & npm config set fund false
@@ -20650,6 +21619,11 @@ function Set-AiApiKeysCS {
 
     # Format the masked key display status
     function MaskValue($v) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-12
+    #>
         if ($v) { return "<secured, length=$($v.Length)>" }
         if ($store.Unavailable) { return '<vault unavailable; no fallback>' }
         return '<missing>'
@@ -20953,8 +21927,8 @@ ccd --model claude-opus
 Runs Claude Code with a specific model and permissions skipped.
 
 .NOTES
-Author: jjw(@thejjw)
-Last Edit: 2026-09
+    Author: jjw(@thejjw)
+    Last Edit: 2026-09
 #>
     if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
         Write-Host 'claude CLI not found.' -ForegroundColor Red
@@ -21243,12 +22217,22 @@ function Invoke-AiUpgrade {
 
     # Format cumulative hours without wrapping at 24 hours.
     function Format-UpgradeElapsed {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         $elapsed = $runClock.Elapsed
         return ('{0:00}:{1:mm\:ss}' -f [math]::Floor($elapsed.TotalHours), $elapsed)
     }
 
     # Print a local timestamp and cumulative elapsed time for each stage.
     function Write-UpgradeStage {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([string]$Title)
         Write-Host ('[{0} | +{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), (Format-UpgradeElapsed), $Title) -ForegroundColor DarkCyan
     }
@@ -21568,6 +22552,11 @@ function Invoke-AiUpgrade {
         # Returns the outdated entry for the top-level global copy of $Name, or
         # $null when npm only reported nested copies of it.
         function Select-GlobalOutdatedEntry {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-12
+        #>
             param($Entry, [string]$Name)
             foreach ($item in @($Entry)) {
                 if (-not $item) { continue }
@@ -21833,6 +22822,9 @@ function Invoke-Oppi {
     Launches Pi with the Hugging Face Oppi extension for this session only.
 .EXAMPLE
     oppi -p "Fix the failing tests"
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     & pi -e 'git:github.com/huggingface/oppi' @args
 }
@@ -22078,6 +23070,11 @@ function Get-ZaiUsage {
     $headers = @{ Authorization = $Token; Accept = 'application/json' }
 
     function Invoke-Zai-Internal {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([string]$Path)
         try {
             return Invoke-RestMethod -Uri ($base + $Path) -Headers $headers -Method GET
@@ -22796,6 +23793,9 @@ function Get-QwenUsage {
 .NOTES
     The Cookie is sensitive and session-lived. If QwenCloud rejects a stored
     session, rerun Get-QwenUsage -Setup to capture and validate a replacement.
+
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -22828,6 +23828,11 @@ function Get-QwenUsage {
     # Read the Cookie directly from the per-user Credential Locker. It is
     # deliberately not routed through GetAiApiKey or an environment variable.
     function Get-StoredCookie {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         [void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType=WindowsRuntime]
         $vault = New-Object Windows.Security.Credentials.PasswordVault
         try {
@@ -22842,6 +23847,11 @@ function Get-QwenUsage {
     # Persist an already validated Cookie in the same Credential Locker used by
     # the profile's API keys, but under a distinct resource and user name.
     function Save-StoredCookie([string]$Cookie) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         [void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType=WindowsRuntime]
         $vault = New-Object Windows.Security.Credentials.PasswordVault
         $credential = New-Object Windows.Security.Credentials.PasswordCredential(
@@ -22855,6 +23865,11 @@ function Get-QwenUsage {
     # Prompt without echoing the Cookie, then normalize and reject malformed or
     # multiline input before it can reach an HTTP header.
     function Read-NewCookie {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         Write-Host ''
         Write-Host 'QwenCloud Token Plan Cookie setup' -ForegroundColor Cyan
         Write-Host "  1. Sign in and open: $dashboardUrl"
@@ -22896,11 +23911,21 @@ function Get-QwenUsage {
     # Execute both private console requests and return only the raw quota payload
     # plus normalized limits. Cookie and secToken never leave this helper.
     function Invoke-QwenCloudUsageQuery([string]$Cookie) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         function Send-JsonRequest(
             [System.Net.Http.HttpClient]$Client,
             [System.Net.Http.HttpRequestMessage]$Request,
             [string]$Stage
         ) {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-11
+        #>
             $response = $null
             try {
                 $response = $Client.SendAsync($Request).GetAwaiter().GetResult()
@@ -22924,6 +23949,11 @@ function Get-QwenUsage {
         }
 
         function Get-CookieValue([string]$Name) {
+            <#
+        .NOTES
+            Author: jjw(@thejjw)
+            Last Edit: 2026-11
+        #>
             foreach ($segment in $Cookie.Split(';')) {
                 $separator = $segment.IndexOf('=')
                 if ($separator -lt 0 -or $segment.Substring(0, $separator).Trim() -cne $Name) { continue }
@@ -23450,6 +24480,11 @@ function Get-OpencodeGoUsage {
     # Translate the documented HTTP failures into tagged messages so the caller
     # can tell a bad key from a missing subscription from a transient fault.
     function Invoke-OpencodeGoUsageQuery([string]$Key) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         try {
             return Invoke-RestMethod -Uri 'https://opencode.ai/zen/go/v1/usage' -Headers @{ Authorization = "Bearer $Key"; Accept = 'application/json' } -Method GET -TimeoutSec $TimeoutSec -ErrorAction Stop
         } catch [System.Threading.Tasks.TaskCanceledException] {
@@ -23687,6 +24722,11 @@ function Get-CodexUsage {
     }
 
     function Invoke-CodexUsageQuery([string]$Token, [string]$Account) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         $session = $_ProfileHelpers.NewAiUsageHttpSession($TimeoutSec, $false)
         try {
             $request = New-Object System.Net.Http.HttpRequestMessage(
@@ -23738,6 +24778,11 @@ function Get-CodexUsage {
     # single-use, so the rotated pair is written back to the auth store: the
     # CLI holds the same refresh token and would be signed out otherwise.
     function Invoke-CodexTokenRefresh([string]$Token) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         $clientId = 'app_EMoamEEZ73f0CkXaXp7hrann'
         $session = $_ProfileHelpers.NewAiUsageHttpSession($TimeoutSec, $false)
         try {
@@ -23952,6 +24997,11 @@ function Get-ClaudeUsage {
     }
 
     function Invoke-ClaudeUsageQuery([string]$Token) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         $session = $_ProfileHelpers.NewAiUsageHttpSession($TimeoutSec, $false)
         try {
             $request = New-Object System.Net.Http.HttpRequestMessage(
@@ -24002,6 +25052,11 @@ function Get-ClaudeUsage {
     # signed out otherwise. The write is skipped when the store changed while
     # the refresh was in flight.
     function Invoke-ClaudeTokenRefresh([string]$Token) {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         $clientId = '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
         $session = $_ProfileHelpers.NewAiUsageHttpSession($TimeoutSec, $false)
         try {
@@ -24943,6 +25998,9 @@ function Enable-WindowsSudo {
 .NOTES
     Inline mode lets unelevated processes share console input with the elevated
     process. Enable it only on a trusted interactive workstation.
+
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding()]
     param()
@@ -25164,6 +26222,9 @@ function Invoke-Elevated {
 .NOTES
     A script block runs in a new process and does not inherit live variables or
     objects from the calling session.
+
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding()]
     param(
@@ -25250,6 +26311,9 @@ function Invoke-Unelevated {
 .NOTES
     Windows only. Not a sandbox: the child retains access to your data and secrets.
     A leading -NoProfile skips profile loading for blocks and .ps1 files.
+
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     # Avoid advanced parameter binding: even -Debug and -Verbose belong to the child.
     if ($env:OS -ne 'Windows_NT') { throw 'Invoke-Unelevated requires Windows.' }
@@ -25611,6 +26675,9 @@ function Test-AppLockerLiveEnforcement {
     Uses a temporary copy of cmd.exe in the rule's directory. Only an AppLocker
     8004 event matching this path, user, and launch interval confirms a block.
     Missing evidence or an unusable probe returns Enforced = $null.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -25689,6 +26756,9 @@ function Repair-AppLockerEnforcement {
 .DESCRIPTION
     Audit-only policies and declined operations are left unverified. Per-file
     results are retained; a failed or skipped probe cannot verify the whole batch.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -25757,6 +26827,9 @@ function Write-AppLockerEnforcementStatus {
     <#
 .SYNOPSIS
     Prints the observed enforcement verdict without diagnosing an unproven cause.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     param(
         [Parameter(Mandatory = $true)][string]$Enforcement,
@@ -25780,6 +26853,9 @@ function Enable-AppLockerServiceStartup {
     <#
 .SYNOPSIS
     Configures and verifies Automatic startup and starts Application Identity.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param()
@@ -25808,6 +26884,9 @@ function Write-AppLockerServiceStatus {
     <#
 .SYNOPSIS
     Reports Application Identity service readiness without claiming enforcement.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     param()
 
@@ -25842,6 +26921,9 @@ function Stop-AppLockerProcesses {
     <#
 .SYNOPSIS
     Stops running processes for every requested filename, returning successful PIDs.
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-11
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -26769,6 +27851,9 @@ function Invoke-SystemUpdate {
     isu -InstallWindowsUpdates
 .EXAMPLE
     isu -UserScope
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2026-12
 #>
     [CmdletBinding()]
     param(
@@ -26792,6 +27877,11 @@ function Invoke-SystemUpdate {
 
     # Match aiu's cumulative hours, including runs longer than 24 hours.
     function Format-SystemUpdateElapsed {
+        <#
+    .NOTES
+        Author: jjw(@thejjw)
+        Last Edit: 2026-11
+    #>
         param([timespan]$Elapsed)
         return ('{0:00}:{1:mm\:ss}' -f [math]::Floor($Elapsed.TotalHours), $Elapsed)
     }
@@ -26808,6 +27898,11 @@ function Invoke-SystemUpdate {
 
             # The UTC start time crosses the process boundary and includes UAC wait.
             function Write-SystemUpdateStage {
+                <#
+            .NOTES
+                Author: jjw(@thejjw)
+                Last Edit: 2026-11
+            #>
                 param([string]$Title)
                 $elapsed = [datetime]::UtcNow - $updateStartedUtc
                 $formatted = '{0:00}:{1:mm\:ss}' -f [math]::Floor($elapsed.TotalHours), $elapsed
