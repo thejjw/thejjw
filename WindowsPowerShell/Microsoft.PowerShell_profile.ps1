@@ -8000,8 +8000,10 @@ function Invoke-MediaBatch {
     Each stage can delete originals. The final stage uses DeleteSafe.
     Prints the location and a single timestamp at each boundary. When the chain completes,
     moves up one directory and appends .cvt to the processed folder name once.
-    On a sharing violation, lists possible holders with PowerToys File Locksmith
-    if available and retries the rename after waits of 1, 2 and 3 seconds.
+    On a sharing violation, retries the rename after waits of 1, 2 and 3 seconds.
+    In parallel, checks for possible holders with PowerToys File Locksmith,
+    then local Sysinternals Handle or Sysinternals Live if PowerToys is absent.
+    Handle requires administrator rights and may prompt through Windows sudo.
     Check the logs for individual file failures.
 .EXAMPLE
     mediabatch
@@ -8040,29 +8042,77 @@ function Invoke-MediaBatch {
             $_.TargetObject -ne $folder.FullName -or
             $_.Exception.GetBaseException().HResult -ne -2147024864) { throw } # ERROR_SHARING_VIOLATION
 
-        try {
+        # Keep UNC access, UAC and handle enumeration off the retry clock.
+        $lookup = {
+            param($path, $isAdmin)
+            $ErrorActionPreference = 'Stop'
             $tool = Get-Command PowerToys.FileLocksmith.CLI.exe -CommandType Application -ErrorAction Ignore
             if ($tool) {
-                $report = & $tool.Source $folder.FullName 2>&1
-                if ($report) { Write-Warning "Possible holders of $($folder.FullName):`n$($report -join "`n")" }
+                $report = & $tool.Source $path
             }
             else {
-                Write-Warning 'Cannot identify holders: PowerToys File Locksmith CLI is not on PATH.'
+                $handle = Get-Command handle64.exe, handle.exe -CommandType Application -ErrorAction Ignore |
+                    Select-Object -First 1 -ExpandProperty Source
+                if (-not $handle) {
+                    $handle = '\\live.sysinternals.com\tools\handle.exe'
+                    if (-not (Test-Path -LiteralPath $handle -PathType Leaf)) {
+                        throw 'Neither local Handle nor Sysinternals Live is available.'
+                    }
+                }
+                # Never elevate an unverified executable found on PATH or the network.
+                $signature = Get-AuthenticodeSignature -LiteralPath $handle
+                if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+                    throw "Cannot verify Microsoft signature on $handle."
+                }
+                if ($isAdmin) {
+                    $report = & $handle $path
+                }
+                else {
+                    $sudo = Join-Path $env:SystemRoot 'System32\sudo.exe'
+                    if (-not (Test-Path -LiteralPath $sudo -PathType Leaf)) {
+                        throw 'Handle requires administrator rights and Windows sudo is unavailable.'
+                    }
+                    $report = & $sudo $handle $path
+                }
+            }
+            if ($LASTEXITCODE) { throw "Handle lookup exited with code $LASTEXITCODE. $report" }
+            if ($report) { "Possible holders of ${path}:`n$($report -join "`n")" }
+        }
+
+        $job = $null
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            try {
+                $job = Start-Job -ScriptBlock $lookup -ArgumentList $folder.FullName, (Test-IsAdministrator) -ErrorAction Stop
+            }
+            catch { Write-Warning "Could not start folder lookup: $_" }
+
+            foreach ($delay in 1, 2, 3) {
+                Write-Warning "Folder in use: $($folder.FullName). Retrying rename in ${delay}s ($delay/3)."
+                $remaining = 1000 * $delay - $clock.ElapsedMilliseconds
+                if ($remaining -gt 0) { Start-Sleep -Milliseconds $remaining }
+                try {
+                    & $rename
+                    $global:LASTEXITCODE = 0
+                    return 0
+                }
+                catch {
+                    if ($delay -eq 3 -or $_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
+                    $clock.Restart()
+                }
             }
         }
-        catch { Write-Warning "Could not check folder handles: $_" }
-        finally { $global:LASTEXITCODE = 1 }
-
-        foreach ($delay in 1, 2, 3) {
-            Write-Warning "Folder in use: $($folder.FullName). Retrying rename in ${delay}s ($delay/3)."
-            Start-Sleep -Seconds $delay
-            try {
-                & $rename
-                $global:LASTEXITCODE = 0
-                return 0
-            }
-            catch {
-                if ($delay -eq 3 -or $_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
+        finally {
+            if ($job) {
+                try {
+                    if ($job.State -eq 'Running' -and $global:LASTEXITCODE) {
+                        $null = Wait-Job -Job $job -Timeout 2
+                        if ($job.State -eq 'Running') { Write-Warning 'Folder lookup timed out.' }
+                    }
+                    Receive-Job -Job $job -ErrorAction Stop | ForEach-Object { Write-Warning $_ }
+                }
+                catch { Write-Warning "Could not check folder handles: $_" }
+                finally { Remove-Job -Job $job -Force -Confirm:$false -ErrorAction Ignore }
             }
         }
     }
