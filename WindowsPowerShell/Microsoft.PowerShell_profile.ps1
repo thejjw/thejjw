@@ -8018,6 +8018,12 @@ namespace ProfileLocks {
         public uint GrantedAccess { get; private set; }
         private Entry() {}
 
+        // Rebuild a typed result after job serialization. Close revalidates it.
+        public static Entry Restore(int pid, string name, long started, long handle, string path, uint access) {
+            return new Entry { ProcessId = pid, ProcessName = name, ProcessStartTime = started,
+                HandleValue = handle, Path = path, GrantedAccess = access };
+        }
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct App {
             public int Pid;
@@ -8080,6 +8086,20 @@ namespace ProfileLocks {
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
         static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder name, uint size, uint flags);
 
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security,
+            uint disposition, uint flags, IntPtr template);
+        [StructLayout(LayoutKind.Sequential)]
+        struct ObjectAttributes { public int Length; public IntPtr Root, Name; public uint Attributes; public IntPtr Security, Quality; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct IoStatus { public IntPtr Status, Information; }
+        [DllImport("ntdll.dll")]
+        static extern int NtCreateFile(out SafeFileHandle file, uint access, ref ObjectAttributes attributes,
+            out IoStatus io, IntPtr allocation, uint fileAttributes, uint share, uint disposition,
+            uint options, IntPtr extended, uint extendedLength);
+        // A zeroed 64-bit UNICODE_STRING: an empty name relative to Root.
+        static readonly IntPtr EmptyName = Marshal.StringToHGlobalUni(new string('\0', 8));
+
         static long Started(SafeProcessHandle process) {
             long start, exit, kernel, user;
             return GetProcessTimes(process, out start, out exit, out kernel, out user) ? start : 0;
@@ -8092,6 +8112,28 @@ namespace ProfileLocks {
             string name = buffer.ToString();
             if (name.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + name.Substring(8);
             return name.StartsWith(@"\\?\", StringComparison.Ordinal) ? name.Substring(4) : name;
+        }
+
+        // Name queries on a synchronous handle wait for its pending I/O, possibly
+        // forever. Query a fresh, attributes-only open of the same object instead.
+        static string ForeignPath(SafeFileHandle file, StringBuilder buffer) {
+            if (GetFileType(file) != 1) return null;
+            var attributes = new ObjectAttributes { Length = Marshal.SizeOf(typeof(ObjectAttributes)),
+                Root = file.DangerousGetHandle(), Name = EmptyName };
+            SafeFileHandle fresh;
+            IoStatus io;
+            // SYNCHRONIZE | FILE_READ_ATTRIBUTES, share all, FILE_OPEN, and
+            // OPEN_REPARSE_POINT | OPEN_FOR_BACKUP_INTENT | SYNCHRONOUS_IO_NONALERT.
+            int status = NtCreateFile(out fresh, 0x100080, ref attributes, out io, IntPtr.Zero, 0, 7, 1,
+                0x204020, IntPtr.Zero, 0);
+            using (fresh) return status < 0 ? null : DiskPath(fresh, buffer);
+        }
+
+        // Use on-disk spelling so matching can remain ordinal and case-sensitive.
+        static string Canonical(string path, StringBuilder buffer) {
+            string name = path.StartsWith(@"\\", StringComparison.Ordinal) ? path : @"\\?\" + path;
+            using (var file = CreateFile(name, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+                return (file.IsInvalid ? null : DiskPath(file, buffer)) ?? path;
         }
 
         // Snapshot the 64-bit SYSTEM_HANDLE_INFORMATION_EX layout. Resolve the
@@ -8115,18 +8157,21 @@ namespace ProfileLocks {
             throw new InvalidDataException("System handle table exceeds 256 MiB.");
         }
 
-        // Enumerate disk handles without retaining duplicates beyond inspection.
+        // Run only in a disposable worker process: network handles can still stall.
+        // The worker itself is never reported; duplicates are released after inspection.
         public static List<Entry> Find(string path, bool directory, bool recurse) {
             var results = new List<Entry>();
             var owners = directory ? null : Owners(path);
-            string prefix = path.TrimEnd('\\') + "\\";
             var buffer = new StringBuilder(32768);
+            path = Canonical(path, buffer);
+            string prefix = path.TrimEnd('\\') + "\\";
             var watch = Stopwatch.StartNew();
             using (var probe = File.OpenRead(typeof(object).Assembly.Location))
             using (var self = Process.GetCurrentProcess()) {
                 long probeValue = probe.SafeFileHandle.DangerousGetHandle().ToInt64();
                 int count, current = self.Id, last = -1;
                 long start = 0;
+                string processName = null; // Costly to query; cache per process.
                 SafeProcessHandle process = null;
                 IntPtr data = Snapshot(out count);
                 try {
@@ -8142,13 +8187,14 @@ namespace ProfileLocks {
                         if (Marshal.ReadInt16(data, i + 30) != fileType) continue;
                         int pid = Marshal.ReadInt32(data, i + 8);
                         long value = Marshal.ReadInt64(data, i + 16);
-                        if (pid <= 4 || (pid == current && value == probeValue)) continue;
+                        if (pid <= 4 || pid == current) continue;
                         // If Restart Manager has no candidates, fall back to an exact-path scan.
                         long expected = 0;
                         if (owners != null && owners.Count != 0 && !owners.TryGetValue(pid, out expected)) continue;
                         if (watch.ElapsedMilliseconds > 10000) throw new TimeoutException("File handle scan timed out.");
                         if (pid != last) {
                             last = pid;
+                            processName = null;
                             if (process != null) process.Dispose();
                             process = OpenProcess(0x1040, false, pid); // query limited information + duplicate
                             start = process.IsInvalid ? 0 : Started(process);
@@ -8157,16 +8203,16 @@ namespace ProfileLocks {
                         SafeFileHandle copy;
                         if (!DuplicateHandle(process, new IntPtr(value), GetCurrentProcess(), out copy, 0, false, 2)) continue;
                         using (copy) {
-                            string name = DiskPath(copy, buffer);
+                            string name = ForeignPath(copy, buffer);
                             if (name == null || !(name.Equals(path, StringComparison.Ordinal) ||
                                 (directory && recurse && name.StartsWith(prefix, StringComparison.Ordinal)))) continue;
-                            try {
-                                using (var p = Process.GetProcessById(pid)) {
-                                    results.Add(new Entry { ProcessId = pid, ProcessName = p.ProcessName,
-                                        ProcessStartTime = start, HandleValue = value, Path = name,
-                                        GrantedAccess = (uint)Marshal.ReadInt32(data, i + 24) });
-                                }
-                            } catch (ArgumentException) { } // Process exited during enumeration.
+                            if (processName == null) {
+                                try { using (var p = Process.GetProcessById(pid)) processName = p.ProcessName; }
+                                catch (ArgumentException) { continue; } // Process exited during enumeration.
+                                catch (InvalidOperationException) { continue; }
+                            }
+                            results.Add(Restore(pid, processName, start, value, name,
+                                (uint)Marshal.ReadInt32(data, i + 24)));
                         }
                     }
                 } finally {
@@ -8193,7 +8239,7 @@ namespace ProfileLocks {
                 if (!DuplicateHandle(process, value, GetCurrentProcess(), out copy, 0, false, 2))
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 using (copy) {
-                    if (DiskPath(copy, new StringBuilder(32768)) != Path)
+                    if (ForeignPath(copy, new StringBuilder(32768)) != Path)
                         throw new InvalidOperationException("Handle no longer matches the selected path.");
                     SafeFileHandle unused;
                     // DUPLICATE_CLOSE_SOURCE can take effect even on error. Never retry.
@@ -8207,13 +8253,24 @@ namespace ProfileLocks {
 '@
 }
 
+# Remove a scan job. Its first output is its PID: kill a stuck worker, since
+# Remove-Job alone can wait for a native call that never returns.
+function Stop-FileLockJob($Job) {
+    if ($Job.State -eq 'Running') {
+        $worker = $Job.ChildJobs[0].Output | Select-Object -First 1
+        if ($worker -is [int]) { Stop-Process -Id $worker -Force -Confirm:$false -ErrorAction Ignore }
+    }
+    Remove-Job -Job $Job -Force -Confirm:$false -ErrorAction Ignore
+}
+
 function Get-FileLockHandle {
     <#
 .SYNOPSIS
     Lists accessible disk handles for a literal file or directory, optionally including descendants.
 .DESCRIPTION
-    Best effort on 64-bit Windows. Exact path spelling matters; aliases and inaccessible processes
-    may be missed. An open handle does not prove that it blocks a rename.
+    Best effort on 64-bit Windows. Resolves the target's on-disk spelling where possible;
+    inaccessible processes and files may be missed. Each path is scanned in a separate
+    process, stopped after 20 seconds. An open handle does not prove that it blocks a rename.
 .EXAMPLE
     Get-FileLockHandle -LiteralPath 'D:\media' -Recurse
 #>
@@ -8223,15 +8280,32 @@ function Get-FileLockHandle {
         [Alias('FullName','LiteralPath')][string[]]$Path,
         [switch]$Recurse
     )
-    begin { Initialize-FileLockNative }
+    begin {
+        Initialize-FileLockNative
+        $scan = {
+            param($path, $directory, $recurse, $initialize)
+            $ErrorActionPreference = 'Stop'
+            $PID
+            . ([scriptblock]::Create($initialize))
+            [ProfileLocks.Entry]::Find($path, $directory, $recurse)
+        }
+    }
     process {
         foreach ($target in $Path) {
+            $job = $null
             try {
                 $item = Get-Item -LiteralPath $target -Force -ErrorAction Stop
                 if ($item -isnot [IO.FileSystemInfo]) { throw "Expected a filesystem path: $target" }
-                [ProfileLocks.Entry]::Find($item.FullName, $item.PSIsContainer, $Recurse.IsPresent)
+                $job = Start-Job -ScriptBlock $scan -ErrorAction Stop -ArgumentList $item.FullName,
+                    $item.PSIsContainer, $Recurse.IsPresent, ${function:Initialize-FileLockNative}.ToString()
+                if (-not (Wait-Job -Job $job -Timeout 20)) { throw [TimeoutException]"File handle scan timed out: $target" }
+                Receive-Job -Job $job -ErrorAction Stop | Where-Object { $_ -isnot [int] } | ForEach-Object {
+                    [ProfileLocks.Entry]::Restore($_.ProcessId, $_.ProcessName, $_.ProcessStartTime,
+                        $_.HandleValue, $_.Path, $_.GrantedAccess)
+                }
             }
             catch { Write-Error -ErrorRecord $_ }
+            finally { if ($job) { Stop-FileLockJob $job } }
         }
     }
 }
@@ -8263,6 +8337,7 @@ function Close-FileLockHandle {
 .SYNOPSIS
     Forcibly closes one selected handle returned by Get-FileLockHandle.
 .DESCRIPTION
+    Accepts exactly one handle; multiple inputs are rejected before anything is closed.
     Can corrupt data or crash the owner. Re-query immediately before use. Even after
     validation, a process may reuse the handle. Never retry automatically, even on error.
     CloseRequested does not prove the file is unlocked.
@@ -8271,12 +8346,20 @@ function Close-FileLockHandle {
 #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact='High')]
     param([Parameter(Mandatory, ValueFromPipeline)]$InputObject)
-    process {
-        if ($InputObject -isnot [ProfileLocks.Entry]) { throw 'Select a live result from Get-FileLockHandle.' }
-        $target = '{0} PID={1} Handle={2} Path={3}' -f $InputObject.ProcessName, $InputObject.ProcessId, $InputObject.HandleHex, $InputObject.Path
-        if ($PSCmdlet.ShouldProcess($target, 'Forcibly close handle (risk of data loss)')) {
-            $InputObject.Close()
-            [pscustomobject]@{ ProcessId=$InputObject.ProcessId; HandleHex=$InputObject.HandleHex; Path=$InputObject.Path; Status='CloseRequested' }
+    begin { $selected = [Collections.Generic.List[object]]::new() }
+    process { $selected.Add($InputObject) }
+    end {
+        # Keep closure in the else branch: callers can suppress a throw with ErrorAction.
+        if ($selected.Count -ne 1 -or $selected[0] -isnot [ProfileLocks.Entry]) {
+            throw 'Select exactly one live result from Get-FileLockHandle.'
+        }
+        else {
+            $entry = $selected[0]
+            $target = '{0} PID={1} Handle={2} Path={3}' -f $entry.ProcessName, $entry.ProcessId, $entry.HandleHex, $entry.Path
+            if ($PSCmdlet.ShouldProcess($target, 'Forcibly close handle (risk of data loss)')) {
+                $entry.Close()
+                [pscustomobject]@{ ProcessId=$entry.ProcessId; HandleHex=$entry.HandleHex; Path=$entry.Path; Status='CloseRequested' }
+            }
         }
     }
 }
@@ -8290,7 +8373,7 @@ function Invoke-MediaBatch {
     Each stage can delete originals. The final stage uses DeleteSafe.
     Prints the location and a single timestamp at each boundary. When the chain completes,
     moves up one directory and appends .cvt to the processed folder name once.
-    On a sharing violation, retries the rename after waits of 1, 2 and 3 seconds.
+    If the folder or its contents appear locked, retries the rename after waits of 1, 2 and 3 seconds.
     In parallel, checks for possible holders with PowerToys File Locksmith,
     then local Sysinternals Handle or Sysinternals Live. If these fail, find no
     candidates or take too long, checks native directory and descendant handles.
@@ -8315,6 +8398,16 @@ function Invoke-MediaBatch {
             Rename-Item -LiteralPath $folder.FullName -NewName ($folder.Name + '.cvt') -ErrorAction Stop
         }
     }
+    # A locked folder reports a sharing violation; a locked descendant reports
+    # access denied (PS 7) or generic COR_E_IO (5.1, also for an existing target).
+    $isLocked = {
+        param($failure)
+        $failure.FullyQualifiedErrorId -like 'RenameItemIOError,*' -and
+        $failure.TargetObject -eq $folder.FullName -and
+        $failure.Exception.GetBaseException().HResult -in -2147024864, -2147024891, -2146232800 -and
+        (Test-Path -LiteralPath $folder.FullName -PathType Container) -and
+        -not (Test-Path -LiteralPath ($folder.FullName + '.cvt'))
+    }
     try {
         Invoke-And `
             $boundary `
@@ -8330,9 +8423,7 @@ function Invoke-MediaBatch {
     catch {
         # Invoke-And treats even caught errors as failures. Recover only the
         # final folder rename here, never a failed conversion or location change.
-        if ($_.FullyQualifiedErrorId -notlike 'RenameItemIOError,*' -or
-            $_.TargetObject -ne $folder.FullName -or
-            $_.Exception.GetBaseException().HResult -ne -2147024864) { throw } # ERROR_SHARING_VIOLATION
+        if (-not (& $isLocked $_)) { throw }
 
         # Keep UNC access, UAC and handle enumeration off the retry clock.
         $lookup = {
@@ -8372,14 +8463,17 @@ function Invoke-MediaBatch {
             }
         }
 
-        # Start-Job has no profile. Inject only the read-only command and its initializer.
+        # This job is already the disposable worker, so scan directly. Per process,
+        # the shortest match is the folder itself whenever that is held.
         $nativeLookup = {
-            param($path, $initialize, $query)
+            param($path, $initialize)
             $ErrorActionPreference = 'Stop'
-            ${function:Initialize-FileLockNative} = [scriptblock]::Create($initialize)
-            ${function:Get-FileLockHandle} = [scriptblock]::Create($query)
-            $holders = Get-FileLockHandle -LiteralPath $path -Recurse |
-                Sort-Object ProcessId -Unique | ForEach-Object { "$($_.ProcessName) (PID $($_.ProcessId)): $($_.Path)" }
+            $PID
+            . ([scriptblock]::Create($initialize))
+            $holders = [ProfileLocks.Entry]::Find($path, $true, $true) | Group-Object ProcessId | ForEach-Object {
+                $entry = $_.Group | Sort-Object { $_.Path.Length } | Select-Object -First 1
+                "$($entry.ProcessName) (PID $($entry.ProcessId)): $($entry.Path)"
+            }
             if ($holders) { "Possible holders of ${path}:`n$($holders -join "`n")" }
         }
         $job = $nativeJob = $null
@@ -8391,7 +8485,7 @@ function Invoke-MediaBatch {
             catch { Write-Warning "Could not start folder lookup: $_" }
 
             foreach ($delay in 1, 2, 3) {
-                Write-Warning "Folder in use: $($folder.FullName). Retrying rename in ${delay}s ($delay/3)."
+                Write-Warning "Folder or contents may be in use: $($folder.FullName). Retrying rename in ${delay}s ($delay/3)."
                 $remaining = 1000 * $delay - $clock.ElapsedMilliseconds
                 if ($remaining -gt 0) { Start-Sleep -Milliseconds $remaining }
                 try {
@@ -8400,7 +8494,7 @@ function Invoke-MediaBatch {
                     return 0
                 }
                 catch {
-                    if ($delay -eq 3 -or $_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
+                    if ($delay -eq 3 -or -not (& $isLocked $_)) { throw }
                     $clock.Restart()
                     # Reserve the final wait for native inspection if the external
                     # search failed, returned no matches or is stuck on the network.
@@ -8408,7 +8502,7 @@ function Invoke-MediaBatch {
                         -not ($job -and $job.ChildJobs[0].Output.Count)) {
                         try {
                             $nativeJob = Start-Job -ScriptBlock $nativeLookup -ErrorAction Stop -ArgumentList $folder.FullName,
-                                ${function:Initialize-FileLockNative}.ToString(), ${function:Get-FileLockHandle}.ToString()
+                                ${function:Initialize-FileLockNative}.ToString()
                         }
                         catch { Write-Warning "Could not start native folder lookup: $_" }
                     }
@@ -8422,11 +8516,12 @@ function Invoke-MediaBatch {
                 try {
                     if ($reported) { continue }
                     if ($scan -eq $nativeJob -and $global:LASTEXITCODE) { $null = Wait-Job -Job $scan -Timeout 2 }
-                    $report = Receive-Job -Job $scan -ErrorAction Stop
+                    # Keep the worker PID available to Stop-FileLockJob.
+                    $report = Receive-Job -Job $scan -Keep -ErrorAction Stop | Where-Object { $_ -is [string] }
                     if ($report) { Write-Warning $report; $reported = $true }
                 }
                 catch { Write-Warning "Could not check folder handles: $_" }
-                finally { Remove-Job -Job $scan -Force -Confirm:$false -ErrorAction Ignore }
+                finally { Stop-FileLockJob $scan }
             }
             if (-not $reported -and $global:LASTEXITCODE) { Write-Warning 'No folder holder identified within the lookup window.' }
         }

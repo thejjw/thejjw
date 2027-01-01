@@ -9,7 +9,7 @@ $ast = [Management.Automation.Language.Parser]::ParseFile(
 if ($errors) { throw ($errors -join '; ') }
 $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
     $n.Name -in 'Initialize-FileLockNative','Get-FileLockHandle','Get-FileLockProcess','Close-FileLockHandle',
-        'Invoke-MediaBatch','Invoke-And','Test-IsAdministrator'}, $true) | ForEach-Object {
+        'Stop-FileLockJob','Invoke-MediaBatch','Invoke-And','Test-IsAdministrator'}, $true) | ForEach-Object {
     . ([scriptblock]::Create($_.Extent.Text))
 }
 
@@ -38,10 +38,59 @@ try {
     if ($owners.Count -ne 1) { throw 'Expected one unique child process.' }
     $held = @(Get-FileLockHandle -LiteralPath $file | Where-Object ProcessId -eq $child.Id)
     if ($held.Count -ne 1 -or $held[0].Path -cne $file) { throw 'Expected one exact child file handle.' }
+    $alias = @(Get-FileLockHandle $folder.ToUpperInvariant() | Where-Object ProcessId -eq $child.Id)
+    if (!$alias -or $alias[0].Path -cne $folder) { throw 'Case alias did not resolve to on-disk spelling.' }
+    # Keep -WhatIf so that a regression cannot close anything.
+    $rejected = $false
+    try { $held[0], $exact[0] | Close-FileLockHandle -WhatIf }
+    catch { $rejected = $_.Exception.Message -like 'Select exactly one*' }
+    if (!$rejected) { throw 'Multiple close inputs were accepted.' }
     $held[0] | Close-FileLockHandle -WhatIf
     try { [IO.File]::Open($file,'Open','ReadWrite','None').Dispose(); throw 'Preview released the file.' }
     catch [IO.IOException] { if ($_.Exception.HResult -ne -2147024864) { throw } }
-    'PASS: directory, recursion, process grouping, literal file and preview'
+    'PASS: directory, recursion, process grouping, literal file, case alias, single input and preview'
+
+    # A pending synchronous watch blocks name queries on its own handle.
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Microsoft.Win32.SafeHandles;
+public static class FileLockSmokeWatch {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
+    [DllImport("kernel32.dll")]
+    static extern bool ReadDirectoryChangesW(SafeFileHandle file, IntPtr data, int size, bool tree, uint filter, out int got, IntPtr overlapped, IntPtr routine);
+    public static Thread Start(string path) {
+        var thread = new Thread(() => {
+            int got;
+            IntPtr data = Marshal.AllocHGlobal(4096);
+            using (var file = CreateFile(path, 1, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+                ReadDirectoryChangesW(file, data, 4096, false, 1, out got, IntPtr.Zero, IntPtr.Zero);
+            Marshal.FreeHGlobal(data);
+        });
+        thread.IsBackground = true;
+        thread.Start();
+        return thread;
+    }
+}
+'@
+    $watched = [IO.Directory]::CreateDirectory((Join-Path $root 'watched')).FullName
+    $watch = [FileLockSmokeWatch]::Start($watched)
+    Start-Sleep -Milliseconds 300
+    $found = @(Get-FileLockHandle $watched | Where-Object ProcessId -eq $PID)
+    $pending = $watch.IsAlive
+    [IO.File]::WriteAllText((Join-Path $watched 'wake'), '')
+    if (!$pending -or !$watch.Join(5000) -or !$found) { throw 'Pending synchronous watch was not inspected.' }
+
+    # A worker stuck in a native call must be killed promptly.
+    $stuck = Start-Job { $PID; [Threading.Thread]::Sleep(60000) }
+    while (!$stuck.ChildJobs[0].Output.Count) { Start-Sleep -Milliseconds 50 }
+    $worker = Get-Process -Id $stuck.ChildJobs[0].Output[0]
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    Stop-FileLockJob $stuck
+    if (!$worker.WaitForExit(5000) -or $timer.ElapsedMilliseconds -gt 5000) { throw 'Stuck worker was not stopped.' }
+    'PASS: pending synchronous watch and stuck worker'
 
     if ($TestBatch) {
         # Simulate an empty external result without contacting Sysinternals
@@ -50,19 +99,47 @@ try {
         function Convert-VideoToAv1AbAv1 {}
         function Convert-VideoToAv1 {}
         function Start-Job($ScriptBlock, $ArgumentList) {
-            if ($ArgumentList.Count -eq 2) { $ScriptBlock = { return } }
+            if ("$ScriptBlock" -match 'FileLocksmith') { $ScriptBlock = { return } }
             Microsoft.PowerShell.Core\Start-Job -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList
         }
         $attempts = [Collections.Generic.List[long]]::new()
         function Rename-Item($LiteralPath, $NewName) {
             $attempts.Add($timer.ElapsedMilliseconds)
+            if ($attempts.Count -eq 3 -and $transient) { $transient.Dispose() }
             Microsoft.PowerShell.Management\Rename-Item -LiteralPath $LiteralPath -NewName $NewName -ErrorAction Stop
         }
-        Set-Location -LiteralPath $folder
         $timer = [Diagnostics.Stopwatch]::StartNew()
+        # Only a descendant is locked, until just before the third attempt.
+        $nested = [IO.Directory]::CreateDirectory((Join-Path $root 'nested')).FullName
+        $transient = [IO.File]::Open((Join-Path $nested 'held'), 'CreateNew', 'ReadWrite', 'None')
+        try {
+            Set-Location -LiteralPath $nested
+            $null = Invoke-MediaBatch
+            if ($attempts.Count -ne 3 -or $global:LASTEXITCODE -ne 0 -or
+                ![IO.File]::Exists("$nested.cvt\held")) { throw 'Descendant lock was not retried.' }
+        }
+        finally { $transient.Dispose() }
+
+        # An existing destination must fail at once, even with a locked descendant.
+        $attempts.Clear()
+        $null = [IO.Directory]::CreateDirectory($nested)
+        $transient = [IO.File]::Open((Join-Path $nested 'held'), 'CreateNew', 'ReadWrite', 'None')
+        try {
+            Set-Location -LiteralPath $nested
+            $failed = $false
+            try { $null = Invoke-MediaBatch } catch { $failed = $true }
+            if (!$failed -or $attempts.Count -ne 1) { throw 'Existing destination was retried.' }
+        }
+        finally { $transient.Dispose(); $transient = $null }
+        'PASS: descendant-only transient lock and existing destination'
+
+        $attempts.Clear()
+        Set-Location -LiteralPath $folder
+        $timer.Restart()
         try { $null = Invoke-MediaBatch -WarningVariable notes; throw 'Unexpected rename success.' }
         catch { if ($_.Exception.GetBaseException().HResult -ne -2147024864) { throw } }
         if (($notes -join ' ') -notmatch "PID $($child.Id)\)" -or $child.HasExited) { throw 'Native job missed holder.' }
+        if (($notes -join "`n") -notmatch "(?m)PID $($child.Id)\): $([regex]::Escape($folder))\r?$") { throw 'Exact folder was not preferred.' }
         if ($attempts.Count -ne 4 -or $global:LASTEXITCODE -ne 1) { throw 'Incorrect rename failure status.' }
         foreach ($n in 1..3) {
             $interval = $attempts[$n] - $attempts[$n - 1]
