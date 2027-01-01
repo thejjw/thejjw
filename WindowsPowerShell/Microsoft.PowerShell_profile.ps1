@@ -7998,7 +7998,7 @@ function Invoke-MediaBatch {
 .DESCRIPTION
     Runs cjxl, ab-av1, then filtered AV1 transcoding on remaining videos.
     Each stage can delete originals. The final stage uses DeleteSafe.
-    Prints the location and time at each boundary. When the chain completes,
+    Prints the location and a single timestamp at each boundary. When the chain completes,
     moves up one directory and appends .cvt to the processed folder name once.
     Check the logs for individual file failures.
 .EXAMPLE
@@ -8013,14 +8013,15 @@ function Invoke-MediaBatch {
         throw 'Run mediabatch in a non-root filesystem directory.'
     }
 
+    $boundary = { Get-Location; (Get-Date).DateTime }
     Invoke-And `
-        { Get-Location } { Get-Date } `
+        $boundary `
         { Convert-JpgToJxlCjxl -Path $folder.FullName -Log } `
-        { Get-Location } { Get-Date } `
+        $boundary `
         { Convert-VideoToAv1AbAv1 -Path $folder.FullName -DeleteOriginal } `
-        { Get-Location } { Get-Date } `
+        $boundary `
         { Convert-VideoToAv1 -Path $folder.FullName -Filter -Everything -DeleteSafe } `
-        { Get-Location } { Get-Date } `
+        $boundary `
         { Set-Location -LiteralPath $folder.Parent.FullName } `
         {
             if ($folder.Name -notlike '*.cvt') {
