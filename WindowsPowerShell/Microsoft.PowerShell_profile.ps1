@@ -14618,6 +14618,7 @@ function Invoke-CoralBricksClaude {
         ANTHROPIC_DEFAULT_SONNET_MODEL          = $Model
         ANTHROPIC_DEFAULT_HAIKU_MODEL           = $Model
         CLAUDE_CODE_SUBAGENT_MODEL              = $Model
+        CLAUDE_CODE_EFFORT_LEVEL                = 'max'
         CLAUDE_CODE_MAX_CONTEXT_TOKENS          = '1048576'
         CLAUDE_CODE_AUTO_COMPACT_WINDOW         = '786432'
         CLAUDE_CODE_USE_POWERSHELL_TOOL         = '1'

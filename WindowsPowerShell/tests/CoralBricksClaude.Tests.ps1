@@ -46,7 +46,7 @@ Describe 'CoralBricks subscription launchers' {
             'CLAUDE_CODE_SUBAGENT_MODEL')
         $script:names = $script:slots + @('ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY',
             'CLAUDE_CODE_MAX_CONTEXT_TOKENS', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_USE_POWERSHELL_TOOL',
-            'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CORAL_SUBSCRIPTION_KEY')
+            'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_EFFORT_LEVEL', 'CORAL_SUBSCRIPTION_KEY')
     }
 
     BeforeEach {
@@ -55,6 +55,7 @@ Describe 'CoralBricks subscription launchers' {
         $env:ANTHROPIC_API_KEY = 'other-provider'
         $env:ANTHROPIC_AUTH_TOKEN = 'previous'
         $env:ANTHROPIC_MODEL = $null
+        $env:CLAUDE_CODE_EFFORT_LEVEL = 'low'
         $script:before = $_ProfileHelpers.SaveProcessEnvVars($script:names)
         $script:launch = $script:secret = $null
         $script:failLaunch = $false
@@ -114,6 +115,7 @@ Describe 'CoralBricks subscription launchers' {
         $script:launch.ANTHROPIC_BASE_URL | Should -Be 'https://inference.coralbricks.ai'
         $script:launch.ANTHROPIC_AUTH_TOKEN | Should -Be 'stored'
         $script:launch.ANTHROPIC_API_KEY | Should -BeNullOrEmpty
+        $script:launch.CLAUDE_CODE_EFFORT_LEVEL | Should -BeExactly 'max'
         $script:launch.CLAUDE_CODE_MAX_CONTEXT_TOKENS | Should -Be '1048576'
         $script:launch.CLAUDE_CODE_AUTO_COMPACT_WINDOW | Should -Be '786432'
         $script:launch.CLAUDE_CODE_USE_POWERSHELL_TOOL | Should -Be '1'
