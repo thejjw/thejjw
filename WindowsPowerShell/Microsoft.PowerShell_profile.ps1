@@ -8253,14 +8253,62 @@ namespace ProfileLocks {
 '@
 }
 
-# Remove a scan job. Its first output is its PID: kill a stuck worker, since
-# Remove-Job alone can wait for a native call that never returns.
-function Stop-FileLockJob($Job) {
-    if ($Job.State -eq 'Running') {
-        $worker = $Job.ChildJobs[0].Output | Select-Object -First 1
-        if ($worker -is [int]) { Stop-Process -Id $worker -Force -Confirm:$false -ErrorAction Ignore }
+# Own the process directly. A blocked native call cannot be cancelled by
+# Stop-Job, and removing a forcibly terminated remoting job can itself hang.
+function Start-FileLockWorker([scriptblock]$ScriptBlock, [object[]]$ArgumentList) {
+    $bootstrap = {
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        try {
+            $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
+            $request = [Management.Automation.PSSerializer]::Deserialize($xml)
+            $parameters = $request.Arguments
+            $result = @(& ([scriptblock]::Create($request.Code)) @parameters)
+            if ($result.Count) {
+                $xml = [Management.Automation.PSSerializer]::Serialize($result)
+                [Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($xml)))
+            }
+        }
+        catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
     }
-    Remove-Job -Job $Job -Force -Confirm:$false -ErrorAction Ignore
+    # Keep paths out of command text and the large C# initializer off the command line.
+    $xml = [Management.Automation.PSSerializer]::Serialize(@{ Code=$ScriptBlock.ToString(); Arguments=$ArgumentList }, 3)
+    $inputLine = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($xml))
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = Join-Path $PSHOME $(if ($PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
+    $info.Arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($bootstrap.ToString()))
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardInput = $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+    $worker = [Diagnostics.Process]::Start($info)
+    try {
+        # Drain both streams and feed the script without delaying the retry clock.
+        [pscustomobject]@{
+            Process = $worker
+            Output = $worker.StandardOutput.ReadToEndAsync()
+            Errors = $worker.StandardError.ReadToEndAsync()
+            Send = $worker.StandardInput.WriteLineAsync($inputLine)
+        }
+    }
+    catch { Stop-FileLockWorker -Worker $worker; throw }
+}
+
+# Return only completed results. A timed-out query never attempts closure.
+function Receive-FileLockWorker($Scan, [int]$TimeoutMs) {
+    if (-not $Scan.Process.WaitForExit($TimeoutMs)) { throw [TimeoutException]'File handle scan timed out.' }
+    if ($Scan.Process.ExitCode) { throw $Scan.Errors.GetAwaiter().GetResult() }
+    $text = $Scan.Output.GetAwaiter().GetResult()
+    if ($text) {
+        $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($text))
+        [Management.Automation.PSSerializer]::Deserialize($xml)
+    }
+}
+
+# Use the original process handle, never a PID read from a job's output.
+function Stop-FileLockWorker([Diagnostics.Process]$Worker) {
+    try { if (-not $Worker.HasExited) { $Worker.Kill() } }
+    catch [InvalidOperationException] { } # Already exited.
+    finally { $Worker.Dispose() }
 }
 
 function Get-FileLockHandle {
@@ -8285,7 +8333,6 @@ function Get-FileLockHandle {
         $scan = {
             param($path, $directory, $recurse, $initialize)
             $ErrorActionPreference = 'Stop'
-            $PID
             . ([scriptblock]::Create($initialize))
             [ProfileLocks.Entry]::Find($path, $directory, $recurse)
         }
@@ -8296,16 +8343,15 @@ function Get-FileLockHandle {
             try {
                 $item = Get-Item -LiteralPath $target -Force -ErrorAction Stop
                 if ($item -isnot [IO.FileSystemInfo]) { throw "Expected a filesystem path: $target" }
-                $job = Start-Job -ScriptBlock $scan -ErrorAction Stop -ArgumentList $item.FullName,
+                $job = Start-FileLockWorker -ScriptBlock $scan -ArgumentList $item.FullName,
                     $item.PSIsContainer, $Recurse.IsPresent, ${function:Initialize-FileLockNative}.ToString()
-                if (-not (Wait-Job -Job $job -Timeout 20)) { throw [TimeoutException]"File handle scan timed out: $target" }
-                Receive-Job -Job $job -ErrorAction Stop | Where-Object { $_ -isnot [int] } | ForEach-Object {
+                Receive-FileLockWorker $job 20000 | ForEach-Object {
                     [ProfileLocks.Entry]::Restore($_.ProcessId, $_.ProcessName, $_.ProcessStartTime,
                         $_.HandleValue, $_.Path, $_.GrantedAccess)
                 }
             }
             catch { Write-Error -ErrorRecord $_ }
-            finally { if ($job) { Stop-FileLockJob $job } }
+            finally { if ($job) { Stop-FileLockWorker $job.Process } }
         }
     }
 }
@@ -8468,7 +8514,6 @@ function Invoke-MediaBatch {
         $nativeLookup = {
             param($path, $initialize)
             $ErrorActionPreference = 'Stop'
-            $PID
             . ([scriptblock]::Create($initialize))
             $holders = [ProfileLocks.Entry]::Find($path, $true, $true) | Group-Object ProcessId | ForEach-Object {
                 $entry = $_.Group | Sort-Object { $_.Path.Length } | Select-Object -First 1
@@ -8480,7 +8525,7 @@ function Invoke-MediaBatch {
         $clock = [Diagnostics.Stopwatch]::StartNew()
         try {
             try {
-                $job = Start-Job -ScriptBlock $lookup -ArgumentList $folder.FullName, (Test-IsAdministrator) -ErrorAction Stop
+                $job = Start-FileLockWorker -ScriptBlock $lookup -ArgumentList $folder.FullName, (Test-IsAdministrator)
             }
             catch { Write-Warning "Could not start folder lookup: $_" }
 
@@ -8498,10 +8543,11 @@ function Invoke-MediaBatch {
                     $clock.Restart()
                     # Reserve the final wait for native inspection if the external
                     # search failed, returned no matches or is stuck on the network.
-                    if (-not $nativeJob -and ($delay -eq 2 -or -not $job -or $job.State -ne 'Running') -and
-                        -not ($job -and $job.ChildJobs[0].Output.Count)) {
+                    $finished = $job -and $job.Process.HasExited
+                    if (-not $nativeJob -and ($delay -eq 2 -or -not $job -or $finished) -and
+                        -not ($finished -and $job.Output.IsCompleted -and $job.Output.Result)) {
                         try {
-                            $nativeJob = Start-Job -ScriptBlock $nativeLookup -ErrorAction Stop -ArgumentList $folder.FullName,
+                            $nativeJob = Start-FileLockWorker -ScriptBlock $nativeLookup -ArgumentList $folder.FullName,
                                 ${function:Initialize-FileLockNative}.ToString()
                         }
                         catch { Write-Warning "Could not start native folder lookup: $_" }
@@ -8515,13 +8561,13 @@ function Invoke-MediaBatch {
                 if (-not $scan) { continue }
                 try {
                     if ($reported) { continue }
-                    if ($scan -eq $nativeJob -and $global:LASTEXITCODE) { $null = Wait-Job -Job $scan -Timeout 2 }
-                    # Keep the worker PID available to Stop-FileLockJob.
-                    $report = Receive-Job -Job $scan -Keep -ErrorAction Stop | Where-Object { $_ -is [string] }
+                    $wait = if ($scan -eq $nativeJob -and $global:LASTEXITCODE) { 2000 } else { 0 }
+                    if (-not $wait -and -not $scan.Process.HasExited) { continue }
+                    $report = Receive-FileLockWorker $scan $wait
                     if ($report) { Write-Warning $report; $reported = $true }
                 }
                 catch { Write-Warning "Could not check folder handles: $_" }
-                finally { Stop-FileLockJob $scan }
+                finally { Stop-FileLockWorker $scan.Process }
             }
             if (-not $reported -and $global:LASTEXITCODE) { Write-Warning 'No folder holder identified within the lookup window.' }
         }

@@ -9,7 +9,8 @@ $ast = [Management.Automation.Language.Parser]::ParseFile(
 if ($errors) { throw ($errors -join '; ') }
 $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
     $n.Name -in 'Initialize-FileLockNative','Get-FileLockHandle','Get-FileLockProcess','Close-FileLockHandle',
-        'Stop-FileLockJob','Invoke-MediaBatch','Invoke-And','Test-IsAdministrator'}, $true) | ForEach-Object {
+        'Start-FileLockWorker','Receive-FileLockWorker','Stop-FileLockWorker',
+        'Invoke-MediaBatch','Invoke-And','Test-IsAdministrator'}, $true) | ForEach-Object {
     . ([scriptblock]::Create($_.Extent.Text))
 }
 
@@ -26,7 +27,7 @@ try {
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
     $info.CreateNoWindow = $true
-    $command = '$stream=[IO.File]::Open("[sample].txt", "CreateNew", "ReadWrite", "None"); if ($stream) { "ready"; Start-Sleep 60 }'
+    $command = '$stream=[IO.File]::Open("[sample].txt", "CreateNew", "ReadWrite", "None"); if ($stream) { "ready"; Start-Sleep 180 }'
     $info.Arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     $child = [Diagnostics.Process]::Start($info)
     if ($child.StandardOutput.ReadLine() -ne 'ready') { throw 'Child could not create test file.' }
@@ -84,11 +85,12 @@ public static class FileLockSmokeWatch {
     if (!$pending -or !$watch.Join(5000) -or !$found) { throw 'Pending synchronous watch was not inspected.' }
 
     # A worker stuck in a native call must be killed promptly.
-    $stuck = Start-Job { $PID; [Threading.Thread]::Sleep(60000) }
-    while (!$stuck.ChildJobs[0].Output.Count) { Start-Sleep -Milliseconds 50 }
-    $worker = Get-Process -Id $stuck.ChildJobs[0].Output[0]
+    $stuck = Start-FileLockWorker { [Threading.Thread]::Sleep(60000) } @()
+    $worker = Get-Process -Id $stuck.Process.Id
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    Stop-FileLockJob $stuck
+    try { Receive-FileLockWorker $stuck 1000; throw 'Missing scan timeout.' }
+    catch [TimeoutException] { }
+    finally { Stop-FileLockWorker $stuck.Process }
     if (!$worker.WaitForExit(5000) -or $timer.ElapsedMilliseconds -gt 5000) { throw 'Stuck worker was not stopped.' }
     'PASS: pending synchronous watch and stuck worker'
 
@@ -98,9 +100,10 @@ public static class FileLockSmokeWatch {
         function Convert-JpgToJxlCjxl {}
         function Convert-VideoToAv1AbAv1 {}
         function Convert-VideoToAv1 {}
-        function Start-Job($ScriptBlock, $ArgumentList) {
+        $startWorker = ${function:Start-FileLockWorker}
+        function Start-FileLockWorker($ScriptBlock, $ArgumentList) {
             if ("$ScriptBlock" -match 'FileLocksmith') { $ScriptBlock = { return } }
-            Microsoft.PowerShell.Core\Start-Job -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList
+            & $startWorker $ScriptBlock $ArgumentList
         }
         $attempts = [Collections.Generic.List[long]]::new()
         function Rename-Item($LiteralPath, $NewName) {
