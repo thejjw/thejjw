@@ -20138,7 +20138,7 @@ function Install-VibeCli {
 
     if (-not (Get-Command vibe -ErrorAction SilentlyContinue)) {
         if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-            Write-Warning 'uv not found; skipping the Mistral Vibe CLI. Open a new terminal and run Install-VibeCli.'
+            Write-Warning 'uv not found; skipping the Mistral Vibe CLI. Install uv (winget install astral-sh.uv), then run Install-VibeCli again.'
             return
         }
 
