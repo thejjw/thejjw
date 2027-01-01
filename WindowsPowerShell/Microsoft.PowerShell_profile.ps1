@@ -8000,6 +8000,8 @@ function Invoke-MediaBatch {
     Each stage can delete originals. The final stage uses DeleteSafe.
     Prints the location and a single timestamp at each boundary. When the chain completes,
     moves up one directory and appends .cvt to the processed folder name once.
+    On a sharing violation, lists possible holders with PowerToys File Locksmith
+    if available and retries the rename after waits of 1, 2 and 3 seconds.
     Check the logs for individual file failures.
 .EXAMPLE
     mediabatch
@@ -8014,20 +8016,56 @@ function Invoke-MediaBatch {
     }
 
     $boundary = { Get-Location; (Get-Date).DateTime }
-    Invoke-And `
-        $boundary `
-        { Convert-JpgToJxlCjxl -Path $folder.FullName -Log } `
-        $boundary `
-        { Convert-VideoToAv1AbAv1 -Path $folder.FullName -DeleteOriginal } `
-        $boundary `
-        { Convert-VideoToAv1 -Path $folder.FullName -Filter -Everything -DeleteSafe } `
-        $boundary `
-        { Set-Location -LiteralPath $folder.Parent.FullName } `
-        {
-            if ($folder.Name -notlike '*.cvt') {
-                Rename-Item -LiteralPath $folder.FullName -NewName ($folder.Name + '.cvt') -ErrorAction Stop
+    $rename = {
+        if ($folder.Name -notlike '*.cvt') {
+            Rename-Item -LiteralPath $folder.FullName -NewName ($folder.Name + '.cvt') -ErrorAction Stop
+        }
+    }
+    try {
+        Invoke-And `
+            $boundary `
+            { Convert-JpgToJxlCjxl -Path $folder.FullName -Log } `
+            $boundary `
+            { Convert-VideoToAv1AbAv1 -Path $folder.FullName -DeleteOriginal } `
+            $boundary `
+            { Convert-VideoToAv1 -Path $folder.FullName -Filter -Everything -DeleteSafe } `
+            $boundary `
+            { Set-Location -LiteralPath $folder.Parent.FullName } `
+            $rename
+    }
+    catch {
+        # Invoke-And treats even caught errors as failures. Recover only the
+        # final folder rename here, never a failed conversion or location change.
+        if ($_.FullyQualifiedErrorId -notlike 'RenameItemIOError,*' -or
+            $_.TargetObject -ne $folder.FullName -or
+            $_.Exception.GetBaseException().HResult -ne -2147024864) { throw } # ERROR_SHARING_VIOLATION
+
+        try {
+            $tool = Get-Command PowerToys.FileLocksmith.CLI.exe -CommandType Application -ErrorAction Ignore
+            if ($tool) {
+                $report = & $tool.Source $folder.FullName 2>&1
+                if ($report) { Write-Warning "Possible holders of $($folder.FullName):`n$($report -join "`n")" }
+            }
+            else {
+                Write-Warning 'Cannot identify holders: PowerToys File Locksmith CLI is not on PATH.'
             }
         }
+        catch { Write-Warning "Could not check folder handles: $_" }
+        finally { $global:LASTEXITCODE = 1 }
+
+        foreach ($delay in 1, 2, 3) {
+            Write-Warning "Folder in use: $($folder.FullName). Retrying rename in ${delay}s ($delay/3)."
+            Start-Sleep -Seconds $delay
+            try {
+                & $rename
+                $global:LASTEXITCODE = 0
+                return 0
+            }
+            catch {
+                if ($delay -eq 3 -or $_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
+            }
+        }
+    }
 }
 
 Set-Alias -Name mediabatch -Value Invoke-MediaBatch
