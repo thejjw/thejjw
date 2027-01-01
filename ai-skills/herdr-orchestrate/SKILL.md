@@ -1,6 +1,6 @@
 ---
 name: herdr-orchestrate
-description: Drive other coding-agent harnesses (e.g. Codex, Antigravity CLI agy, omp, Claude Code, OpenCode) through Herdr's hc CLI so several models work on one task, here or on other machines. Use when asked to have other agents or models review, implement, or check work, or to orchestrate agents with herdr/hc. Adds harness/role templates, startup-prompt handling and a shared-repo routine on top of Herdr's own manual (hc --skill).
+description: Drive other coding-agent harnesses (e.g. Codex, Antigravity CLI agy, omp, Claude Code, OpenCode, Mistral Vibe) through Herdr's hc CLI so several models work on one task, here or on other machines. Use when asked to have other agents or models review, implement, or check work, or to orchestrate agents with herdr/hc. Adds harness/role templates, startup-prompt handling and a shared-repo routine on top of Herdr's own manual (hc --skill).
 metadata:
   audience: agents
   auth: none
@@ -31,8 +31,8 @@ attempt succeeds, stop and report the specific blocker.
 `hc templates` should list `<harness>-<role>` templates, e.g. `codex-dev`,
 `agy-review`, `claude-verify`. Roles: `dev` (changes and commits), `review`,
 `verify` and `critic` (read-only, web search allowed), `test-writer` (tests
-only). The codex, claude and agy commands skip routine tool approvals by
-design, so agents can work unattended on the task the user gave; use the
+only). The codex, claude, agy and vibe commands skip routine tool approvals
+by design, so agents can work unattended on the task the user gave; use the
 templates for that work. Read-only is an instruction, not a sandbox. The
 `agy`, native `claude` and `codex` templates also pin their preferred model and
 reasoning effort in `harnesses/*.md`, so sessions mostly ignore saved local
