@@ -18,7 +18,7 @@ Describe 'Install-VibeSettings' {
     BeforeEach {
         $env:VIBE_HOME = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $script:config = Join-Path $env:VIBE_HOME 'config.toml'
-        $script:sentinel = Join-Path $env:VIBE_HOME '.config_setup_done'
+        $script:sentinel = Join-Path $env:VIBE_HOME '.config_setup_done_v2'
         $script:utf8 = [Text.UTF8Encoding]::new($false)
         Mock Set-UserEnvironmentValue {}
         Mock Write-Host {}
@@ -35,22 +35,22 @@ Describe 'Install-VibeSettings' {
         Test-Path -LiteralPath $script:config | Should -BeFalse
     }
 
-    It 'creates the config with telemetry off' {
+    It 'creates the config with telemetry and commit attribution off' {
         Install-VibeSettings
 
-        [IO.File]::ReadAllText($script:config) | Should -BeExactly "enable_telemetry = false`n"
+        [IO.File]::ReadAllText($script:config) | Should -BeExactly "enable_telemetry = false`ninclude_commit_signature = false`n"
         Test-Path -LiteralPath $script:sentinel | Should -BeTrue
     }
 
-    It 'replaces only the top-level key and keeps CRLF, other settings and BOMless non-ASCII text' {
-        $null = New-Item -ItemType Directory -Path $env:VIBE_HOME
+    It 'upgrades telemetry-only installs and keeps nested keys, CRLF and BOMless non-ASCII text' {
+        $null = New-Item -ItemType File -Path (Join-Path $env:VIBE_HOME '.config_setup_done') -Force
         $label = [string][char]0xD55C + [char]0x00E9
-        $before = @("# $label", '"enable_telemetry" = true', 'theme = "auto"', '', '[[models]]', 'name = "x"', '[tools.mine]', 'enable_telemetry = true', '') -join "`r`n"
+        $before = @("# $label", '"enable_telemetry" = true', '"include_commit_signature" = true', 'theme = "auto"', '', '[[models]]', 'name = "x"', '[tools.mine]', 'enable_telemetry = true', 'include_commit_signature = true', '') -join "`r`n"
         [IO.File]::WriteAllText($script:config, $before, $script:utf8)
 
         Install-VibeSettings
 
-        $expected = @('enable_telemetry = false', "# $label", 'theme = "auto"', '', '[[models]]', 'name = "x"', '[tools.mine]', 'enable_telemetry = true', '') -join "`r`n"
+        $expected = @('enable_telemetry = false', 'include_commit_signature = false', "# $label", 'theme = "auto"', '', '[[models]]', 'name = "x"', '[tools.mine]', 'enable_telemetry = true', 'include_commit_signature = true', '') -join "`r`n"
         [IO.File]::ReadAllText($script:config) | Should -BeExactly $expected
         [IO.File]::ReadAllBytes($script:config)[0] | Should -Be ([byte][char]'e')
     }
@@ -63,7 +63,7 @@ Describe 'Install-VibeSettings' {
         [IO.File]::ReadAllText($script:config) | Should -BeExactly "enable_telemetry = true`n"
 
         Install-VibeSettings -Force
-        [IO.File]::ReadAllText($script:config) | Should -BeExactly "enable_telemetry = false`n"
+        [IO.File]::ReadAllText($script:config) | Should -BeExactly "enable_telemetry = false`ninclude_commit_signature = false`n"
     }
 }
 

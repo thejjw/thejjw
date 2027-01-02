@@ -12472,15 +12472,15 @@ function Install-GrokSettings {
 function Install-VibeSettings {
     <#
 .SYNOPSIS
-    Configures Mistral Vibe CLI token storage and disables telemetry.
+    Configures Mistral Vibe CLI token storage and disables telemetry and commit attribution.
 .DESCRIPTION
     Sets VIBE_TOKEN_STORE=file for this user and session so sign-in works
     over Windows SSH. Tokens are stored unencrypted, including outside SSH.
-    Sets enable_telemetry = false in ~/.vibe/config.toml (or under VIBE_HOME),
-    keeping all other settings. Project configs and agent profiles cannot turn
-    telemetry back on. A sentinel lets later calls skip the TOML edit.
+    Disables telemetry and commit attribution in ~/.vibe/config.toml (or under
+    VIBE_HOME), keeping all other settings. Project configs and agent profiles
+    cannot turn telemetry back on. A sentinel lets later calls skip the TOML edit.
 .PARAMETER Force
-    Bypass the sentinel check and reapply the telemetry setting.
+    Bypass the sentinel check and reapply both settings.
 .NOTES
     Settings reference: https://docs.mistral.ai/vibe/code/cli/configuration-reference
 
@@ -12496,7 +12496,8 @@ function Install-VibeSettings {
     Write-Host 'vibe: VIBE_TOKEN_STORE=file bypasses Windows keyring failures over SSH (mistralai/mistral-vibe#2125). Tokens are stored unencrypted for this user, including outside SSH.' -ForegroundColor Yellow
 
     $vibeDir = if ($env:VIBE_HOME) { $env:VIBE_HOME } else { Join-Path $HOME '.vibe' }
-    $sentinel = Join-Path $vibeDir '.config_setup_done'
+    # Reapply once for installs that only disabled telemetry.
+    $sentinel = Join-Path $vibeDir '.config_setup_done_v2'
     if ((Test-Path -LiteralPath $sentinel) -and -not $Force) {
         Write-Host "vibe: config setup already done -- skipping"
         return
@@ -12508,18 +12509,17 @@ function Install-VibeSettings {
     $content = if (Test-Path -LiteralPath $configToml) { [IO.File]::ReadAllText($configToml, [Text.Encoding]::UTF8) } else { '' }
     $newline = if ($content -match "`r`n") { "`r`n" } else { "`n" }
 
-    # Only a key above the first table header is top-level; drop it there, then
-    # write the setting on the first line, which is always top-level.
+    # Replace only top-level keys, leaving namesakes inside tables alone.
     $inTable = $false
     $kept = @(foreach ($line in ($content -split "`r?`n")) {
         if ($line -match '^\s*\[') { $inTable = $true }
-        if ($inTable -or $line -notmatch '^\s*(["'']?)enable_telemetry\1\s*=') { $line }
+        if ($inTable -or $line -cnotmatch '^\s*(["'']?)(?:enable_telemetry|include_commit_signature)\1\s*=') { $line }
     })
-    $text = (@('enable_telemetry = false') + $kept) -join $newline
+    $text = (@('enable_telemetry = false', 'include_commit_signature = false') + $kept) -join $newline
     [IO.File]::WriteAllText($configToml, ($text.TrimEnd() + $newline), [Text.UTF8Encoding]::new($false))
 
     $null = New-Item -ItemType File -Path $sentinel -Force -ErrorAction Stop
-    Write-Host "vibe: telemetry disabled in $configToml" -ForegroundColor Green
+    Write-Host "vibe: telemetry and commit attribution disabled in $configToml" -ForegroundColor Green
 }
 
 function Install-OpenCodeSettings {
@@ -20250,7 +20250,7 @@ function Install-GrokCli {
 function Install-VibeCli {
     <#
 .SYNOPSIS
-    Installs the Mistral Vibe CLI with uv when it is missing and disables its telemetry.
+    Installs the Mistral Vibe CLI with uv when missing and disables telemetry and commit attribution.
 .DESCRIPTION
     Uses 'uv tool install', Mistral's documented Windows method; the winget
     package lags far behind PyPI. uv's tool bin directory is added to the user
