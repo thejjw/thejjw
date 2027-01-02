@@ -7,8 +7,9 @@
 # 2026 @thejjw
 #
 
-# Registers all 39 curated packs into caller's add_pack handler
+# Registers the curated packs with the caller's add_pack handler.
 load_font_catalog() {
+  add_pack "MapleMonoNFKR" "https://github.com/subframe7536/maple-font/releases/download/v8.1/MapleMono-NF-KR-VF.zip" 13586368 2 "Zip" '(?i)^MapleMono-NF-KR(-Italic)?\[wght\]\.ttf$' "MapleMono-NF-KR[wght].ttf" 0 'Variable TTF (upright + italic) with Korean glyphs, ligatures and Nerd Font icons. Family "Maple Mono NF KR", default weight Regular.'
   add_pack "IntelOneMono" "https://github.com/intel/intel-one-mono/releases/download/V1.5.0/intel-one-mono-ttf.zip" 576167 8 "Zip" '(?i)^intel-one-mono-ttf/[^/]+\.ttf$' "IntelOneMono-Regular.ttf" 0 'Screen-optimized TTF, 4 weights with matching italics; family "Intel One Mono".'
   add_pack "GoormSansCode" "https://statics.goorm.io/fonts/GoormSansCode/v1.0.1/goorm-sans-code-1.0.1.zip" 4528715 1 "Zip" '(?i)^goorm sans code 2/Public/[^/]+\.ttf$' "goorm_Sans_Code_400.ttf" 0 'Coding sans (single weight).'
   add_pack "Jetendard" "https://github.com/kuskhan/jetendard/releases/download/v0.1.0/Jetendard-TTF.zip" 37427141 16 "Zip" '(?i)^ttf/[^/]+\.ttf$' "Jetendard-Regular.ttf" 0 'Static TTF weights.'

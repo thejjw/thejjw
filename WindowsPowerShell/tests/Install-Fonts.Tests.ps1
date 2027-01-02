@@ -108,6 +108,8 @@ Describe 'Install-Fonts archive handling and catalog' {
 
     It 'selects the standard <Name> archive and probe' -ForEach @(
         # Keep upstream and asset selection stable across version and size changes.
+        @{ Name = 'MapleMonoNFKR'; Fonts = 2; Probe = 'MapleMono-NF-KR[wght].ttf'
+           Asset = 'subframe7536/maple-font/releases/download/v[\d.]+/MapleMono-NF-KR-VF\.zip' }
         @{ Name = 'MonoplexCJKNerd'; Fonts = 16; Probe = 'MonoplexCJKNerdFont-Regular.ttf'
            Asset = 'y-kim/monoplex/releases/download/monoplex-cjk-nerd-font-([\d.]+)/MonoplexCJKNerdFont_v\1\.zip' }
         @{ Name = 'IosevkaFixed'; Fonts = 4; Probe = 'IosevkaFixed-Regular.ttf'
