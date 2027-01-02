@@ -162,6 +162,34 @@ Describe 'Convert-VideoToAv1 in Invoke-And' {
         [IO.File]::ReadAllText($original) | Should -BeExactly 'original footage'
         Get-ChildItem -LiteralPath $folder -Filter '*.mkv' | Should -BeNullOrEmpty
     }
+
+    It 'streams ffmpeg pass 1 and pass 2 lines live with trimmed padding and no duplication' {
+        $streamedCalls = @{ Count = 0 }
+        Mock Invoke-Av1Process {
+            $errText = if ($Arguments -contains '1') {
+                "Svt[info]: pass 1 start`r`nframe=   50 speed=1.5x    `r`n"
+            } else {
+                "Svt[info]: pass 2 start`r`nframe=  100 speed=2.0x    `r`n"
+            }
+            if ($OnLine) {
+                $streamedCalls.Count++
+                foreach ($line in ($errText -split '\r?\n')) {
+                    & $OnLine $line
+                }
+            }
+            if ($Arguments[-1] -ne 'NUL') { [IO.File]::WriteAllText($Arguments[-1], 'encoded') }
+            [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = $errText }
+        }
+
+        Convert-VideoToAv1 -Path $folder -Confirm:$false
+
+        $streamedCalls.Count | Should -Be 2
+        $logText = [IO.File]::ReadAllLines((Get-ChildItem -LiteralPath $folder -Filter '*.log').FullName)
+        foreach ($expected in 'Svt[info]: pass 1 start', 'frame=   50 speed=1.5x', 'Svt[info]: pass 2 start', 'frame=  100 speed=2.0x') {
+            $hits = @($logText | Where-Object { $_ -match ('^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \+\d+\.\d+s\] ' + [regex]::Escape($expected) + '$') })
+            $hits.Count | Should -Be 1
+        }
+    }
 }
 
 Describe 'Invoke-Av1Encode two-pass stream order' {

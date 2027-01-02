@@ -44,16 +44,27 @@ Describe 'AV1 encoding policy' {
             }
             $results = [Collections.Generic.Queue[object]]::new()
             $windowed = [Collections.Generic.List[bool]]::new()
+            $logged = [Collections.Generic.List[string]]::new()
+            $startedArgs = [Collections.Generic.List[object]]::new()
             $process = [pscustomobject]@{}
             $process | Add-Member ScriptMethod WaitForExit { $true }
 
-            function Write-Av1Log { param($Message) }
+            function Write-Av1Log { param($Message) $logged.Add($Message) }
             function Start-Av1Process {
-                param($Exe, $Arguments)
+                param($Exe, $Arguments, [switch]$StreamLines)
                 $windowed.Add($Arguments -contains '-ss')
+                $startedArgs.Add([pscustomobject]@{ Arguments = $Arguments; StreamLines = $StreamLines.IsPresent })
                 [pscustomobject]@{ Process = $process; Result = $results.Dequeue() }
             }
-            function Wait-Av1Process { param($Job) $Job.Result }
+            function Wait-Av1Process {
+                param($Job, [scriptblock]$OnLine)
+                if ($OnLine -and $Job.Result.StdErr) {
+                    foreach ($line in ($Job.Result.StdErr -split '\r?\n')) {
+                        & $OnLine $line
+                    }
+                }
+                $Job.Result
+            }
         }
 
         It 'uses the last libvmaf score when stderr contains multiple matches' {
@@ -129,6 +140,37 @@ Describe 'AV1 encoding policy' {
             $results.Enqueue(@{ ExitCode = 0; StdErr = $Diagnostic })
             $score = Get-Av1Vmaf @scoring
             $null -eq $score | Should -BeTrue
+        }
+
+        It 'logs per-window progress in Full mode and keeps -nostats' {
+            $scoring.Mode = 'Full'
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 80' })
+            $results.Enqueue(@{ ExitCode = 0; StdErr = '[libvmaf] VMAF score: 90.25' })
+            $score = Get-Av1Vmaf @scoring
+            $score.Average | Should -Be 85.12
+            $logged | Should -Contain 'VMAF window 1/2: 80.00'
+            $logged | Should -Contain 'VMAF window 2/2: 90.25'
+            foreach ($call in $startedArgs) {
+                $call.StreamLines | Should -BeFalse
+                $call.Arguments | Should -Contain '-nostats'
+            }
+        }
+
+        It 'streams only frame= progress lines in sequential mode with -stats_period 180' {
+            $scoring.Mode = 'Sequential'
+            $results.Enqueue(@{
+                ExitCode = 0
+                StdErr   = "Input #0, matroska, from 'encoded.mkv':`n  Stream #0:0: Video: av1`nframe=   42 fps=20.0 q=-0.0 size=N/A time=00:00:01.68    `n[Parsed_libvmaf_2 @ abc] VMAF score: 95.12"
+            })
+            $score = Get-Av1Vmaf @scoring
+            $score.Average | Should -Be 95.12
+            $startedArgs.Count | Should -Be 1
+            $startedArgs[0].StreamLines | Should -BeTrue
+            $startedArgs[0].Arguments | Should -Contain '-stats'
+            $startedArgs[0].Arguments | Should -Contain '-stats_period'
+            $startedArgs[0].Arguments | Should -Contain '180'
+            $logged | Should -Contain 'VMAF: frame=   42 fps=20.0 q=-0.0 size=N/A time=00:00:01.68'
+            @($logged | Where-Object { $_ -like '*Stream #0:0*' -or $_ -like '*Input #0*' }).Count | Should -Be 0
         }
     }
 

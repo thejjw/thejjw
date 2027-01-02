@@ -7677,13 +7677,22 @@ function Start-Av1Process {
 
     # Drain both pipes immediately, even when the caller starts several jobs
     # before waiting. Native diagnostics must not become PowerShell errors.
-    $job = [pscustomobject]@{ Process = $null; StdOut = $null; StdErr = $null; StreamLines = $StreamLines.IsPresent }
+    $job = [pscustomobject]@{
+        Process      = $null
+        StdOut       = $null
+        StdErr       = $null
+        StdOutBuffer = $null
+        StdErrBuffer = $null
+        StreamLines  = $StreamLines.IsPresent
+    }
     $started = $false
     try {
         $job.Process = [Diagnostics.Process]::Start($info)
         if ($StreamLines) {
-            $job.StdOut = $job.Process.StandardOutput.ReadLineAsync()
-            $job.StdErr = $job.Process.StandardError.ReadLineAsync()
+            $job.StdOutBuffer = [char[]]::new(4096)
+            $job.StdErrBuffer = [char[]]::new(4096)
+            $job.StdOut = $job.Process.StandardOutput.ReadAsync($job.StdOutBuffer, 0, $job.StdOutBuffer.Length)
+            $job.StdErr = $job.Process.StandardError.ReadAsync($job.StdErrBuffer, 0, $job.StdErrBuffer.Length)
         }
         else {
             $job.StdOut = $job.Process.StandardOutput.ReadToEndAsync()
@@ -7744,38 +7753,61 @@ function Wait-Av1Process {
 
     try {
         if ($Job.StreamLines) {
-            $outBuf = [Text.StringBuilder]::new()
-            $errBuf = [Text.StringBuilder]::new()
-            $outTask = $Job.StdOut
-            $errTask = $Job.StdErr
+            # Split on CR or LF immediately so bare-CR progress updates (e.g. ffmpeg -stats)
+            # do not stall waiting for a lookahead LF, while still collapsing CRLF pairs.
+            $lineBreaks = [char[]]@("`r", "`n")
+            $states = @(
+                [pscustomobject]@{ Reader = $Job.Process.StandardOutput; Buffer = $Job.StdOutBuffer; Task = $Job.StdOut; Line = [Text.StringBuilder]::new(); All = [Text.StringBuilder]::new(); SkipLf = $false }
+                [pscustomobject]@{ Reader = $Job.Process.StandardError;  Buffer = $Job.StdErrBuffer; Task = $Job.StdErr; Line = [Text.StringBuilder]::new(); All = [Text.StringBuilder]::new(); SkipLf = $false }
+            )
             $drainTimer = $null
-            while ($outTask -or $errTask) {
-                if (-not (($outTask -and $outTask.IsCompleted) -or ($errTask -and $errTask.IsCompleted))) {
+            while ($states[0].Task -or $states[1].Task) {
+                if (-not (($states[0].Task -and $states[0].Task.IsCompleted) -or ($states[1].Task -and $states[1].Task.IsCompleted))) {
                     $pending = @()
-                    if ($outTask) { $pending += $outTask }
-                    if ($errTask) { $pending += $errTask }
-                    # Wake immediately on a new line, or every 200 ms so Ctrl+C unwinds.
+                    if ($states[0].Task) { $pending += $states[0].Task }
+                    if ($states[1].Task) { $pending += $states[1].Task }
+                    # Wake immediately on new output, or every 200 ms so Ctrl+C unwinds.
                     [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]$pending, 200)
                 }
-                if ($outTask -and $outTask.IsCompleted) {
-                    $line = $outTask.GetAwaiter().GetResult()
-                    if ($null -eq $line) { $outTask = $null }
-                    else {
-                        [void]$outBuf.AppendLine($line)
-                        if ($OnLine) { [void](& $OnLine $line) }
-                        $outTask = $Job.Process.StandardOutput.ReadLineAsync()
+                foreach ($state in $states) {
+                    if (-not ($state.Task -and $state.Task.IsCompleted)) { continue }
+                    $count = $state.Task.GetAwaiter().GetResult()
+                    if ($count -eq 0) {
+                        if ($state.Line.Length -gt 0) {
+                            $emitted = $state.Line.ToString()
+                            [void]$state.Line.Clear()
+                            [void]$state.All.AppendLine($emitted)
+                            if ($OnLine) { [void](& $OnLine $emitted) }
+                        }
+                        $state.Task = $null
+                        continue
                     }
-                }
-                if ($errTask -and $errTask.IsCompleted) {
-                    $line = $errTask.GetAwaiter().GetResult()
-                    if ($null -eq $line) { $errTask = $null }
-                    else {
-                        [void]$errBuf.AppendLine($line)
-                        if ($OnLine) { [void](& $OnLine $line) }
-                        $errTask = $Job.Process.StandardError.ReadLineAsync()
+                    $chunk = [string]::new($state.Buffer, 0, $count)
+                    $pos = 0
+                    if ($state.SkipLf -and $chunk[0] -eq "`n") { $pos = 1 }
+                    $state.SkipLf = $false
+                    while ($pos -lt $count) {
+                        $break = $chunk.IndexOfAny($lineBreaks, $pos)
+                        if ($break -lt 0) {
+                            [void]$state.Line.Append($chunk, $pos, $count - $pos)
+                            break
+                        }
+                        if ($break -gt $pos) {
+                            [void]$state.Line.Append($chunk, $pos, $break - $pos)
+                        }
+                        $emitted = $state.Line.ToString()
+                        [void]$state.Line.Clear()
+                        [void]$state.All.AppendLine($emitted)
+                        if ($OnLine) { [void](& $OnLine $emitted) }
+                        $pos = $break + 1
+                        if ($chunk[$break] -eq "`r") {
+                            if ($pos -lt $count -and $chunk[$pos] -eq "`n") { $pos++ }
+                            elseif ($pos -eq $count) { $state.SkipLf = $true }
+                        }
                     }
+                    $state.Task = $state.Reader.ReadAsync($state.Buffer, 0, $state.Buffer.Length)
                 }
-                if (($outTask -or $errTask) -and $Job.Process.HasExited) {
+                if (($states[0].Task -or $states[1].Task) -and $Job.Process.HasExited) {
                     if (-not $drainTimer) { $drainTimer = [Diagnostics.Stopwatch]::StartNew() }
                     elseif ($drainTimer.ElapsedMilliseconds -ge 5000) {
                         throw 'Timed out draining AV1 process output.'
@@ -7785,8 +7817,8 @@ function Wait-Av1Process {
             while (-not $Job.Process.WaitForExit(200)) { }
             return [pscustomobject]@{
                 ExitCode = $Job.Process.ExitCode
-                StdOut   = $outBuf.ToString()
-                StdErr   = $errBuf.ToString()
+                StdOut   = $states[0].All.ToString()
+                StdErr   = $states[1].All.ToString()
             }
         }
         # Short waits allow Ctrl+C to unwind into finally during long encodes.
@@ -8133,7 +8165,7 @@ function Get-Av1Vmaf {
     <#
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
     param(
         [string]$Distorted, [string]$Reference, [double]$Duration, [hashtable]$Log,
@@ -8147,11 +8179,21 @@ function Get-Av1Vmaf {
     $graph = '[0:v:0]setpts=PTS-STARTPTS[dist];[1:v:0]setpts=PTS-STARTPTS[ref];[dist][ref]libvmaf'
     if ($Subsample -gt 1) { $graph += "=n_subsample=$Subsample" }
     $graph += '[scored]'
+    $vmafLog = $Log
+    $onVmafLine = {
+        param([string]$text)
+        $trimmed = $text.Trim()
+        if ($trimmed -match '^frame=') {
+            Write-Av1Log @vmafLog -Message "VMAF: $trimmed"
+        }
+    }
     $active = [Collections.Generic.List[object]]::new()
     while ($true) {
         $count = $Partitions
         if ($Mode -eq 'Sampled') { $count = [math]::Min($Partitions, $Samples) }
         if ($Mode -eq 'Sequential') { $count = 1 }
+        $streamVmaf = ($Mode -eq 'Sequential')
+        $statsArgs = if ($streamVmaf) { @('-stats', '-stats_period', '180') } else { @('-nostats') }
         Write-Av1Log @Log -Message "VMAF: $Mode, windows=$count, n_subsample=$Subsample"
         $next = $completed = 0
         $sum = $weight = 0.0
@@ -8169,21 +8211,24 @@ function Get-Av1Vmaf {
                         $seconds = $end - $start
                         $trim = @('-ss', $start.ToString('F6', $invariant), '-t', $seconds.ToString('F6', $invariant))
                     }
-                    $arguments = @('-hide_banner', '-nostdin', '-nostats', '-xerror', '-v', 'info') +
+                    $arguments = @('-hide_banner', '-nostdin') + $statsArgs + @('-xerror', '-v', 'info') +
                         $trim + @('-i', $Distorted) + $trim + @('-i', $Reference,
                             '-filter_complex', $graph, '-map', '[scored]', '-an', '-sn', '-dn', '-f', 'null', 'NUL')
                     Write-Verbose "ffmpeg $($arguments -join ' ')"
-                    $active.Add([pscustomobject]@{ Seconds = $seconds; Job = Start-Av1Process ffmpeg $arguments })
+                    $job = if ($streamVmaf) { Start-Av1Process ffmpeg $arguments -StreamLines } else { Start-Av1Process ffmpeg $arguments }
+                    $active.Add([pscustomobject]@{ Seconds = $seconds; Job = $job })
                     $next++
                 }
 
-                # Refill the first available slot rather than waiting for the slowest window.
                 $ready = 0
-                while (-not $active[$ready].Job.Process.WaitForExit(100)) {
-                    $ready = ($ready + 1) % $active.Count
+                if (-not $streamVmaf) {
+                    # Refill the first available slot rather than waiting for the slowest window.
+                    while (-not $active[$ready].Job.Process.WaitForExit(100)) {
+                        $ready = ($ready + 1) % $active.Count
+                    }
                 }
                 $window = $active[$ready]
-                $result = Wait-Av1Process $window.Job
+                $result = if ($streamVmaf) { Wait-Av1Process $window.Job -OnLine $onVmafLine } else { Wait-Av1Process $window.Job }
                 $active.RemoveAt($ready)
                 $scores = [regex]::Matches($result.StdErr, '(?im)^\s*\[[^\r\n\]]*libvmaf[^\r\n\]]*\]\s+VMAF score:\s*(\d+(?:\.\d+)?)\s*$')
                 if ($result.ExitCode -or -not $scores.Count) {
@@ -8196,6 +8241,9 @@ function Get-Av1Vmaf {
                 $weight += $window.Seconds
                 $minimum = [math]::Min($minimum, $value)
                 $completed++
+                if ($count -gt 1) {
+                    Write-Av1Log @Log -Message ('VMAF window {0}/{1}: {2}' -f $completed, $count, $value.ToString('F2', $invariant))
+                }
             }
             if ($completed -eq $count -and $weight -gt 0) {
                 return [pscustomobject]@{ Average = [math]::Round($sum / $weight, 2); Minimum = $minimum }
@@ -8220,7 +8268,7 @@ function Invoke-Av1Encode {
     <#
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
     param($Item, [string]$Workspace, [hashtable]$Log, [switch]$Filter, [switch]$TryCrfFirst)
 
@@ -8229,6 +8277,25 @@ function Invoke-Av1Encode {
     $map = @('-map', '0:v', '-map', '0:a?', '-map', '0:s?', '-map', '0:d?', '-map', '0:t?', '-map_metadata', '0', '-map_chapters', '0', '-c', 'copy')
     $encoder = @('-c:v:0', 'libsvtav1')
     if ($Filter) { $encoder += '-filter:v:0', 'unsharp=5:5:1.0:5:5:0.0,hqdn3d=4:3:6:4' }
+    $runEncode = {
+        param([string[]]$EncodeArgs)
+        Write-Verbose "ffmpeg $($EncodeArgs -join ' ')"
+        $stream = @{ Log = $Log; Received = $false }
+        $onLine = {
+            param([string]$text)
+            $stream.Received = $true
+            $trimmed = $text.TrimEnd()
+            if ($trimmed) {
+                $logTarget = $stream.Log
+                Write-Av1Log @logTarget -Message $trimmed
+            }
+        }
+        $run = Invoke-Av1Process -Exe ffmpeg -Arguments $EncodeArgs -WorkingDirectory $Workspace -OnLine $onLine
+        if (-not $stream.Received -and $run.StdErr) {
+            Write-Av1Log @Log -Message $run.StdErr.TrimEnd()
+        }
+        return $run
+    }
     $source = $Item.Source
     $crf = $TryCrfFirst.IsPresent
     while ($true) {
@@ -8244,16 +8311,12 @@ function Invoke-Av1Encode {
             $abr = $encoder + @('-b:v:0', "$($Item.TargetKbps)k", '-passlogfile:v:0', $prefix)
             Write-Av1Log @Log -Message "Pass 1/2: $($Item.TargetKbps) kbps"
             $arguments = $read + @('-map', '0:v:0') + $abr + @('-pass:v:0', '1', '-an', '-sn', '-dn', '-f', 'null', 'NUL')
-            Write-Verbose "ffmpeg $($arguments -join ' ')"
-            $first = Invoke-Av1Process ffmpeg $arguments $Workspace
-            if ($first.StdErr) { Write-Av1Log @Log -Message $first.StdErr.TrimEnd() }
+            $first = & $runEncode $arguments
             if ($first.ExitCode) { return $null }
             Write-Av1Log @Log -Message 'Pass 2/2'
             $arguments = $read + $map + $abr + @('-pass:v:0', '2', $file.FullName)
         }
-        Write-Verbose "ffmpeg $($arguments -join ' ')"
-        $result = Invoke-Av1Process ffmpeg $arguments $Workspace
-        if ($result.StdErr) { Write-Av1Log @Log -Message $result.StdErr.TrimEnd() }
+        $result = & $runEncode $arguments
         $file.Refresh()
         if (-not $result.ExitCode -and $file.Exists -and $file.Length -gt 0 -and
             (-not $crf -or $file.Length -lt $Item.File.Length) -and

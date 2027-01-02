@@ -150,6 +150,30 @@ Describe 'AV1 media helpers' {
         ($last - $first) | Should -BeGreaterOrEqual 300
     }
 
+    It 'streams bare-CR progress immediately, collapses CRLF, and flushes trailing text on EOF' {
+        $exe = (Get-Command powershell.exe -CommandType Application).Source
+        $command = "[Console]::Error.Write('progress-1' + [char]13); Start-Sleep -Milliseconds 600; [Console]::Error.Write('progress-2' + [char]13 + [char]10 + 'trailing')"
+        $arguments = @('-NoProfile', '-NonInteractive', '-Command', $command)
+        $events = [Collections.Generic.List[object]]::new()
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $before = $Error.Count
+        if ($before) { $previous = $Error[0] }
+        $result = Invoke-Av1Process -Exe $exe -Arguments $arguments -WorkingDirectory $folder -OnLine {
+            param([string]$line)
+            $events.Add([pscustomobject]@{ Line = $line; Ms = $watch.ElapsedMilliseconds })
+        }
+        $Error.Count | Should -Be $before
+        if ($before) { [object]::ReferenceEquals($previous, $Error[0]) | Should -BeTrue }
+        $result.ExitCode | Should -Be 0
+        @($events.Line) | Should -Be @('progress-1', 'progress-2', 'trailing')
+        $first = $events[0].Ms
+        $second = $events[1].Ms
+        ($second - $first) | Should -BeGreaterOrEqual 300
+        $result.StdErr | Should -Match 'progress-1'
+        $result.StdErr | Should -Match 'progress-2'
+        $result.StdErr | Should -Match 'trailing'
+    }
+
     It 'rejects malformed media with real ffprobe' -Skip:(-not (Get-Command ffprobe -CommandType Application -ErrorAction SilentlyContinue)) {
         $invalid = Join-Path $folder 'bad [1].mp4'
         [IO.File]::WriteAllText($invalid, 'not a media container')
