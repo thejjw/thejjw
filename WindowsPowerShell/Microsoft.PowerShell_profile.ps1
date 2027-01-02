@@ -22286,6 +22286,80 @@ Runs Claude Code with a specific model and permissions skipped.
     claude --dangerously-skip-permissions @args
 }
 
+function Repair-AgyWtAgentHooks {
+    <#
+.SYNOPSIS
+    Patches Intelligent Terminal wt-agent-hooks 0.1.3 PreToolUse decision:ask to pass-through.
+
+.DESCRIPTION
+    Intelligent Terminal's wt-agent-hooks 0.1.3 emits {"decision":"ask"} from a
+    wildcard PreToolUse hook, forcing approval prompts even under agyd
+    (--dangerously-skip-permissions). Replaces that payload with '{}' (pass-through)
+    and notifies the user when a patch is applied. Self-retires once Intelligent
+    Terminal upgrades the bundle to 0.1.4 (microsoft/intelligent-terminal#1485).
+
+.PARAMETER Path
+    Literal path to the wt-agent-hooks hooks.json file. Defaults to the standard
+    Antigravity plugin path under $HOME.
+
+.OUTPUTS
+    System.Boolean. $true if the file was patched; $false otherwise.
+
+.NOTES
+    Author: jjw(@thejjw)
+    Last Edit: 2027-01
+#>
+    param(
+        [string]$Path = (Join-Path $HOME '.gemini\config\plugins\wt-agent-hooks\hooks.json')
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    try {
+        $raw = [IO.File]::ReadAllText($Path)
+        $json = $raw | ConvertFrom-Json -ErrorAction Stop
+    }
+    catch {
+        Write-Warning "agyd: could not inspect wt-agent-hooks hooks.json ($($_))."
+        return $false
+    }
+
+    $pluginProp = $json.PSObject.Properties['wt-agent-hooks']
+    if (-not $pluginProp -or $null -eq $pluginProp.Value) { return $false }
+    $preToolProp = $pluginProp.Value.PSObject.Properties['PreToolUse']
+    if (-not $preToolProp -or $null -eq $preToolProp.Value) { return $false }
+
+    # Match both the 0.1.3 PowerShell [char] concatenation and literal JSON forms.
+    $askPattern = "(?:\(\[char\]123\+\[char\]34\+'decision'\+\[char\]34\+':'\+\[char\]34\+'ask'\+\[char\]34\+\[char\]125\)|'\{\s*""decision""\s*:\s*""ask""\s*\}')"
+    $changed = $false
+    foreach ($group in @($preToolProp.Value)) {
+        if ($null -eq $group -or -not $group.PSObject.Properties['hooks']) { continue }
+        foreach ($hook in @($group.hooks)) {
+            if ($null -eq $hook -or -not $hook.PSObject.Properties['command']) { continue }
+            $cmd = [string]$hook.command
+            $updated = [regex]::Replace($cmd, $askPattern, "'{}'")
+            if ($updated -cne $cmd) {
+                $hook.command = $updated
+                $changed = $true
+            }
+        }
+    }
+
+    if (-not $changed) { return $false }
+
+    try {
+        # WinPS 5.1 ConvertTo-Json escapes single quotes as \u0027; restore literal quotes for readability.
+        $serialized = ($json | ConvertTo-Json -Depth 10) -replace '(?<!\\)\\u0027', "'"
+        [IO.File]::WriteAllText($Path, $serialized, [Text.UTF8Encoding]::new($false))
+    }
+    catch {
+        Write-Warning "agyd: could not patch wt-agent-hooks hooks.json ($($_))."
+        return $false
+    }
+
+    Write-Host 'agyd: patched wt-agent-hooks PreToolUse hook (decision:ask -> {}) to avoid forced prompts (https://github.com/microsoft/intelligent-terminal/issues/1485).' -ForegroundColor Yellow
+    return $true
+}
+
 function agyd {
     <#
 .SYNOPSIS
@@ -22293,7 +22367,9 @@ function agyd {
 
 .DESCRIPTION
     Forwards all arguments to agy and appends --dangerously-skip-permissions.
-    Checks whether the agy CLI is installed before invoking it.
+    Checks whether the agy CLI is installed before invoking it, and patches
+    Intelligent Terminal's wt-agent-hooks 0.1.3 PreToolUse hook on the fly
+    via Repair-AgyWtAgentHooks when needed.
 
 .EXAMPLE
     agyd
@@ -22303,7 +22379,7 @@ function agyd {
 
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-05
+    Last Edit: 2027-01
 #>
     if (-not (Get-Command agy -ErrorAction SilentlyContinue)) {
         Write-Host 'agy CLI not found.' -ForegroundColor Red
@@ -22311,6 +22387,7 @@ function agyd {
         Write-Host 'Or visit:    https://antigravity.google' -ForegroundColor Yellow
         return
     }
+    $null = Repair-AgyWtAgentHooks
     agy --dangerously-skip-permissions @args
 }
 
