@@ -123,6 +123,33 @@ Describe 'AV1 media helpers' {
         $result.StdErr.Trim() | Should -BeExactly 'diagnostic'
     }
 
+    It 'streams stdout and stderr lines live before process exit without adding PowerShell errors' {
+        $exe = (Get-Command powershell.exe -CommandType Application).Source
+        $command = "[Console]::Error.WriteLine('err-1'); [Console]::Error.WriteLine(''); [Console]::Out.WriteLine('out-1'); Start-Sleep -Milliseconds 600; [Console]::Error.WriteLine('err-2'); exit 7"
+        $arguments = @('-NoProfile', '-NonInteractive', '-Command', $command)
+        $events = [Collections.Generic.List[object]]::new()
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $before = $Error.Count
+        if ($before) { $previous = $Error[0] }
+        $result = Invoke-Av1Process -Exe $exe -Arguments $arguments -WorkingDirectory $folder -OnLine {
+            param([string]$line)
+            $events.Add([pscustomobject]@{ Line = $line; Ms = $watch.ElapsedMilliseconds })
+        }
+        $Error.Count | Should -Be $before
+        if ($before) { [object]::ReferenceEquals($previous, $Error[0]) | Should -BeTrue }
+        $result.ExitCode | Should -Be 7
+        $result.StdOut | Should -Match 'out-1'
+        $result.StdErr | Should -Match 'err-1'
+        $result.StdErr | Should -Match 'err-2'
+        @($events.Line) | Should -Contain 'err-1'
+        @($events.Line) | Should -Contain ''
+        @($events.Line) | Should -Contain 'out-1'
+        @($events.Line) | Should -Contain 'err-2'
+        $first = ($events | Where-Object Line -eq 'err-1' | Select-Object -First 1).Ms
+        $last = ($events | Where-Object Line -eq 'err-2' | Select-Object -First 1).Ms
+        ($last - $first) | Should -BeGreaterOrEqual 300
+    }
+
     It 'rejects malformed media with real ffprobe' -Skip:(-not (Get-Command ffprobe -CommandType Application -ErrorAction SilentlyContinue)) {
         $invalid = Join-Path $folder 'bad [1].mp4'
         [IO.File]::WriteAllText($invalid, 'not a media container')

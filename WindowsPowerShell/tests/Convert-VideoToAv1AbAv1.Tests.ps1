@@ -26,7 +26,7 @@ Describe 'Convert-VideoToAv1AbAv1' {
         }
 
         function Invoke-Av1Process {
-            param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory)
+            param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory, [scriptblock]$OnLine)
             $result = [pscustomobject]@{ ExitCode = 0; StdOut = ''; StdErr = '' }
             $file = $Arguments[-1]
             switch ($Exe) {
@@ -62,13 +62,25 @@ Describe 'Convert-VideoToAv1AbAv1' {
                         $result.ExitCode = 1
                         $result.StdErr = if ($batch.Mode -eq 'crf') {
                             "search failed`nError: Failed to find a suitable crf (max size exceeded)"
-                        } else { 'invalid timestamps' }
+                        } else { "line one`ninvalid timestamps" }
                     } elseif ($batch.Mode -eq 'failed') {
                         $result.ExitCode = 1
-                        $result.StdErr = 'encode interrupted'
+                        $result.StdErr = "line one`nencode interrupted"
                         [IO.File]::WriteAllText($target, 'truncated')
                     } elseif ($batch.Mode -ne 'missing') {
                         [IO.File]::WriteAllText($target, $batch.Encoded)
+                        $result.StdErr = "encoding sample 1/2 crf 30`nencoding sample 2/2 crf 30"
+                        $result.StdOut = 'Encoded 1.00 MiB (50%)'
+                    }
+                    if ($OnLine) {
+                        $batch.Streamed++
+                        foreach ($text in $result.StdOut, $result.StdErr) {
+                            if ($text) {
+                                foreach ($line in ($text -split '\r?\n')) {
+                                    & $OnLine $line
+                                }
+                            }
+                        }
                     }
                 }
                 default { throw "Unexpected native application: $Exe" }
@@ -87,7 +99,7 @@ Describe 'Convert-VideoToAv1AbAv1' {
         [IO.File]::WriteAllText($original, 'original video')
         $batch = @{
             Temp = [IO.Directory]::CreateDirectory((Join-Path $root 'temp')).FullName
-            Mode = 'success'; Encoded = 'fresh'; Inputs = @(); Remuxes = 0; BadProbes = 0; Continued = $false
+            Mode = 'success'; Encoded = 'fresh'; Inputs = @(); Remuxes = 0; BadProbes = 0; Streamed = 0; Continued = $false
         }
         [IO.File]::WriteAllText((Join-Path $batch.Temp 'unrelated.mkv'), 'keep')
     }
@@ -170,5 +182,17 @@ Describe 'Convert-VideoToAv1AbAv1' {
         $batch.Continued | Should -BeFalse
         $batch.Inputs.Count | Should -Be 0
         [IO.File]::ReadAllText($original) | Should -BeExactly 'original video'
+    }
+
+    It 'streams ab-av1 lines with individual timestamp prefixes and without duplication' {
+        Convert-VideoToAv1AbAv1 -Path $library
+        $batch.Streamed | Should -Be 1
+        $logFile = Get-ChildItem -LiteralPath $library -Filter 'convert_av1_ab-av1_*.log' | Select-Object -First 1
+        $logFile | Should -Not -BeNullOrEmpty
+        $lines = [IO.File]::ReadAllLines($logFile.FullName)
+        foreach ($expected in 'encoding sample 1/2 crf 30', 'encoding sample 2/2 crf 30', 'Encoded 1.00 MiB (50%)') {
+            $hits = @($lines | Where-Object { $_ -match ('^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \+\d+\.\d+s\] ' + [regex]::Escape($expected) + '$') })
+            $hits.Count | Should -Be 1
+        }
     }
 }

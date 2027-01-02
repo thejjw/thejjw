@@ -7651,9 +7651,9 @@ function Start-Av1Process {
     <#
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
-    param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory)
+    param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory, [switch]$StreamLines)
 
     # .NET Framework has no ArgumentList. Double backslashes before a closing
     # quote, and double plus one before each embedded quote (Windows CRT).
@@ -7677,12 +7677,18 @@ function Start-Av1Process {
 
     # Drain both pipes immediately, even when the caller starts several jobs
     # before waiting. Native diagnostics must not become PowerShell errors.
-    $job = [pscustomobject]@{ Process = $null; StdOut = $null; StdErr = $null }
+    $job = [pscustomobject]@{ Process = $null; StdOut = $null; StdErr = $null; StreamLines = $StreamLines.IsPresent }
     $started = $false
     try {
         $job.Process = [Diagnostics.Process]::Start($info)
-        $job.StdOut = $job.Process.StandardOutput.ReadToEndAsync()
-        $job.StdErr = $job.Process.StandardError.ReadToEndAsync()
+        if ($StreamLines) {
+            $job.StdOut = $job.Process.StandardOutput.ReadLineAsync()
+            $job.StdErr = $job.Process.StandardError.ReadLineAsync()
+        }
+        else {
+            $job.StdOut = $job.Process.StandardOutput.ReadToEndAsync()
+            $job.StdErr = $job.Process.StandardError.ReadToEndAsync()
+        }
         $started = $true
         return $job
     }
@@ -7732,11 +7738,57 @@ function Wait-Av1Process {
     <#
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
-    param($Job)
+    param($Job, [scriptblock]$OnLine)
 
     try {
+        if ($Job.StreamLines) {
+            $outBuf = [Text.StringBuilder]::new()
+            $errBuf = [Text.StringBuilder]::new()
+            $outTask = $Job.StdOut
+            $errTask = $Job.StdErr
+            $drainTimer = $null
+            while ($outTask -or $errTask) {
+                if (-not (($outTask -and $outTask.IsCompleted) -or ($errTask -and $errTask.IsCompleted))) {
+                    $pending = @()
+                    if ($outTask) { $pending += $outTask }
+                    if ($errTask) { $pending += $errTask }
+                    # Wake immediately on a new line, or every 200 ms so Ctrl+C unwinds.
+                    [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]$pending, 200)
+                }
+                if ($outTask -and $outTask.IsCompleted) {
+                    $line = $outTask.GetAwaiter().GetResult()
+                    if ($null -eq $line) { $outTask = $null }
+                    else {
+                        [void]$outBuf.AppendLine($line)
+                        if ($OnLine) { [void](& $OnLine $line) }
+                        $outTask = $Job.Process.StandardOutput.ReadLineAsync()
+                    }
+                }
+                if ($errTask -and $errTask.IsCompleted) {
+                    $line = $errTask.GetAwaiter().GetResult()
+                    if ($null -eq $line) { $errTask = $null }
+                    else {
+                        [void]$errBuf.AppendLine($line)
+                        if ($OnLine) { [void](& $OnLine $line) }
+                        $errTask = $Job.Process.StandardError.ReadLineAsync()
+                    }
+                }
+                if (($outTask -or $errTask) -and $Job.Process.HasExited) {
+                    if (-not $drainTimer) { $drainTimer = [Diagnostics.Stopwatch]::StartNew() }
+                    elseif ($drainTimer.ElapsedMilliseconds -ge 5000) {
+                        throw 'Timed out draining AV1 process output.'
+                    }
+                }
+            }
+            while (-not $Job.Process.WaitForExit(200)) { }
+            return [pscustomobject]@{
+                ExitCode = $Job.Process.ExitCode
+                StdOut   = $outBuf.ToString()
+                StdErr   = $errBuf.ToString()
+            }
+        }
         # Short waits allow Ctrl+C to unwind into finally during long encodes.
         while (-not $Job.Process.WaitForExit(200)) { }
         if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($Job.StdOut, $Job.StdErr), 5000)) {
@@ -7755,14 +7807,17 @@ function Invoke-Av1Process {
     <#
 .NOTES
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
-    param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory)
+    param([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory, [scriptblock]$OnLine)
 
     $job = $null
     try {
-        $job = Start-Av1Process @PSBoundParameters
-        Wait-Av1Process -Job $job
+        $start = @{ Exe = $Exe; Arguments = $Arguments }
+        if ($WorkingDirectory) { $start.WorkingDirectory = $WorkingDirectory }
+        if ($OnLine) { $start.StreamLines = $true }
+        $job = Start-Av1Process @start
+        Wait-Av1Process -Job $job -OnLine $OnLine
     }
     finally { if ($job) { Stop-Av1Process -Job $job } }
 }
@@ -8409,7 +8464,7 @@ function Convert-VideoToAv1AbAv1 {
     and a local TEMP directory with room for the encode and possible remux.
 
     Author: jjw(@thejjw)
-    Last Edit: 2026-12
+    Last Edit: 2027-01
 #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
@@ -8478,9 +8533,19 @@ function Convert-VideoToAv1AbAv1 {
                 $tempFile = [IO.Path]::Combine($workspace, "$([guid]::NewGuid()).mkv")
                 $arguments = @('auto-encode', '-i', $encodeInput, '--fail-fast', '--verify', '--temp-dir', $workspace, '-o', $tempFile)
                 Write-Verbose "ab-av1 $($arguments -join ' ')"
-                $result = Invoke-Av1Process -Exe ab-av1 -Arguments $arguments -WorkingDirectory $workspace
-                foreach ($text in $result.StdOut, $result.StdErr) {
-                    if ($text) { Write-Av1Log @log -Message $text.TrimEnd() }
+                $stream = @{ LogPath = $log.LogPath; StartTime = $log.StartTime; Received = $false }
+                $onLine = {
+                    param([string]$text)
+                    $stream.Received = $true
+                    if ($text) {
+                        Write-Av1Log -Message $text -LogPath $stream.LogPath -StartTime $stream.StartTime
+                    }
+                }
+                $result = Invoke-Av1Process -Exe ab-av1 -Arguments $arguments -WorkingDirectory $workspace -OnLine $onLine
+                if (-not $stream.Received) {
+                    foreach ($text in $result.StdOut, $result.StdErr) {
+                        if ($text) { Write-Av1Log @log -Message $text.TrimEnd() }
+                    }
                 }
                 if ($result.ExitCode) {
                     if (($result.StdErr, $result.StdOut) -match 'Failed to find a suitable crf') {
