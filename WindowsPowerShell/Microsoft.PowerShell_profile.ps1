@@ -440,6 +440,7 @@ $_AiToolsInternal = @{
         'HTTPie.HTTPie',
         'Orange-OpenSource.Hurl',
         'Gyan.FFmpeg',
+        'MoritzBunkus.MKVToolNix',
         'ImageMagick.ImageMagick',
         'Inkscape.Inkscape',
         'Google.Libwebp',
