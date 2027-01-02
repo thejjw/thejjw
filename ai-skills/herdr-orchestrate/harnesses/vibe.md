@@ -14,6 +14,10 @@ Behavior below tested 2027-01 on Windows with vibe 3.2.10 and hc 0.1.23.
 - `paste_gap_ms`: with 200 or less, the pasted first message stays in the
   input box unsubmitted; 400 worked, 800 leaves margin.
 - Vibe reports its own status to Herdr, so `hc wait` works as usual.
+- Steering: while Vibe is working, `hc send` queues the message until the
+  turn ends ("Queued - Enter to steer"). To deliver it now, leave the input
+  box empty and run `hc keys <n> enter` once per queued message. Use
+  `hc read <n>` to confirm the queue is empty.
 - Sign-in: if "Welcome to Mistral Vibe" appears, no account or model provider
   is set up. Ask the user to run `vibe --setup`; do not continue the wizard.
 - Update dialog ("A new Vibe release is available"): it blocks the first
